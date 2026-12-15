@@ -1,7 +1,7 @@
 # ltr8-datetime — dates, times and durations of RFC 3339 and XML Schema 1.1
 
-A Python library, `ltr8.datetime`. It depends on ltr8-unicode-units alone, which counts a length in code points. Every module but
-`__init__.py` is private:
+A Python library, `ltr8.datetime`. It depends on ltr8-unicode-units alone, which counts a length in
+code points. Every module but `__init__.py` is private:
 
 | File | What it holds |
 |---|---|
@@ -135,8 +135,8 @@ classifier `Private :: Do Not Upload` has PyPI refuse the package. `pyproject.to
 
 ## Conventions
 
-- Python 3.11, and one runtime dependency, `ltr8-unicode-units`, of the ltr8 family: nothing outside it. The dev tools are the `dev` dependency group, each pinned
-  exactly.
+- Python 3.11, and one runtime dependency, `ltr8-unicode-units`, of the ltr8 family: nothing
+  outside it. The dev tools are the `dev` dependency group, each pinned exactly.
 - `ltr8` is a namespace package, with no `src/ltr8/__init__.py`.
 - **A comment says why, never what.** Present tense, current contract. The public surface is the one
   place a docstring says what.

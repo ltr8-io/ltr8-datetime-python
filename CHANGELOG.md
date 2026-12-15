@@ -25,5 +25,5 @@ port.
   and a character of any width and a lone surrogate each count one. The message of a refusal for a
   length says "code points" where it said "octets of UTF-8".
 - The library depends on `ltr8-unicode-units` (`>=1.0,<2`), which counts the length. It had no
-  dependency. A refusal holds nothing of the text, as it did before, and no test now holds a
-  character of one out of any of its messages, arguments or attributes.
+  dependency. A refusal holds nothing of the text, as it did before, and a test now holds that no
+  message, argument or attribute of a refusal holds a character of the text.

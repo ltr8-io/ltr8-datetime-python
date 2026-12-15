@@ -26,9 +26,9 @@ https://ltr8.io.
 - Typed: the package carries `py.typed`, and its own types pass `mypy --strict`.
 
 Nothing is released yet, so there is no package to install. It is imported as `ltr8.datetime`, and
-`ltr8` is a namespace package that other ltr8 libraries share, and `ltr8-unicode-units` is one of them. Import its names from
-`ltr8.datetime`, as `from ltr8.datetime import Date`: `from ltr8 import datetime` names a module of
-the same name as the standard library's, and hides it.
+`ltr8` is a namespace package that other ltr8 libraries share, and `ltr8-unicode-units` is one of
+them. Import its names from `ltr8.datetime`, as `from ltr8.datetime import Date`:
+`from ltr8 import datetime` names a module of the same name as the standard library's, and hides it.
 
 ## A first look
 
@@ -209,13 +209,13 @@ runs on: the 3.11 column for 3.11, and the 3.15 column for 3.12 and later.
 
 - **The memory is the same whatever the text is.** A read holds a few kilobytes, of which most is
   the refusal and its traceback, and no more for a text of 10 million characters than for one of 12.
-  A duration or a period is cut once to the range that is read, at most 512 code points, and each run of
-  digits is made an `int` once, at most 512 digits long, below the 640 digits that Python limits
-  an `int` of a text to.
-- **The worst time of a duration or a period** is 6.7 us, at 512 code points. The dearest text that the
-  search finds is a day count of 482 ones, then `T1H1M1.` and 9 digits: every component is read
-  before the sum of them is found to pass 2^63 - 1 nanoseconds. `scripts/measure.py` searches
-  for it, over the forms of a duration and a period with their runs of digits cut at each place, of
+  A duration or a period is cut once to the range that is read, at most 512 code points, and each
+  run of digits is made an `int` once, at most 512 digits long, below the 640 digits that Python
+  limits an `int` of a text to.
+- **The worst time of a duration or a period** is 6.7 us, at 512 code points. The dearest text that
+  the search finds is a day count of 482 ones, then `T1H1M1.` and 9 digits: every component is read
+  before the sum of them is found to pass 2^63 - 1 nanoseconds. `scripts/measure.py` searches for
+  it, over the forms of a duration and a period with their runs of digits cut at each place, of
   ones, nines and zeros, and asserts that nothing it tries peaks higher.
 - **A time and a date-time have no maximum of their own**, since the contract states none for them.
   A fraction of any length is read by a run in C, 1.4 us for each thousand digits, the form is
@@ -227,8 +227,8 @@ runs on: the 3.11 column for 3.11, and the 3.15 column for 3.12 and later.
   of each width, and asserts that this is the slowest it finds. A caller who takes a text from
   outside bounds its length first.
 - **A text over the limit is not looked at.** A refusal for the length of a text of 100 million
-  characters takes a microsecond and holds no copy of it. `str.isascii` is answered at once, and a
-  text beyond ASCII is encoded once, within the limit, to be counted.
+  characters takes a microsecond and holds no copy of it. The length of a `str` is its code points,
+  so the count is a subtraction and no text is encoded or read.
 - **A part of a larger text is not copied.** What stands around it is neither read nor held.
 
 ## Rules a newcomer meets
