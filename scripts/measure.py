@@ -77,8 +77,8 @@ def _text(shape: Shape) -> str:
     return shape.form.format(*(shape.digit * length for length in runs))
 
 
-# The dearest by time is a long fraction that ends in a character that is held in two octets: a run
-# over a string of that width is slower than over ASCII's, which Python holds in one.
+# The dearest by time is a long fraction that ends in a character that Python holds in two bytes: a
+# run over a string of that width is slower than over ASCII's, which Python holds in one.
 SLOWEST = ("23:59:59.", "\u20ac")
 SLOWEST_LABEL = "A time with a fraction of 1,000,000 digits, then U+20AC"
 TAILS = ("Z", "", "x", "\u00e9", "\u20ac", "\U0001f600", "\ud800")

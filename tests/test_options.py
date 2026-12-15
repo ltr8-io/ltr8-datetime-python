@@ -403,6 +403,13 @@ def test_a_step_of_one_unit_admits_every_value_and_is_no_step() -> None:
     assert DurationParser(multiple_of=Duration(2)) != DurationParser()
     assert PeriodParser(multiple_of=Period(1)) == PeriodParser()
     assert hash(PeriodParser(multiple_of=Period(1))) == hash(PeriodParser())
+    for one, none in (
+        (DurationParser(multiple_of=Duration(1)), DurationParser()),
+        (PeriodParser(multiple_of=Period(1)), PeriodParser()),
+    ):
+        assert one.multiple_of is None
+        assert repr(one) == repr(none)
+        assert pickle.dumps(one) == pickle.dumps(none)
     assert PeriodParser(multiple_of=Period(2)) != PeriodParser()
     # A bound is held as written.
     assert DurationParser(min=Duration(5)) != DurationParser(exclusive_min=Duration(4))

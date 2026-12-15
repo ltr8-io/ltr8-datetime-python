@@ -218,11 +218,11 @@ runs on: the 3.11 column for 3.11, and the 3.15 column for 3.12 and later.
   A fraction of any length is read by a run in C, 1.4 us for each thousand digits, the form is
   judged before the length of the fraction, and the tenth digit is the refusal. A text of 10 million
   characters takes 14 ms, and holds no copy of itself. The dearest by time is a fraction of a
-  million digits that ends in a character held in two octets, such as U+20AC, or in a lone
-  surrogate: 2.5 ms on 3.15 and 1.9 ms on 3.11, since a run over such a string is slower than over
-  ASCII's. `scripts/measure.py` ranks its search by time as well as by memory, over the tails of
-  each width, and asserts that this is the slowest it finds. A caller who takes a text from outside
-  bounds its length first.
+  million digits that ends in a character that Python holds in two bytes, such as U+20AC, or in a
+  lone surrogate: 2.5 ms on 3.15 and 1.9 ms on 3.11, since a run over such a string is slower than
+  over ASCII's. `scripts/measure.py` ranks its search by time as well as by memory, over the tails
+  of each width, and asserts that this is the slowest it finds. A caller who takes a text from
+  outside bounds its length first.
 - **A text over the limit is not looked at.** A refusal for the length of a text of 100 million
   characters takes a microsecond and holds no copy of it. `str.isascii` is answered at once, and a
   text beyond ASCII is encoded once, within the limit, to be counted.

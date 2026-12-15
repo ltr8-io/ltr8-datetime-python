@@ -645,7 +645,9 @@ class DurationParser:
         object.__setattr__(self, "_most", most)
         object.__setattr__(self, "_bounds", bounds)
         object.__setattr__(self, "_digits", _digits(fraction_digits))
-        object.__setattr__(self, "_multiple", multiple_of)
+        # A step of one nanosecond admits every value, as no step does: it is held as none.
+        step = None if multiple_of is not None and _nanoseconds(multiple_of) == 1 else multiple_of
+        object.__setattr__(self, "_multiple", step)
 
     @property
     def max_length(self) -> int:
@@ -752,11 +754,7 @@ class DurationParser:
         return given
 
     def _key(self) -> tuple[object, ...]:
-        # A step of one nanosecond admits every value, as no step does.
-        step = self._multiple
-        if step is not None and _nanoseconds(step) == 1:
-            step = None
-        return (self._least, self._most, *self._bounds.values, self._digits, step)
+        return (self._least, self._most, *self._bounds.values, self._digits, self._multiple)
 
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, DurationParser):
@@ -852,7 +850,9 @@ class PeriodParser:
         object.__setattr__(self, "_most", most)
         object.__setattr__(self, "_bounds", bounds)
         object.__setattr__(self, "_digits", 9)
-        object.__setattr__(self, "_multiple", multiple_of)
+        # A step of one month admits every value, as no step does: it is held as none.
+        step = None if multiple_of is not None and _months(multiple_of) == 1 else multiple_of
+        object.__setattr__(self, "_multiple", step)
 
     @property
     def max_length(self) -> int:
@@ -950,11 +950,7 @@ class PeriodParser:
         return given
 
     def _key(self) -> tuple[object, ...]:
-        # A step of one month admits every value, as no step does.
-        step = self._multiple
-        if step is not None and _months(step) == 1:
-            step = None
-        return (self._least, self._most, *self._bounds.values, step)
+        return (self._least, self._most, *self._bounds.values, self._multiple)
 
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, PeriodParser):
