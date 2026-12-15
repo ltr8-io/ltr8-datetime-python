@@ -1,0 +1,221 @@
+"""
+Prints the time and the memory of a read of the dearest texts at the greatest length, 512 octets,
+of a duration and a period, and of the texts of a time and a date-time whose fraction is the
+longest run, which have no limit of length. The README's What a read costs states them. No test
+holds a clock: this is run by hand, after the last change to the code. The memory is held by a test.
+
+    python scripts/measure.py
+"""
+
+import contextlib
+import gc
+import itertools
+import pathlib
+import sys
+import time
+import tracemalloc
+from collections.abc import Callable
+from typing import Any, NamedTuple
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "src"))
+
+from ltr8.datetime import (
+    Date,
+    DateTimeError,
+    Duration,
+    DurationParser,
+    OffsetDateTime,
+    OffsetTime,
+    Period,
+    PeriodParser,
+    SpanError,
+)
+
+SIZE = 512
+DURATION = DurationParser(max_length=SIZE).parse
+PERIOD = PeriodParser(max_length=SIZE).parse
+REFUSALS = (DateTimeError, SpanError)
+
+
+class Shape(NamedTuple):
+    """
+    A text of ``SIZE`` octets of the form ``form``, whose runs of digits are of the lengths that
+    ``runs`` gives, the rest made up by the first of them, made of ``digit``.
+    """
+
+    form: str
+    runs: tuple[int, ...]
+    digit: str
+
+
+# The dearest that ``search`` finds, which it is held to by ``search`` itself, on each Python.
+DEAREST = Shape("P{}DT{}H{}M{}.{}S", (0, 1, 1, 1), "1")
+FORMS = (
+    "P{}DT{}H{}M{}.{}S",
+    "-P{}DT{}H{}M{}.{}S",
+    "P{}W",
+    "PT{}.{}S",
+    "P{}DT{}S",
+    "P{}Y{}M",
+    "-P{}Y{}M",
+    "P{}M",
+)
+
+
+def _text(shape: Shape) -> str:
+    """
+    The text of the shape: the first run is made to the length that fills ``SIZE`` octets, and the
+    last of a form that ends in a fraction is of 9 digits, the most that is read.
+    """
+    slots = shape.form.count("{}")
+    runs = [*shape.runs, *([0] * (slots - len(shape.runs)))]
+    if shape.form.endswith(".{}S"):
+        runs[-1] = 9
+    fixed = len(shape.form) - 2 * slots
+    runs[0] = SIZE - fixed - sum(runs[1:])
+    assert runs[0] >= 1, shape
+    return shape.form.format(*(shape.digit * length for length in runs))
+
+
+def search() -> tuple[int, Shape]:
+    """
+    The dearest read, by the memory it peaks at, of the forms with their runs of digits cut at each
+    place, of ones, nines and zeros: the peak, and the shape.
+    """
+    best: tuple[int, Shape] | None = None
+    cuts = (0, 1, 9, 50, 100, 170, 250, 400)
+    for form in FORMS:
+        slots = form.count("{}")
+        read = PERIOD if "Y" in form or form.endswith("M") else DURATION
+        for digit in "019":
+            for runs in itertools.product(cuts, repeat=min(slots - 1, 3)):
+                shape = Shape(form, (0, *runs), digit)
+                try:
+                    text = _text(shape)
+                except AssertionError:
+                    continue
+                if len(text) != SIZE:
+                    continue
+                peak = _peak(read, text)
+                if best is None or peak > best[0]:
+                    best = (peak, shape)
+    assert best is not None
+    return best
+
+
+class Row(NamedTuple):
+    """A text, what it is read to and how many octets it has, as the README states it."""
+
+    label: str
+    text: str
+    result: str
+    octets: int
+    read: Callable[[str], Any]
+
+
+def _row(label: str, text: str, result: str, read: Callable[[str], Any]) -> Row:
+    return Row(label, text, result, len(text.encode("utf-8", "surrogatepass")), read)
+
+
+DEAREST_LABEL = "A day count of 482 ones, then `T1H1M1.` and 9 digits"
+
+
+def rows() -> list[Row]:
+    """The texts of the README's table, by the label of the row."""
+    return [
+        _row("A short duration, `P1DT2H3M4.5S`", "P1DT2H3M4.5S", "read", Duration.parse),
+        _row("A short period, `P1Y2M`", "P1Y2M", "read", Period.parse),
+        _row(
+            "A date-time, `2026-01-31T23:59:59.5Z`",
+            "2026-01-31T23:59:59.5Z",
+            "read",
+            OffsetDateTime.parse,
+        ),
+        _row("Seconds of 509 zeros", "PT" + "0" * 509 + "S", "read", DURATION),
+        _row("A day count of 510 ones", "P" + "1" * 510 + "D", "MAGNITUDE at 1", DURATION),
+        _row("A month count of 510 ones", "P" + "1" * 510 + "M", "MONTHS_RANGE at 1", PERIOD),
+        _row(
+            "A fraction of 507 zeros",
+            "PT0." + "0" * 507 + "S",
+            "FRACTION_LENGTH at 13",
+            DURATION,
+        ),
+        _row("Zeros, and no designator", "P" + "0" * 510 + "1", "END at 512", DURATION),
+        _row(DEAREST_LABEL, _text(DEAREST), "MAGNITUDE at 1", DURATION),
+        _row(
+            "A text of 100 million characters, refused for its length",
+            "a" * 100_000_000,
+            "MAX_LENGTH",
+            Duration.parse,
+        ),
+        _row(
+            "A time with a fraction of 1,000,000 digits",
+            "23:59:59." + "1" * 1_000_000 + "Z",
+            "FRACTION_LENGTH at 18",
+            OffsetTime.parse,
+        ),
+        _row(
+            "A date-time with a fraction of 10,000,000 digits",
+            "2026-01-31T23:59:59." + "1" * 10_000_000 + "Z",
+            "FRACTION_LENGTH at 29",
+            OffsetDateTime.parse,
+        ),
+        _row(
+            "A date, and 10,000,000 characters after it",
+            "2026-01-31" + "1" * 10_000_000,
+            "TRAILING at 10",
+            Date.parse,
+        ),
+    ]
+
+
+def _time(read: Callable[[str], object], text: str) -> float:
+    turns = 20 if len(text) > 100_000 else 2_000
+    best = float("inf")
+    for _ in range(5):
+        start = time.perf_counter()
+        for _ in range(turns):
+            with contextlib.suppress(*REFUSALS):
+                read(text)
+        best = min(best, (time.perf_counter() - start) / turns)
+    return best
+
+
+def _peak(read: Callable[[str], object], text: str) -> int:
+    gc.collect()
+    tracemalloc.start()
+    with contextlib.suppress(*REFUSALS):
+        read(text)
+    _, peak = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    return peak
+
+
+def result_of(read: Callable[[str], object], text: str) -> str:
+    """What a read answers to the text, as the README writes it."""
+    try:
+        read(text)
+    except (DateTimeError, SpanError) as error:
+        if hasattr(error, "reason"):
+            return f"{error.reason} at {error.index}"
+        return str(error.constraint)  # type: ignore[attr-defined]
+    return "read"
+
+
+def main() -> None:
+    print(sys.version.split()[0])
+    print(f"{'text':58} {'octets':>10} {'result':22} {'time':>12} {'peak':>7}")
+    # The text that the README calls the dearest is the dearest that the search finds.
+    found = search()
+    assert found[1] == DEAREST, found
+    for row in rows():
+        # What the README says of each text is checked before it is timed.
+        result = result_of(row.read, row.text)
+        assert result == row.result, (row.label, result)
+        micros = _time(row.read, row.text) * 1e6
+        peak = _peak(row.read, row.text)
+        print(f"{row.label[:58]:58} {row.octets:10,} {result:22} {micros:9.1f} us {peak:7,}")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,101 @@
+"""
+Reads and writes the dates, times and date-times of RFC 3339 section 5.6 and the durations and
+periods that XML Schema 1.1 Part 2 sections 3.4.26 and 3.4.27 cut from ISO 8601's duration, each
+strictly.
+
+Five values, each a small immutable type of this library's own, since the standard library's
+``datetime`` begins at year 1 and drops the places past six of a second: ``Date``, ``OffsetTime``,
+``OffsetDateTime``, ``Duration`` and ``Period``. Each reads its text with ``parse``, and ``str``
+of it is the text written. ``to_date``, ``to_time``, ``to_datetime`` and ``to_timedelta`` convert
+to the host's types, and ``from_date`` and its like from them, each refusing a value that would
+lose a digit or a year.
+
+A refusal is a ``DateTimeError`` or a ``SpanError``, each a ``ValueError``: a
+``DateTimeSyntaxError`` or ``SpanSyntaxError`` with a reason and an index, or a constraint error
+that names the option broken. Beside ``parse`` are ``try_parse``, which answers None for a refusal,
+and ``is_valid``.
+
+A duration or a period of more than 64 octets of UTF-8 is refused before it is read, unless a
+``DurationParser`` or a ``PeriodParser`` is made with a larger ``max_length``, to 512 at most. A
+parser takes the other options too: ``min_length``, bounds, ``fraction_digits`` and
+``multiple_of``.
+
+The package is ``ltr8.datetime``. Import its names, ``from ltr8.datetime import Date``: ``from
+ltr8 import datetime`` hides the standard library's module of the same name.
+"""
+
+from ._errors import (
+    Constraint,
+    DateTimeConstraintError,
+    DateTimeError,
+    DateTimeReason,
+    DateTimeSyntaxError,
+    SpanConstraintError,
+    SpanError,
+    SpanReason,
+    SpanSyntaxError,
+)
+from ._parsers import (
+    DateParser,
+    DurationParser,
+    OffsetDateTimeParser,
+    OffsetTimeParser,
+    PeriodParser,
+)
+from ._values import (
+    Date,
+    Duration,
+    OffsetDateTime,
+    OffsetTime,
+    Period,
+    compare_date_times,
+    compare_times,
+)
+
+__all__ = [
+    "Constraint",
+    "Date",
+    "DateParser",
+    "DateTimeConstraintError",
+    "DateTimeError",
+    "DateTimeReason",
+    "DateTimeSyntaxError",
+    "Duration",
+    "DurationParser",
+    "OffsetDateTime",
+    "OffsetDateTimeParser",
+    "OffsetTime",
+    "OffsetTimeParser",
+    "Period",
+    "PeriodParser",
+    "SpanConstraintError",
+    "SpanError",
+    "SpanReason",
+    "SpanSyntaxError",
+    "compare_date_times",
+    "compare_times",
+]
+
+# Shown, and pickled, by the name a caller imports it by.
+for _public in (
+    Date,
+    DateParser,
+    DateTimeConstraintError,
+    DateTimeError,
+    DateTimeSyntaxError,
+    Duration,
+    DurationParser,
+    OffsetDateTime,
+    OffsetDateTimeParser,
+    OffsetTime,
+    OffsetTimeParser,
+    Period,
+    PeriodParser,
+    SpanConstraintError,
+    SpanError,
+    SpanSyntaxError,
+    compare_date_times,
+    compare_times,
+):
+    _public.__module__ = __name__
+del _public
