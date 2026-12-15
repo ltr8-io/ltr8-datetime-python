@@ -1,0 +1,252 @@
+"""The refusals of a text, and the types of what they carry."""
+
+from typing import Literal, TypeAlias
+
+DateTimeReason: TypeAlias = Literal[
+    "DIGIT",
+    "SEPARATOR",
+    "OFFSET",
+    "END",
+    "TRAILING",
+    "FRACTION_LENGTH",
+    "MONTH",
+    "DAY",
+    "HOUR",
+    "MINUTE",
+    "SECOND",
+    "LEAP_SECOND",
+    "OFFSET_HOUR",
+    "OFFSET_MINUTE",
+]
+SpanReason: TypeAlias = Literal[
+    "DIGIT",
+    "DESIGNATOR",
+    "COMPONENT",
+    "ORDER",
+    "END",
+    "TRAILING",
+    "EMPTY",
+    "FRACTION_LENGTH",
+    "MAGNITUDE",
+    "MONTHS_RANGE",
+]
+Constraint: TypeAlias = Literal[
+    "MIN_LENGTH",
+    "MAX_LENGTH",
+    "FRACTION_DIGITS",
+    "MIN",
+    "EXCLUSIVE_MIN",
+    "MAX",
+    "EXCLUSIVE_MAX",
+    "MULTIPLE_OF",
+]
+
+
+class DateTimeError(ValueError):
+    """
+    Raised by every read of a date, a time or a date-time that refuses, and by a parser that
+    refuses a value. It is always a ``DateTimeSyntaxError`` or a ``DateTimeConstraintError``.
+    """
+
+
+class SpanError(ValueError):
+    """
+    Raised by every read of a duration or a period that refuses, and by a parser that refuses a
+    value. It is always a ``SpanSyntaxError`` or a ``SpanConstraintError``.
+    """
+
+
+class DateTimeSyntaxError(DateTimeError):
+    """
+    Raised when a text is no date, time or date-time.
+
+    ``str(error)``, the message, is for reading and may be logged whatever the text: it holds
+    numbers and no character of the text. No attribute holds the text. The traceback of an error
+    that was caught does, as any exception's does: ``error.with_traceback(None)`` lets go of it.
+
+    Attributes:
+        reason: Why the text was refused, the first fault that the contract's order meets: the
+            form from the left, then the length of the fraction, then each field from the left.
+
+            - ``'DIGIT'``: no digit where one belongs, a fraction's first among them.
+            - ``'SEPARATOR'``: not the ``-``, ``:`` or ``T`` that the form has there.
+            - ``'OFFSET'``: after the seconds or the fraction, neither ``.``, ``Z``, ``z``,
+              ``+`` nor ``-``.
+            - ``'END'``: the text ends where the form goes on.
+            - ``'TRAILING'``: a character after the form is complete.
+            - ``'FRACTION_LENGTH'``: ten fraction digits or more. ``index`` is the tenth.
+            - ``'MONTH'``, ``'DAY'``, ``'HOUR'``, ``'MINUTE'``, ``'SECOND'``, ``'OFFSET_HOUR'``,
+              ``'OFFSET_MINUTE'``: a field out of its range, as ``index`` is its first digit. A
+              day is judged by the calendar of the year and the month, year 0000 a leap year.
+            - ``'LEAP_SECOND'``: second ``60``, which the library refuses.
+        index: Where, as an index of code points into the text passed, and not into the part that
+            ``pos`` and ``endpos`` gave. It is an ``int`` for every reason.
+    """
+
+    reason: DateTimeReason
+    index: int
+
+    def __init__(self, message: str, reason: DateTimeReason, index: int) -> None:
+        # All three are the exception's args, so that it pickles and copies as any exception does.
+        super().__init__(message, reason, index)
+        self.reason = reason
+        self.index = index
+
+    def __str__(self) -> str:
+        return str(self.args[0])
+
+
+class SpanSyntaxError(SpanError):
+    """
+    Raised when a text is no duration or period.
+
+    ``str(error)``, the message, is for reading and may be logged whatever the text: it holds
+    numbers and no character of the text. No attribute holds the text. The traceback of an error
+    that was caught does, as any exception's does: ``error.with_traceback(None)`` lets go of it.
+
+    Attributes:
+        reason: Why the text was refused, judged from the left for its form, then for its
+            fraction's length, then for its magnitude.
+
+            - ``'DIGIT'``: no digit where one belongs.
+            - ``'DESIGNATOR'``: a character where a designator or the ``P`` belongs.
+            - ``'COMPONENT'``: a component that the format does not hold, as ``Y`` in a duration or
+              ``D`` in a period.
+            - ``'ORDER'``: a designator out of order or repeated.
+            - ``'END'``: the text ends where the form goes on.
+            - ``'TRAILING'``: a character after the form is complete.
+            - ``'EMPTY'``: no component: ``P``, ``-P``, ``PT`` and ``-PT``.
+            - ``'FRACTION_LENGTH'``: ten fraction digits or more. ``index`` is the tenth.
+            - ``'MAGNITUDE'``: a duration past 2^63 - 1 nanoseconds either side of zero.
+            - ``'MONTHS_RANGE'``: a period past 2147483647 months, or -2147483648.
+            ``index`` of the last two is the first digit of the component that carries the sum
+            past the range.
+        index: Where, as an index of code points into the text passed, and not into the part that
+            ``pos`` and ``endpos`` gave. It is an ``int`` for every reason.
+    """
+
+    reason: SpanReason
+    index: int
+
+    def __init__(self, message: str, reason: SpanReason, index: int) -> None:
+        super().__init__(message, reason, index)
+        self.reason = reason
+        self.index = index
+
+    def __str__(self) -> str:
+        return str(self.args[0])
+
+
+class DateTimeConstraintError(DateTimeError):
+    """
+    Raised when a parser reads a date, a time or a date-time that its options refuse. The refusal
+    holds nothing of the text and no value: a caller who wants the value reads the text with no
+    option on it and asks ``violation`` of the parser.
+
+    Attributes:
+        constraint: The option broken, one of ``'FRACTION_DIGITS'``, ``'MIN'``,
+            ``'EXCLUSIVE_MIN'``, ``'MAX'`` and ``'EXCLUSIVE_MAX'``.
+    """
+
+    constraint: Constraint
+
+    def __init__(self, message: str, constraint: Constraint) -> None:
+        super().__init__(message, constraint)
+        self.constraint = constraint
+
+    def __str__(self) -> str:
+        return str(self.args[0])
+
+
+class SpanConstraintError(SpanError):
+    """
+    Raised when a text is of fewer octets of UTF-8 than the ``min_length`` of a parser or of more
+    than its ``max_length``, or than the default maximum where none is set, and when a duration or
+    a period that a parser reads is one that its other options refuse. The refusal holds nothing of
+    the text and no value: a caller who wants the value reads the text with no option on it and
+    asks ``violation`` of the parser.
+
+    Attributes:
+        constraint: The option broken. ``'MAX_LENGTH'`` is also the default maximum, where no
+            option is set.
+    """
+
+    constraint: Constraint
+
+    def __init__(self, message: str, constraint: Constraint) -> None:
+        super().__init__(message, constraint)
+        self.constraint = constraint
+
+    def __str__(self) -> str:
+        return str(self.args[0])
+
+
+def syntax(reason: DateTimeReason, at: int) -> DateTimeSyntaxError:
+    """The refusal of a date, a time or a date-time. Raised where it is made and held by no name."""
+    return DateTimeSyntaxError(_DATE_TIME_MESSAGES[reason].format(at), reason, at)
+
+
+def span_syntax(reason: SpanReason, at: int) -> SpanSyntaxError:
+    """The refusal of a duration or a period, raised where it is made."""
+    return SpanSyntaxError(_SPAN_MESSAGES[reason].format(at), reason, at)
+
+
+_DATE_TIME_MESSAGES: dict[DateTimeReason, str] = {
+    "DIGIT": "the character at index {0} is not a digit, and the form has one there",
+    "SEPARATOR": "the character at index {0} is not the separator that the form has there",
+    "OFFSET": "the character at index {0} is neither '.', 'Z', 'z', '+' nor '-'",
+    "END": "the text ends at index {0}, and the form goes on",
+    "TRAILING": "the character at index {0} follows the end of the form",
+    "FRACTION_LENGTH": "the fraction has ten digits or more, and the tenth is at index {0}",
+    "MONTH": "the month at index {0} is not 01 to 12",
+    "DAY": "the day at index {0} is not 01 to the length of the month",
+    "HOUR": "the hour at index {0} is past 23",
+    "MINUTE": "the minute at index {0} is past 59",
+    "SECOND": "the second at index {0} is past 60",
+    "LEAP_SECOND": "the second at index {0} is 60, a leap second, which the library refuses",
+    "OFFSET_HOUR": "the offset hour at index {0} is past 23",
+    "OFFSET_MINUTE": "the offset minute at index {0} is past 59",
+}
+
+_SPAN_MESSAGES: dict[SpanReason, str] = {
+    "DIGIT": "the character at index {0} is not a digit, and the form has one there",
+    "DESIGNATOR": "the character at index {0} is neither the P nor a designator that the form has",
+    "COMPONENT": "the designator at index {0} is of a component that the format does not hold",
+    "ORDER": "the designator at index {0} is out of order or repeated",
+    "END": "the text ends at index {0}, and the form goes on",
+    "TRAILING": "the character at index {0} follows the end of the form",
+    "EMPTY": "the text ends at index {0}, and holds no component",
+    "FRACTION_LENGTH": "the fraction has ten digits or more, and the tenth is at index {0}",
+    "MAGNITUDE": (
+        "the component that begins at index {0} takes the duration past 2^63 - 1 nanoseconds"
+    ),
+    "MONTHS_RANGE": (
+        "the component that begins at index {0} takes the period past 32 bits of months"
+    ),
+}
+
+
+def date_time_constraint(name: Constraint) -> DateTimeConstraintError:
+    """The refusal of a date, a time or a date-time by an option, raised where it is made."""
+    return DateTimeConstraintError(_VALUE_MESSAGES[name], name)
+
+
+def span_constraint(name: Constraint, limit: int = 0) -> SpanConstraintError:
+    """The refusal of a duration or a period by an option, raised where it is made."""
+    if name == "MIN_LENGTH":
+        message = f"the text is of fewer octets of UTF-8 than min_length {limit}"
+    elif name == "MAX_LENGTH":
+        message = f"the text is of more octets of UTF-8 than max_length {limit}"
+    else:
+        message = _VALUE_MESSAGES[name]
+    return SpanConstraintError(message, name)
+
+
+_VALUE_MESSAGES: dict[Constraint, str] = {
+    "FRACTION_DIGITS": "the value has a fraction of more digits than fraction_digits",
+    "MIN": "the value is before min",
+    "EXCLUSIVE_MIN": "the value is not after exclusive_min",
+    "MAX": "the value is after max",
+    "EXCLUSIVE_MAX": "the value is not before exclusive_max",
+    "MULTIPLE_OF": "the value is not a multiple of multiple_of",
+}

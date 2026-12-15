@@ -1,0 +1,403 @@
+"""What a refusal holds: its reason and index, a message of numbers alone, and no text."""
+
+import contextlib
+import copy
+import gc
+import pickle
+import sys
+import traceback
+from collections.abc import Callable
+from typing import Any, get_args
+
+import pytest
+
+import ltr8.datetime as library
+from ltr8.datetime import (
+    Date,
+    DateParser,
+    DateTimeConstraintError,
+    DateTimeError,
+    DateTimeSyntaxError,
+    Duration,
+    DurationParser,
+    OffsetDateTime,
+    OffsetDateTimeParser,
+    OffsetTime,
+    OffsetTimeParser,
+    Period,
+    PeriodParser,
+    SpanConstraintError,
+    SpanError,
+    SpanSyntaxError,
+)
+
+SECRET = "SECRETx"
+
+
+def _duration(text: str, pos: int = 0) -> Duration:
+    return DurationParser(max_length=512).parse(text, pos)
+
+
+# A reader of each family, a text that holds the secret where it can, the reason and the index, and
+# the message. A text that has no room for the secret is shorter, and the message still holds none.
+DATE_TIME: dict[str, tuple[Callable[[str], Any], str, int, str]] = {
+    "DIGIT": (
+        Date.parse,
+        "2026-0x-01",
+        6,
+        "the character at index 6 is not a digit, and the form has one there",
+    ),
+    "SEPARATOR": (
+        Date.parse,
+        "2026-01x01",
+        7,
+        "the character at index 7 is not the separator that the form has there",
+    ),
+    "OFFSET": (
+        OffsetTime.parse,
+        "01:02:03x",
+        8,
+        "the character at index 8 is neither '.', 'Z', 'z', '+' nor '-'",
+    ),
+    "END": (Date.parse, "2026-01-", 8, "the text ends at index 8, and the form goes on"),
+    "TRAILING": (
+        Date.parse,
+        "2026-01-011",
+        10,
+        "the character at index 10 follows the end of the form",
+    ),
+    "FRACTION_LENGTH": (
+        OffsetTime.parse,
+        "01:02:03.0123456789Z",
+        18,
+        "the fraction has ten digits or more, and the tenth is at index 18",
+    ),
+    "MONTH": (Date.parse, "2026-13-01", 5, "the month at index 5 is not 01 to 12"),
+    "DAY": (Date.parse, "2026-02-30", 8, "the day at index 8 is not 01 to the length of the month"),
+    "HOUR": (OffsetTime.parse, "24:00:00Z", 0, "the hour at index 0 is past 23"),
+    "MINUTE": (OffsetTime.parse, "00:60:00Z", 3, "the minute at index 3 is past 59"),
+    "SECOND": (OffsetTime.parse, "00:00:61Z", 6, "the second at index 6 is past 60"),
+    "LEAP_SECOND": (
+        OffsetDateTime.parse,
+        "2026-12-31T23:59:60Z",
+        17,
+        "the second at index 17 is 60, a leap second, which the library refuses",
+    ),
+    "OFFSET_HOUR": (
+        OffsetTime.parse,
+        "00:00:00+24:00",
+        9,
+        "the offset hour at index 9 is past 23",
+    ),
+    "OFFSET_MINUTE": (
+        OffsetTime.parse,
+        "00:00:00+00:60",
+        12,
+        "the offset minute at index 12 is past 59",
+    ),
+}
+SPAN: dict[str, tuple[Callable[[str], Any], str, int, str]] = {
+    "DIGIT": (
+        _duration,
+        "PT1.S",
+        4,
+        "the character at index 4 is not a digit, and the form has one there",
+    ),
+    "DESIGNATOR": (
+        _duration,
+        "P1.D",
+        2,
+        "the character at index 2 is neither the P nor a designator that the form has",
+    ),
+    "COMPONENT": (
+        _duration,
+        "P1Y1Y",
+        2,
+        "the designator at index 2 is of a component that the format does not hold",
+    ),
+    "ORDER": (
+        _duration,
+        "PT1M1H",
+        5,
+        "the designator at index 5 is out of order or repeated",
+    ),
+    "END": (_duration, "P1DT", 4, "the text ends at index 4, and the form goes on"),
+    "TRAILING": (
+        _duration,
+        "PT1S1H",
+        4,
+        "the character at index 4 follows the end of the form",
+    ),
+    "EMPTY": (_duration, "P", 1, "the text ends at index 1, and holds no component"),
+    "FRACTION_LENGTH": (
+        _duration,
+        "PT0.0123456789S",
+        13,
+        "the fraction has ten digits or more, and the tenth is at index 13",
+    ),
+    "MAGNITUDE": (
+        _duration,
+        "PT9223372036854775808S",
+        2,
+        "the component that begins at index 2 takes the duration past 2^63 - 1 nanoseconds",
+    ),
+    "MONTHS_RANGE": (
+        Period.parse,
+        "P2147483648M",
+        1,
+        "the component that begins at index 1 takes the period past 32 bits of months",
+    ),
+}
+ALL = {**{("DT", k): v for k, v in DATE_TIME.items()}, **{("SP", k): v for k, v in SPAN.items()}}
+IDS = [f"{family}-{reason}" for family, reason in ALL]
+
+
+def _refusal(read: Callable[[str], Any], text: str) -> Any:
+    try:
+        read(text)
+    except (DateTimeSyntaxError, SpanSyntaxError) as error:
+        return error
+    raise AssertionError(f"{text!r} was read")
+
+
+def test_every_reason_has_a_sample() -> None:
+    assert list(DATE_TIME) == list(get_args(library.DateTimeReason))
+    assert list(SPAN) == list(get_args(library.SpanReason))
+    assert len(DATE_TIME) == 14
+    assert len(SPAN) == 10
+
+
+@pytest.mark.parametrize("key", ALL, ids=IDS)
+def test_the_reason_the_index_and_the_message_are_these(key: tuple[str, str]) -> None:
+    read, text, index, message = ALL[key]
+    error = _refusal(read, text)
+    assert (error.reason, error.index) == (key[1], index)
+    assert type(error.index) is int
+    assert str(error) == message
+    assert type(error) is (DateTimeSyntaxError if key[0] == "DT" else SpanSyntaxError)
+    # A range that starts past 0, with a character beyond ASCII before it, moves the index alone.
+    shifted = "\U0001f600\U000000e9" + text
+    with pytest.raises((DateTimeSyntaxError, SpanSyntaxError)) as raised:
+        read(shifted, 2)  # type: ignore[call-arg]
+    moved: Any = raised.value
+    assert (moved.reason, moved.index) == (key[1], index + 2)
+    assert str(moved) == message.replace(f"index {index}", f"index {index + 2}")
+
+
+@pytest.mark.parametrize("key", ALL, ids=IDS)
+def test_no_attribute_holds_the_text_and_the_context_and_cause_are_empty(
+    key: tuple[str, str],
+) -> None:
+    read, text, index, message = ALL[key]
+    holder = text[:2] + SECRET + text[2:]
+    error = _refusal(read, text)
+    assert error.__context__ is None
+    assert error.__cause__ is None
+    assert error.args == (message, key[1], index)
+    assert vars(error) == {"reason": key[1], "index": index}
+    for place in (str(error), repr(error), "".join(traceback.format_exception_only(error))):
+        assert SECRET not in place
+        assert text not in place or len(text) < 4
+    # A text that holds the secret, refused at the same place, keeps it from the message.
+    other = _refusal(read, holder)
+    assert SECRET not in str(other) + repr(other)
+    assert other.__context__ is None
+
+
+def test_a_refusal_holds_nothing_whichever_way_the_text_is_given() -> None:
+    class Loud(str):
+        __slots__ = ()
+
+        def __repr__(self) -> str:
+            return "LOUD"
+
+        def __str__(self) -> str:
+            return "LOUD"
+
+    for read, text, _, message in ALL.values():
+        error = _refusal(read, Loud(text))
+        assert str(error) == message
+        assert "LOUD" not in repr(error.args)
+
+
+@pytest.mark.parametrize("key", ALL, ids=IDS)
+def test_pickles_and_copies_whole(key: tuple[str, str]) -> None:
+    read, text, _, _ = ALL[key]
+    error = _refusal(read, text)
+    for other in (
+        *(pickle.loads(pickle.dumps(error, protocol)) for protocol in range(5)),
+        copy.copy(error),
+        copy.deepcopy(error),
+    ):
+        assert type(other) is type(error)
+        assert (other.reason, other.index, str(other), other.args) == (
+            error.reason,
+            error.index,
+            str(error),
+            error.args,
+        )
+
+
+CONSTRAINTS: dict[str, tuple[Any, Callable[[Any], Any], str, str]] = {
+    "MIN_LENGTH": (
+        DurationParser(min_length=20),
+        lambda p: p.parse("PT1S"),
+        "SPAN",
+        "the text is of fewer octets of UTF-8 than min_length 20",
+    ),
+    "MAX_LENGTH": (
+        DurationParser(max_length=2),
+        lambda p: p.parse("PT1S"),
+        "SPAN",
+        "the text is of more octets of UTF-8 than max_length 2",
+    ),
+    "FRACTION_DIGITS": (
+        DurationParser(fraction_digits=1),
+        lambda p: p.parse("PT0.01S"),
+        "SPAN",
+        "the value has a fraction of more digits than fraction_digits",
+    ),
+    "MIN": (
+        DateParser(min=Date(2026, 1, 1)),
+        lambda p: p.parse("2025-12-31"),
+        "DT",
+        "the value is before min",
+    ),
+    "EXCLUSIVE_MIN": (
+        DateParser(exclusive_min=Date(2026, 1, 1)),
+        lambda p: p.parse("2026-01-01"),
+        "DT",
+        "the value is not after exclusive_min",
+    ),
+    "MAX": (
+        OffsetTimeParser(max=OffsetTime(1, 0, 0, offset_minutes=0)),
+        lambda p: p.parse("01:00:01Z"),
+        "DT",
+        "the value is after max",
+    ),
+    "EXCLUSIVE_MAX": (
+        OffsetDateTimeParser(exclusive_max=OffsetDateTime(2026, 1, 1, 0, 0, 0, offset_minutes=0)),
+        lambda p: p.parse("2026-01-01T00:00:00Z"),
+        "DT",
+        "the value is not before exclusive_max",
+    ),
+    "MULTIPLE_OF": (
+        PeriodParser(multiple_of=Period(12)),
+        lambda p: p.parse("P13M"),
+        "SPAN",
+        "the value is not a multiple of multiple_of",
+    ),
+}
+
+
+def test_every_constraint_has_a_case() -> None:
+    assert list(CONSTRAINTS) == list(get_args(library.Constraint))
+
+
+@pytest.mark.parametrize("constraint", CONSTRAINTS)
+def test_a_constraint_is_named_and_the_message_is_as_stated(constraint: str) -> None:
+    parser, read, family, message = CONSTRAINTS[constraint]
+    kind = SpanConstraintError if family == "SPAN" else DateTimeConstraintError
+    with pytest.raises(kind) as raised:
+        read(parser)
+    error = raised.value
+    assert type(error) is kind
+    assert error.constraint == constraint
+    assert str(error) == message
+    assert error.args == (message, constraint)
+    assert vars(error) == {"constraint": constraint}
+    assert error.__context__ is None
+    assert error.__cause__ is None
+    assert isinstance(error, SpanError if family == "SPAN" else DateTimeError)
+    assert isinstance(error, ValueError)
+    other = pickle.loads(pickle.dumps(error))
+    assert (type(other), other.constraint, str(other)) == (kind, constraint, message)
+    assert copy.deepcopy(error).args == error.args
+
+
+def test_the_default_maximum_is_the_one_a_text_is_held_to_where_none_is_set() -> None:
+    with pytest.raises(SpanConstraintError, match=r"^the text is of more octets of UTF-8 than max"):
+        Duration.parse("PT" + "1" * 63 + "S")
+    assert str(Duration.parse("PT" + "0" * 61 + "S")) == "PT0S"
+    with pytest.raises(SpanConstraintError, match=r"max_length 64$"):
+        Period.parse("P" + "0" * 64 + "M")
+
+
+def test_the_error_types() -> None:
+    assert DateTimeSyntaxError.__mro__[1:3] == (DateTimeError, ValueError)
+    assert DateTimeConstraintError.__mro__[1:3] == (DateTimeError, ValueError)
+    assert SpanSyntaxError.__mro__[1:3] == (SpanError, ValueError)
+    assert SpanConstraintError.__mro__[1:3] == (SpanError, ValueError)
+    assert DateTimeError.__mro__[1] is ValueError
+    assert SpanError.__mro__[1] is ValueError
+    assert not issubclass(SpanError, DateTimeError)
+
+
+def test_says_the_same_where_the_digits_of_an_int_are_limited() -> None:
+    before = sys.get_int_max_str_digits()
+    sys.set_int_max_str_digits(640)
+    try:
+        for read, text, _, message in ALL.values():
+            assert str(_refusal(read, text)) == message
+        assert Duration.parse("PT" + "0" * 50 + "S") == Duration(0)
+        assert DurationParser(max_length=512).parse("PT0." + "0" * 8 + "1S").nanoseconds == 1
+        with pytest.raises(SpanConstraintError, match=r"max_length 2$"):
+            DurationParser(max_length=2).parse("PT1S")
+        assert OffsetDateTime.try_parse("2026-01-01T00:00:00." + "1" * 100_000 + "Z") is None
+    finally:
+        sys.set_int_max_str_digits(before)
+
+
+def test_a_refusal_leaves_no_cycle_for_the_collector() -> None:
+    gc.collect()
+    gc.disable()
+    try:
+        for _ in range(100):
+            for read, text, _, _ in ALL.values():
+                try:
+                    read(text)
+                except (DateTimeSyntaxError, SpanSyntaxError) as error:
+                    del error
+            with contextlib.suppress(SpanConstraintError):
+                DurationParser(max_length=1).parse("PT1S")
+        assert gc.collect() == 0
+    finally:
+        gc.enable()
+
+
+def test_a_date_time_is_refused_for_its_form_before_its_fraction_before_its_fields() -> None:
+    def _reason(text: str) -> tuple[str, int]:
+        with pytest.raises(DateTimeSyntaxError) as raised:
+            OffsetDateTime.parse(text)
+        return raised.value.reason, raised.value.index
+
+    # The month is wrong, and the form is wrong after it: the form first.
+    assert _reason("2026-13-01x") == ("SEPARATOR", 10)
+    assert _reason("2026-13-01T00:00:00") == ("END", 19)
+    # The fraction is too long, and the hour is wrong: the fraction first.
+    assert _reason("2026-01-01T25:00:00.0123456789Z") == ("FRACTION_LENGTH", 29)
+    # Each field from the left.
+    assert _reason("2026-13-32T25:61:61+24:60") == ("MONTH", 5)
+    assert _reason("2026-12-32T25:61:61+24:60") == ("DAY", 8)
+    assert _reason("2026-12-31T25:61:61+24:60") == ("HOUR", 11)
+    assert _reason("2026-12-31T23:61:61+24:60") == ("MINUTE", 14)
+    assert _reason("2026-12-31T23:59:61+24:60") == ("SECOND", 17)
+    assert _reason("2026-12-31T23:59:60+24:60") == ("LEAP_SECOND", 17)
+    assert _reason("2026-12-31T23:59:59+24:60") == ("OFFSET_HOUR", 20)
+    assert _reason("2026-12-31T23:59:59+23:60") == ("OFFSET_MINUTE", 23)
+
+
+def test_a_duration_is_judged_for_its_form_then_its_fraction_then_its_magnitude() -> None:
+    def _reason(text: str) -> tuple[str, int]:
+        with pytest.raises(SpanSyntaxError) as raised:
+            DurationParser(max_length=512).parse(text)
+        return raised.value.reason, raised.value.index
+
+    big = "9" * 30
+    assert _reason(f"PT{big}S1") == ("TRAILING", 33)
+    assert _reason(f"PT{big}.0123456789S") == ("FRACTION_LENGTH", 42)
+    assert _reason(f"PT{big}S") == ("MAGNITUDE", 2)
+    assert _reason(f"P{big}DT{big}S") == ("MAGNITUDE", 1)
+    assert _reason("PT9223372036854775807S") == ("MAGNITUDE", 2)
+    assert _reason("PT2562047H47M16.854775808S")[0] == "MAGNITUDE"
+    assert DurationParser().parse("PT9223372036.854775807S").nanoseconds == 2**63 - 1
