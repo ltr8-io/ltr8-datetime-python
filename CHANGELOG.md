@@ -17,3 +17,13 @@ port.
   `DateTimeConstraintError`, `SpanSyntaxError` and `SpanConstraintError`. It passes the project's
   conformance suite and skips the cases of `octets`, `YEAR`, `MAGNITUDE` and `MONTHS_RANGE`, which
   a `str` and a value of its own types cannot ask. (ltr8-io/ltr8-datetime#18)
+
+### Changed
+
+- A duration's and a period's length limits, `min_length` and `max_length`, count code points of
+  the text and no longer octets of UTF-8. Their defaults (64) and upper bound (512) are the same,
+  and a character of any width and a lone surrogate each count one. The message of a refusal for a
+  length says "code points" where it said "octets of UTF-8".
+- The library depends on `ltr8-unicode-units` (`>=1.0,<2`), which counts the length. It had no
+  dependency. A refusal holds nothing of the text, as it did before, and no test now holds a
+  character of one out of any of its messages, arguments or attributes.

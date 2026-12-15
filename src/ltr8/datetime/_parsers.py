@@ -31,7 +31,7 @@ def _no_subclass(cls: type) -> None:
 def _whole(name: str, given: object) -> int | None:
     if given is None:
         return None
-    # A bool is an int in Python, and no number of octets or digits.
+    # A bool is an int in Python, and no number of code points or digits.
     if not isinstance(given, int) or isinstance(given, bool):
         raise TypeError(f"{name} must be an int, not {type(given).__name__}")
     # A plain int, made before it is compared: an ``int`` subclass may compare as it likes, and an
@@ -579,7 +579,7 @@ class DurationParser:
     written, so that ``min`` of a value and ``exclusive_min`` of the value before it are two
     parsers, although they admit alike. Every option is by keyword and is unset where it is None.
 
-    ``max_length`` and ``min_length`` count the octets of the text's UTF-8, and are judged before
+    ``max_length`` and ``min_length`` count the code points of the text, and are judged before
     any character is read: a text of a length they refuse is refused whatever else is wrong with it.
     ``max_length`` is 64 where it is not set, and 512 is the most it can be; ``min_length`` is 0
     where it is not set. A bound is a ``Duration``, not a text. ``min`` admits the bound and after
@@ -597,7 +597,7 @@ class DurationParser:
     values where they were not set (64 and 0), and ``fraction_digits`` at 9.
 
     Args:
-        max_length: The most octets, or None.
+        max_length: The most code points, or None.
         min_length: The fewest, or None.
         min: The first value admitted, or None.
         exclusive_min: The value that the values admitted come after, or None.
@@ -651,12 +651,12 @@ class DurationParser:
 
     @property
     def max_length(self) -> int:
-        """The most octets of UTF-8 that the parser admits: 64 where none was set."""
+        """The most code points that the parser admits: 64 where none was set."""
         return self._most
 
     @property
     def min_length(self) -> int:
-        """The fewest octets of UTF-8 that the parser admits: 0 where none was set."""
+        """The fewest code points that the parser admits: 0 where none was set."""
         return self._least
 
     @property
@@ -788,7 +788,7 @@ class PeriodParser:
     ``exclusive_min`` of the value before it are two parsers, although they admit alike. Every
     option is by keyword and is unset where it is None.
 
-    ``max_length`` and ``min_length`` count the octets of the text's UTF-8, and are judged before
+    ``max_length`` and ``min_length`` count the code points of the text, and are judged before
     any character is read: a text of a length they refuse is refused whatever else is wrong with
     it. ``max_length`` is 64 where it is not set, and 512 is the most it can be; ``min_length`` is
     0 where it is not set. A bound is a ``Period``, not a text. ``min`` admits the bound and after
@@ -804,7 +804,7 @@ class PeriodParser:
     values where they were not set (64 and 0).
 
     Args:
-        max_length: The most octets, or None.
+        max_length: The most code points, or None.
         min_length: The fewest, or None.
         min: The first value admitted, or None.
         exclusive_min: The value that the values admitted come after, or None.
@@ -856,12 +856,12 @@ class PeriodParser:
 
     @property
     def max_length(self) -> int:
-        """The most octets of UTF-8 that the parser admits: 64 where none was set."""
+        """The most code points that the parser admits: 64 where none was set."""
         return self._most
 
     @property
     def min_length(self) -> int:
-        """The fewest octets of UTF-8 that the parser admits: 0 where none was set."""
+        """The fewest code points that the parser admits: 0 where none was set."""
         return self._least
 
     @property

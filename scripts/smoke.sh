@@ -25,13 +25,14 @@ packages() {
   "$VENV_PYTHON" -m pip list --format=freeze --disable-pip-version-check
 }
 
-echo "==> zero dependencies"
+echo "==> one dependency, of the family"
 before="$(packages)"
-# No index to fetch from, so a dependency the wheel declared fails the install outright.
-"$VENV_PYTHON" -m pip install --quiet --disable-pip-version-check --no-index "${wheels[0]}"
+# The one dependency, ltr8-unicode-units, comes from the index.
+"$VENV_PYTHON" -m pip install --quiet --disable-pip-version-check "${wheels[0]}"
 added="$(comm -13 <(printf '%s\n' "$before" | sort) <(packages | sort))"
-if [[ "$added" != ltr8-datetime==* ]] || [ "$(printf '%s\n' "$added" | wc -l)" -ne 1 ]; then
-  echo "smoke: the wheel installed more than itself" >&2
+names="$(printf '%s\n' "$added" | sed -E 's/==.*//' | sort | tr '\n' ' ')"
+if [ "$names" != "ltr8-datetime ltr8-unicode-units " ]; then
+  echo "smoke: the wheel installed more than itself and ltr8-unicode-units" >&2
   printf '%s\n' "$added" >&2
   exit 1
 fi
@@ -43,11 +44,13 @@ import sys
 import ltr8.datetime
 from ltr8.datetime import (
     Date,
+    DateTimeError,
     DateTimeSyntaxError,
     Duration,
     DurationParser,
     OffsetDateTime,
     Period,
+    SpanSyntaxError,
 )
 
 installed = pathlib.Path(ltr8.datetime.__file__).resolve()
@@ -63,6 +66,16 @@ if str(Date.parse("0000-02-29")) != "0000-02-29":
     sys.exit("year 0 was not read")
 if DurationParser(max_length=3).is_valid("PT10S"):
     sys.exit("a text past max_length was read")
+try:
+    DurationParser(max_length=4).parse("PT\U0001f600S")
+except DateTimeError:
+    sys.exit("wrong error")
+except SpanSyntaxError:
+    pass
+else:
+    sys.exit("a character beyond ASCII was read")
+if DurationParser(max_length=3).is_valid("PT\U0001f600S") or not DurationParser(max_length=4).is_valid("PT0S"):
+    sys.exit("a length was not counted in code points")
 try:
     Date.parse("2026-02-30")
 except DateTimeSyntaxError as error:

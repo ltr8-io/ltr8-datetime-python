@@ -329,7 +329,6 @@ def test_the_package_holds_these_private_modules_and_no_other() -> None:
         "__init__.py",
         "_calendar.py",
         "_errors.py",
-        "_length.py",
         "_parsers.py",
         "_scan.py",
         "_values.py",

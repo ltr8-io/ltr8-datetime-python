@@ -220,6 +220,41 @@ def test_a_refusal_holds_nothing_whichever_way_the_text_is_given() -> None:
         assert "LOUD" not in repr(error.args)
 
 
+def test_a_refusal_for_length_or_for_a_character_beyond_ascii_holds_no_character_of_the_text() -> (
+    None
+):
+    # Each path that refuses, over a text of characters of every width and a lone surrogate: the
+    # message, the arguments, every attribute and the repr hold the numbers and names, no character.
+    wide = "\u00e9\u20ac\U0001f600\ud800" * 20
+    reads: list[Callable[[], Any]] = [
+        lambda: Duration.parse(wide),
+        lambda: Period.parse(wide),
+        lambda: Duration.parse("PT" + wide[:3]),
+        lambda: Period.parse("P1" + wide[:2]),
+        lambda: DurationParser(max_length=3).parse("PT" + wide),
+        lambda: PeriodParser(min_length=500).parse("P1M" + wide[:4]),
+        lambda: DurationParser(max_length=512).parse(wide * 8),
+        lambda: Date.parse("2026-01-0" + wide[:3]),
+        lambda: OffsetTime.parse(wide),
+        lambda: OffsetDateTime.parse("2026-01-01T" + wide[:6]),
+        lambda: DateParser().parse("\U0001f600"),
+    ]
+    for read in reads:
+        with pytest.raises(ValueError) as raised:  # noqa: PT011
+            read()
+        error = raised.value
+        assert error.__context__ is None
+        assert error.__cause__ is None
+        held = [str(error), repr(error), repr(error.args), repr(vars(error))]
+        held += ["".join(traceback.format_exception_only(error))]
+        for place in held:
+            assert place.isascii(), place
+            assert all(character not in place for character in "\u00e9\u20ac\U0001f600\ud800")
+        for value in vars(error).values():
+            assert isinstance(value, str | int)
+            assert str(value).isascii()
+
+
 @pytest.mark.parametrize("key", ALL, ids=IDS)
 def test_pickles_and_copies_whole(key: tuple[str, str]) -> None:
     read, text, _, _ = ALL[key]
@@ -243,13 +278,13 @@ CONSTRAINTS: dict[str, tuple[Any, Callable[[Any], Any], str, str]] = {
         DurationParser(min_length=20),
         lambda p: p.parse("PT1S"),
         "SPAN",
-        "the text is of fewer octets of UTF-8 than min_length 20",
+        "the text is of fewer code points than min_length 20",
     ),
     "MAX_LENGTH": (
         DurationParser(max_length=2),
         lambda p: p.parse("PT1S"),
         "SPAN",
-        "the text is of more octets of UTF-8 than max_length 2",
+        "the text is of more code points than max_length 2",
     ),
     "FRACTION_DIGITS": (
         DurationParser(fraction_digits=1),
@@ -316,7 +351,7 @@ def test_a_constraint_is_named_and_the_message_is_as_stated(constraint: str) -> 
 
 
 def test_the_default_maximum_is_the_one_a_text_is_held_to_where_none_is_set() -> None:
-    with pytest.raises(SpanConstraintError, match=r"^the text is of more octets of UTF-8 than max"):
+    with pytest.raises(SpanConstraintError, match=r"^the text is of more code points than max"):
         Duration.parse("PT" + "1" * 63 + "S")
     assert str(Duration.parse("PT" + "0" * 61 + "S")) == "PT0S"
     with pytest.raises(SpanConstraintError, match=r"max_length 64$"):

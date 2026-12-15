@@ -15,7 +15,7 @@ A refusal is a ``DateTimeError`` or a ``SpanError``, each a ``ValueError``: a
 that names the option broken. Beside ``parse`` are ``try_parse``, which answers None for a refusal,
 and ``is_valid``.
 
-A duration or a period of more than 64 octets of UTF-8 is refused before it is read, unless a
+A duration or a period of more than 64 code points is refused before it is read, unless a
 ``DurationParser`` or a ``PeriodParser`` is made with a larger ``max_length``, to 512 at most. A
 parser takes the other options too: ``min_length``, bounds, ``fraction_digits`` and
 ``multiple_of``.

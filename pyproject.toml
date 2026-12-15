@@ -28,7 +28,7 @@ classifiers = [
   # PyPI refuses a package of this classifier. It goes in the change that sets the first version.
   "Private :: Do Not Upload",
 ]
-dependencies = []
+dependencies = ["ltr8-unicode-units>=1.0,<2"]
 
 [project.urls]
 Homepage = "https://github.com/ltr8-io/ltr8-datetime-python#readme"

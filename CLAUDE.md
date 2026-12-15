@@ -1,6 +1,7 @@
 # ltr8-datetime — dates, times and durations of RFC 3339 and XML Schema 1.1
 
-A Python library, `ltr8.datetime`. It depends on nothing. Every module but `__init__.py` is private:
+A Python library, `ltr8.datetime`. It depends on ltr8-unicode-units alone, which counts a length in code points. Every module but
+`__init__.py` is private:
 
 | File | What it holds |
 |---|---|
@@ -8,7 +9,6 @@ A Python library, `ltr8.datetime`. It depends on nothing. Every module but `__in
 | `_values.py` | `Date`, `OffsetTime`, `OffsetDateTime`, `Duration`, `Period`, the conversions to and from the host's types, and `compare_times` and `compare_date_times` |
 | `_parsers.py` | The five parsers, the options' validation and equality, and the judgement of a value by the options |
 | `_calendar.py` | The days of a month, with year 0 a leap year, and the days from a civil date |
-| `_length.py` | The length of a range of a text in octets of UTF-8, asked as "more than" and "fewer than", and stopping where the rest changes nothing |
 | `_errors.py` | The refusals, the types of their values, and their messages, which hold numbers alone |
 
 **The values are the library's own.** The host's `datetime` begins at year 1, holds no digit past
@@ -31,7 +31,7 @@ the flow across repositories. The hub holds what every port shares:
   answers. The tests here read it at the hub commit `SUITE_PIN` names;
 - `docs/surface.md`, each public name in each language;
 - `docs/differences.md`, the differences between ports that are deliberate, and the capabilities a
-  port lacks. This port lacks `octets`, `YEAR`, `MAGNITUDE` and `MONTHS_RANGE`, and 498 cases are
+  port lacks. This port lacks `octets`, `YEAR`, `MAGNITUDE` and `MONTHS_RANGE`, and 502 cases are
   skipped;
 - `docs/releasing.md`, the rules every release keeps.
 
@@ -66,6 +66,7 @@ The Rust port was not run. Nothing was reported to the hub, since no difference 
 ```bash
 python -m pip install --upgrade pip  # a dependency group needs pip 25.1 or later
 python -m pip install --group dev
+python -m pip install -e .         # ltr8-unicode-units, the one dependency
 ruff check
 ruff format --check
 mypy                                 # --strict, over src and tests
@@ -134,7 +135,7 @@ classifier `Private :: Do Not Upload` has PyPI refuse the package. `pyproject.to
 
 ## Conventions
 
-- Python 3.11, and no runtime dependency. The dev tools are the `dev` dependency group, each pinned
+- Python 3.11, and one runtime dependency, `ltr8-unicode-units`, of the ltr8 family: nothing outside it. The dev tools are the `dev` dependency group, each pinned
   exactly.
 - `ltr8` is a namespace package, with no `src/ltr8/__init__.py`.
 - **A comment says why, never what.** Present tense, current contract. The public surface is the one
@@ -159,8 +160,8 @@ classifier `Private :: Do Not Upload` has PyPI refuse the package. `pyproject.to
 Each is easy to break silently; the test that holds it is named, and was seen to fail with the rule
 broken.
 
-- **Every case of the suite is asked, and passes**: 4,548 at the pin, of which 4,050 are run and
-  498 skipped: the 484 of `octets` and the 14 that state a value of `YEAR`, `MAGNITUDE` or
+- **Every case of the suite is asked, and passes**: 4,552 at the pin, of which 4,050 are run and
+  502 skipped: the 488 of `octets` and the 14 that state a value of `YEAR`, `MAGNITUDE` or
   `MONTHS_RANGE` for a writer to refuse. The count of each file is asserted
   (`test_conformance_suite.py::test_answers_every_case` and `::test_asks_every_case_there_is`).
   Each is asked of the plain read, of a parser made with its options or with none, of the read that
@@ -188,8 +189,9 @@ broken.
   judgement is the contract's (`test_refusals.py::
   test_a_date_time_is_refused_for_its_form_before_its_fraction_before_its_fields` and
   `::test_a_duration_is_judged_for_its_form_then_its_fraction_then_its_magnitude`).
-- **The default maximum is 64 and the upper bound 512**, in octets of UTF-8, judged before any
-  character is read, a lone surrogate counting 3, and a part of a larger text having its own
+- **The default maximum is 64 and the upper bound 512**, in code points, judged before any
+  character is read, a character of any width and a lone surrogate counting one, by
+  ltr8-unicode-units' bounds, and a part of a larger text having its own
   length (`test_limits.py`, each test). A text over the limit is refused without a look at it or a
   copy of it (`::
   test_the_length_of_a_range_is_the_ranges_own_and_nothing_is_cut_from_a_large_text`).
