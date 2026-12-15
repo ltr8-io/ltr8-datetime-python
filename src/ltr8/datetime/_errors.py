@@ -2,6 +2,7 @@
 
 from typing import Literal, TypeAlias
 
+# A minor version may add a reason; a caller that matches every reason keeps a default arm.
 DateTimeReason: TypeAlias = Literal[
     "DIGIT",
     "SEPARATOR",
@@ -18,6 +19,7 @@ DateTimeReason: TypeAlias = Literal[
     "OFFSET_HOUR",
     "OFFSET_MINUTE",
 ]
+# A minor version may add a reason; a caller that matches every reason keeps a default arm.
 SpanReason: TypeAlias = Literal[
     "DIGIT",
     "DESIGNATOR",
@@ -30,6 +32,7 @@ SpanReason: TypeAlias = Literal[
     "MAGNITUDE",
     "MONTHS_RANGE",
 ]
+# A minor version may add a constraint; a caller that matches every constraint keeps a default arm.
 Constraint: TypeAlias = Literal[
     "MIN_LENGTH",
     "MAX_LENGTH",
