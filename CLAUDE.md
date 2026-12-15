@@ -66,6 +66,7 @@ The Rust port was not run. Nothing was reported to the hub, since no difference 
 ```bash
 python -m pip install --upgrade pip  # a dependency group needs pip 25.1 or later
 python -m pip install --group dev
+python -m pip install -e .         # ltr8-unicode-units, the one dependency
 ruff check
 ruff format --check
 mypy                                 # --strict, over src and tests
