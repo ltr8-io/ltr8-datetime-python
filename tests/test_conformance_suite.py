@@ -59,7 +59,7 @@ FAMILIES = {
     "choice-duration-forms.json": 16,
     "choice-fraction-length.json": 22,
     "choice-leap-second.json": 11,
-    "choice-length-limit.json": 196,
+    "choice-length-limit.json": 200,
     "choice-span-range.json": 29,
     "choice-writing.json": 46,
     "date-fields.json": 428,
@@ -82,10 +82,10 @@ FAMILIES = {
     "time-fields.json": 99,
     "time-grammar.json": 461,
 }
-TOTAL = 4_548
+TOTAL = 4_552
 # What the hub's README lists under The capabilities, by the number of cases that mark each.
 CAPABILITIES = {
-    "octets": 484,
+    "octets": 488,
     "lone_surrogates": 20,
     "YEAR": 8,
     "MAGNITUDE": 4,
@@ -97,7 +97,7 @@ CAPABILITIES = {
 # it lacks ``YEAR``, ``MAGNITUDE`` and ``MONTHS_RANGE`` (``test_values.py`` makes each such value
 # and finds the making refuse it). A ``str`` holds a lone surrogate, so it asks those.
 DECLARED: frozenset[str] = frozenset({"octets", "YEAR", "MAGNITUDE", "MONTHS_RANGE"})
-SKIPPED = {"octets": 484, "YEAR": 8, "MAGNITUDE": 4, "MONTHS_RANGE": 2}
+SKIPPED = {"octets": 488, "YEAR": 8, "MAGNITUDE": 4, "MONTHS_RANGE": 2}
 # The cases that state an option below 0, which an unsigned integer could not hold. This port holds
 # them, and refuses each.
 BELOW_ZERO = {
@@ -113,8 +113,8 @@ FORMATS_OF_THE_SUITE = {
     "date": 872,
     "time": 1_177,
     "date-time": 843,
-    "duration": 1_059,
-    "period": 597,
+    "duration": 1_061,
+    "period": 599,
 }
 # The cases that read a text to a value and write it, by format, and the cases that write a value.
 ACCEPTED = {"date": 310, "time": 295, "date-time": 230, "duration": 229, "period": 117}
@@ -572,7 +572,7 @@ def test_asks_every_case_there_is() -> None:
     # The cases that mark a capability the port lacks are skipped, and no others.
     assert report.skipped == Counter(SKIPPED)
     skipped = sum(1 for case in cases if case.capabilities & DECLARED)
-    assert skipped == 498  # 484 of octets, and the 14 of a value that no value of the port holds
+    assert skipped == 502  # 488 of octets, and the 14 of a value that no value of the port holds
     assert report.run == TOTAL - skipped == 4_050
     assert report.passed == report.run
     assert all(case.capabilities & DECLARED for case in cases if "octets" in case.capabilities)

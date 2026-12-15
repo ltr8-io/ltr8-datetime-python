@@ -163,7 +163,7 @@ class DateTimeConstraintError(DateTimeError):
 
 class SpanConstraintError(SpanError):
     """
-    Raised when a text is of fewer octets of UTF-8 than the ``min_length`` of a parser or of more
+    Raised when a text is of fewer code points than the ``min_length`` of a parser or of more
     than its ``max_length``, or than the default maximum where none is set, and when a duration or
     a period that a parser reads is one that its other options refuse. The refusal holds nothing of
     the text and no value: a caller who wants the value reads the text with no option on it and
@@ -237,9 +237,9 @@ def date_time_constraint(name: Constraint) -> DateTimeConstraintError:
 def span_constraint(name: Constraint, limit: int = 0) -> SpanConstraintError:
     """The refusal of a duration or a period by an option, raised where it is made."""
     if name == "MIN_LENGTH":
-        message = f"the text is of fewer octets of UTF-8 than min_length {limit}"
+        message = f"the text is of fewer code points than min_length {limit}"
     elif name == "MAX_LENGTH":
-        message = f"the text is of more octets of UTF-8 than max_length {limit}"
+        message = f"the text is of more code points than max_length {limit}"
     else:
         message = _VALUE_MESSAGES[name]
     return SpanConstraintError(message, name)

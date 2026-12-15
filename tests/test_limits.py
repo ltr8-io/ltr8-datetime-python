@@ -1,6 +1,5 @@
-"""The length limit of a duration and a period, in octets of UTF-8, and that it is judged first."""
+"""The length limit of a duration and a period, in code points, and that it is judged first."""
 
-import itertools
 import sys
 from collections.abc import Callable
 from typing import Any
@@ -17,7 +16,6 @@ from ltr8.datetime import (
     SpanConstraintError,
     SpanSyntaxError,
 )
-from ltr8.datetime._length import is_longer_than, is_shorter_than
 
 FORMATS: list[tuple[str, Callable[..., Any], Any, str]] = [
     ("duration", Duration.parse, DurationParser, "PT{}S"),
@@ -52,32 +50,37 @@ def test_the_default_maximum_is_64_and_the_upper_bound_is_512(
 
 
 @pytest.mark.parametrize(("name", "parse", "parser", "shape"), FORMATS, ids=[f[0] for f in FORMATS])
-def test_the_length_is_in_octets_of_utf_8_and_is_judged_before_anything_is_read(
+def test_the_length_is_in_code_points_and_is_judged_before_anything_is_read(
     name: str, parse: Any, parser: Any, shape: str
 ) -> None:
-    for character, octets in (("\U000000e9", 2), ("\U000020ac", 3), ("\U0001f600", 4)):
-        count = 64 // octets
-        text = character * count
-        # Of 64 octets or fewer, the first fault is the form's.
+    # A character of one octet to four, and a lone surrogate, count one each: 64 are admitted to
+    # the form's judgement, and 65 are refused for their length whatever they are.
+    for character in ("x", "\U000000e9", "\U000020ac", "\U0001f600", "\ud800"):
+        under, at, over = character * 63, character * 64, character * 65
         with pytest.raises(SpanSyntaxError):
-            parse(text)
-        # Of more, the length is, whatever the form is.
-        with pytest.raises(SpanConstraintError, match="more octets"):
-            parse(character * (count + 1))
-    lone = "\ud800"
+            parse(under)
+        with pytest.raises(SpanSyntaxError):
+            parse(at)
+        with pytest.raises(SpanConstraintError, match="more code points") as raised:
+            parse(over)
+        assert raised.value.constraint == "MAX_LENGTH"
+    # A raised maximum is held to code points too.
+    wide = "\U0001f600" * 512
     with pytest.raises(SpanSyntaxError):
-        parse(lone)
-    with pytest.raises(SpanConstraintError, match="more octets"):
-        parse(lone * 22)
+        parser(max_length=512).parse(wide)
+    with pytest.raises(SpanConstraintError, match=r"max_length 512$"):
+        parser(max_length=512).parse(wide + "\U0001f600")
+    with pytest.raises(SpanConstraintError, match=r"max_length 3$"):
+        parser(max_length=3).parse("\U00000041" * 4)
     with pytest.raises(SpanSyntaxError):
-        parse(lone * 21)
+        parser(max_length=3).parse("\U0001f600" * 3)
 
 
 @pytest.mark.parametrize(("name", "parse", "parser", "shape"), FORMATS, ids=[f[0] for f in FORMATS])
 def test_the_minimum_is_judged_with_the_maximum_and_before_the_form(
     name: str, parse: Any, parser: Any, shape: str
 ) -> None:
-    with pytest.raises(SpanConstraintError, match="fewer octets") as raised:
+    with pytest.raises(SpanConstraintError, match="fewer code points") as raised:
         parser(min_length=10).parse("x")
     assert raised.value.constraint == "MIN_LENGTH"
     assert parser(min_length=3).parse(shape.format("0")) is not None
@@ -91,6 +94,14 @@ def test_the_minimum_is_judged_with_the_maximum_and_before_the_form(
         parser(min_length=10, max_length=9)
     assert parser(min_length=9, max_length=9).max_length == 9
     assert parser(min_length=300, max_length=512).min_length == 300
+    # A character of four octets is one code point: three are fewer than four, and four are not.
+    wide = "\U0001f600"
+    with pytest.raises(SpanConstraintError, match="fewer code points"):
+        parser(min_length=4).parse(wide * 3)
+    with pytest.raises(SpanSyntaxError):
+        parser(min_length=3).parse(wide * 3)
+    with pytest.raises(SpanSyntaxError):
+        parser(min_length=3).parse("\ud800" * 3)
 
 
 @pytest.mark.parametrize(("name", "parse", "parser", "shape"), FORMATS, ids=[f[0] for f in FORMATS])
@@ -108,9 +119,9 @@ def test_the_length_of_a_range_is_the_ranges_own_and_nothing_is_cut_from_a_large
     # A range of a very large text is never made a copy of: the cost does not follow the text.
     huge = "x" * 10**7 + inner
     assert parse(huge, 10**7) is not None
-    with pytest.raises(SpanConstraintError, match="more octets"):
+    with pytest.raises(SpanConstraintError, match="more code points"):
         parse(huge, 0, 10**7)
-    with pytest.raises(SpanConstraintError, match="more octets"):
+    with pytest.raises(SpanConstraintError, match="more code points"):
         parse(huge)
 
 
@@ -131,33 +142,3 @@ def test_a_limit_of_digits_for_an_int_does_not_reach_a_read() -> None:
         assert PeriodParser(max_length=512).parse("P" + "0" * 500 + "1M") == Period(1)
     finally:
         sys.set_int_max_str_digits(before)
-
-
-def test_the_counting_functions_agree_with_the_encoding_over_every_short_text() -> None:
-    widths = ("a", "\u00e9", "\u20ac", "\U0001f600", "\ud800")
-    for length in range(6):
-        for chars in itertools.product(widths, repeat=length):
-            text = "".join(chars)
-            octets = len(text.encode("utf-8", "surrogatepass"))
-            for limit in range(26):
-                assert is_longer_than(text, 0, len(text), limit) is (octets > limit), (text, limit)
-                assert is_shorter_than(text, 0, len(text), limit) is (octets < limit), (text, limit)
-    # A part of a larger text is counted by its own length.
-    text = "\U0001f600" * 3 + "ab" + "\U0001f600" * 3
-    assert is_longer_than(text, 3, 5, 1)
-    assert not is_longer_than(text, 3, 5, 2)
-    assert is_shorter_than(text, 3, 5, 3)
-    assert not is_shorter_than(text, 3, 5, 2)
-
-
-def test_a_limit_that_is_odd_is_held_to_the_octet() -> None:
-    four = "\U0001f600" * 16
-    for parser in (DurationParser, PeriodParser):
-        with pytest.raises(SpanConstraintError, match="more octets"):
-            parser(max_length=63).parse(four)
-        with pytest.raises(SpanSyntaxError):
-            parser(max_length=64).parse(four)
-        with pytest.raises(SpanConstraintError, match="fewer octets"):
-            parser(min_length=65, max_length=100).parse(four)
-        with pytest.raises(SpanSyntaxError):
-            parser(min_length=64).parse(four)

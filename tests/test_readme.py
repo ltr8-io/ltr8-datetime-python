@@ -77,11 +77,11 @@ def test_names_every_public_name() -> None:
 def test_states_the_limits_and_the_conformance_counts() -> None:
     assert "| A duration | 64 | 512 |" in PROSE
     assert "| A period | 64 | 512 |" in PROSE
-    assert "4,548 cases of 25 files" in PROSE
-    assert "skips the 484 cases of octets" in PROSE
+    assert "4,552 cases of 25 files" in PROSE
+    assert "skips the 488 cases of octets" in PROSE
     assert "It runs the 20 cases of a lone surrogate" in PROSE
     assert "skips the 14 cases that state a value" in PROSE
-    assert "It runs 4,050 and skips 498" in PROSE
+    assert "It runs 4,050 and skips 502" in PROSE
     # The figures are those the library holds.
     for parser in (DurationParser, PeriodParser):
         assert parser(max_length=512).max_length == 512
@@ -93,9 +93,9 @@ def test_states_the_limits_and_the_conformance_counts() -> None:
         assert parser(min_length=64).min_length == 64
     assert Duration.parse("PT" + "0" * 61 + "S") == Duration(0)
     assert not Duration.is_valid("PT" + "0" * 62 + "S")
-    assert "a lone surrogate, which UTF-8 does not encode, counts 3" in PROSE
-    assert not Duration.is_valid("\ud800" * 22)
-    assert Duration.try_parse("\ud800" * 21) is None
+    assert "so does a lone surrogate, which UTF-8 does not encode" in PROSE
+    assert not Duration.is_valid("\ud800" * 65)
+    assert Duration.try_parse("\ud800" * 64) is None
     assert "A `bool` is no number: it is a `TypeError`" in PROSE
     with pytest.raises(TypeError):
         DurationParser(max_length=True)

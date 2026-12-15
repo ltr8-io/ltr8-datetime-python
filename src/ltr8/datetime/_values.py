@@ -4,9 +4,10 @@ import datetime as host
 import sys
 from typing import Any, Self, final
 
+from ltr8.unicode_units import is_longer_than_code_points, is_shorter_than_code_points
+
 from ._calendar import days_from_civil, days_in_month
 from ._errors import DateTimeError, SpanError, span_constraint
-from ._length import is_longer_than, is_shorter_than
 from ._scan import (
     MAX_MONTHS,
     MAX_NANOSECONDS,
@@ -832,9 +833,9 @@ def compare_date_times(first: OffsetDateTime, second: OffsetDateTime, /) -> int:
 
 def _read_span(text: str, pos: int, endpos: int, least: int, most: int) -> tuple[str, int, int]:
     start, end = span(text, pos, endpos)
-    if is_shorter_than(text, start, end, least):
+    if is_shorter_than_code_points(text, least, start, end):
         raise span_constraint("MIN_LENGTH", least)
-    if is_longer_than(text, start, end, most):
+    if is_longer_than_code_points(text, most, start, end):
         raise span_constraint("MAX_LENGTH", most)
     return text, start, end
 
@@ -885,13 +886,13 @@ class Duration:
         alone with a fraction of one to nine digits. A component may be left out whatever follows
         it (``PT1H1S``), the week stands alone, and ``P1DT`` is refused. Letters are upper case.
 
-        The text is held to the default maximum, 64 octets of UTF-8, before any character is read:
+        The text is held to the default maximum, 64 code points, before any character is read:
         ``DurationParser`` raises it, to 512 at most. ``pos`` and ``endpos`` read a part of a
         larger text, as ``Date.parse`` does, and the length is the part's.
 
         Raises:
             SpanSyntaxError: if the text is no duration.
-            SpanConstraintError: if it is of more octets than the default maximum.
+            SpanConstraintError: if it is of more code points than the default maximum.
             TypeError: if the text is not a ``str``, or an index is no ``int``.
         """
         return cls._of(read_duration(*_read_span(text, pos, endpos, 0, MAX_LENGTH)))
@@ -1046,13 +1047,13 @@ class Period:
         Reads a period: an optional ``-``, ``P``, then years and months, or years or months alone.
         Letters are upper case.
 
-        The text is held to the default maximum, 64 octets of UTF-8, before any character is read:
+        The text is held to the default maximum, 64 code points, before any character is read:
         ``PeriodParser`` raises it, to 512 at most. ``pos`` and ``endpos`` read a part of a larger
         text, as ``Date.parse`` does, and the length is the part's.
 
         Raises:
             SpanSyntaxError: if the text is no period.
-            SpanConstraintError: if it is of more octets than the default maximum.
+            SpanConstraintError: if it is of more code points than the default maximum.
             TypeError: if the text is not a ``str``, or an index is no ``int``.
         """
         return cls._of(read_period(*_read_span(text, pos, endpos, 0, MAX_LENGTH)))

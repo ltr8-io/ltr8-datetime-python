@@ -21,11 +21,12 @@ https://ltr8.io.
 ## Requirements
 
 - Python 3.11 or later.
-- No dependencies: the library imports nothing outside the standard library.
+- One dependency, `ltr8-unicode-units` (`>=1.0,<2`), of the same family, which counts a text in
+  code points. Nothing outside the family.
 - Typed: the package carries `py.typed`, and its own types pass `mypy --strict`.
 
 Nothing is released yet, so there is no package to install. It is imported as `ltr8.datetime`, and
-`ltr8` is a namespace package that other ltr8 libraries share. Import its names from
+`ltr8` is a namespace package that other ltr8 libraries share, and `ltr8-unicode-units` is one of them. Import its names from
 `ltr8.datetime`, as `from ltr8.datetime import Date`: `from ltr8 import datetime` names a module of
 the same name as the standard library's, and hides it.
 
@@ -128,22 +129,24 @@ is out of its range and a `TypeError` where it is no `int`. A `bool` is no numbe
 
 ## Conformance
 
-The tests read the project's conformance suite at the hub commit that `SUITE_PIN` names: 4,548
+The tests read the project's conformance suite at the hub commit that `SUITE_PIN` names: 4,552
 cases of 25 files. The port reads a `str` and no `bytes`, so it lacks the capability `octets` and
-skips the 484 cases of octets. It runs the 20 cases of a lone surrogate, which a `str` holds. Its
+skips the 488 cases of octets. It runs the 20 cases of a lone surrogate, which a `str` holds. Its
 values refuse in their making a year outside 0000 to 9999, a duration of more than 2^63 - 1
 nanoseconds and a period of more than 32 bits of months, so it lacks `YEAR`, `MAGNITUDE` and
 `MONTHS_RANGE`, and skips the 14 cases that state a value of one of them for a writer to refuse.
 The reads of `MAGNITUDE` and `MONTHS_RANGE` are run: only the writer's cases are skipped. It runs
-4,050 and skips 498. Each case is asked of the plain read, of a parser made with its options or
+4,050 and skips 502. Each case is asked of the plain read, of a parser made with its options or
 with none, of the read that answers `None`, of the one that answers whether, of a range of a larger
 text, of the judgement of the value by the options, and of the writer. A wrong answer planted in a
 copy of the cases is shown to fail the reader, in each member that a case can state.
 
 ## The limits
 
-A duration and a period are held to a length before any character of them is read, in octets of
-their UTF-8: a lone surrogate, which UTF-8 does not encode, counts 3.
+A duration and a period are held to a length before any character of them is read, in code points
+of the text: a character counts one however many octets its UTF-8 takes, and so does a lone
+surrogate, which UTF-8 does not encode. The count is ltr8-unicode-units', the library's one
+dependency.
 
 | What is read | Default maximum | Upper bound |
 |---|---:|---:|
@@ -206,10 +209,10 @@ runs on: the 3.11 column for 3.11, and the 3.15 column for 3.12 and later.
 
 - **The memory is the same whatever the text is.** A read holds a few kilobytes, of which most is
   the refusal and its traceback, and no more for a text of 10 million characters than for one of 12.
-  A duration or a period is cut once to the range that is read, at most 512 octets, and each run of
+  A duration or a period is cut once to the range that is read, at most 512 code points, and each run of
   digits is made an `int` once, at most 512 digits long, below the 640 digits that Python limits
   an `int` of a text to.
-- **The worst time of a duration or a period** is 6.7 us, at 512 octets. The dearest text that the
+- **The worst time of a duration or a period** is 6.7 us, at 512 code points. The dearest text that the
   search finds is a day count of 482 ones, then `T1H1M1.` and 9 digits: every component is read
   before the sum of them is found to pass 2^63 - 1 nanoseconds. `scripts/measure.py` searches
   for it, over the forms of a duration and a period with their runs of digits cut at each place, of
