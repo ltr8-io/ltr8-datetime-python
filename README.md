@@ -116,7 +116,7 @@ OffsetDateTime.parse(
 | `DateTimeError`, `SpanError` | A `ValueError`, and the base of the two refusals of a date, a time or a date-time, and of a duration or a period |
 | `DateTimeSyntaxError`, `SpanSyntaxError` | The text is none of them: `reason`, a `DateTimeReason` or a `SpanReason`, and `index`, an `int` |
 | `DateTimeConstraintError`, `SpanConstraintError` | The length of the text or the value read breaks an option: `constraint`, a `Constraint` |
-| `DateTimeReason`, `SpanReason`, `Constraint` | The types of the strings they carry, for a caller to annotate |
+| `DateTimeReason`, `SpanReason`, `Constraint` | The types of the strings they carry, for a caller to annotate. A minor version may add a reason or a constraint; a caller that matches every one keeps a default arm |
 
 The text of every read, and the one argument of `violation` and of each conversion, is by place
 alone, so that its name is no promise. Every option is by keyword. `==` compares what was written:
