@@ -134,7 +134,7 @@ def test_a_limit_of_digits_for_an_int_does_not_reach_a_read() -> None:
 
 
 def test_the_counting_functions_agree_with_the_encoding_over_every_short_text() -> None:
-    widths = ("a", "é", "€", "\U0001f600", "\ud800")
+    widths = ("a", "\u00e9", "\u20ac", "\U0001f600", "\ud800")
     for length in range(6):
         for chars in itertools.product(widths, repeat=length):
             text = "".join(chars)

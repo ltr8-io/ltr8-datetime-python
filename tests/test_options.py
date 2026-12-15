@@ -1,6 +1,7 @@
 """The options of a parser: what makes none, what makes two parsers one, and what each admits."""
 
 import copy
+import enum
 import pickle
 from typing import Any
 
@@ -243,7 +244,7 @@ def test_parsers_of_different_options_are_different_and_no_other_type_is_equal()
     assert DurationParser(min=Duration(1)) != DurationParser(exclusive_min=Duration(1))
     assert DurationParser(min=Duration(1)) == DurationParser(min=Duration(1))
     assert hash(DurationParser(min=Duration(1))) == hash(DurationParser(min=Duration(1)))
-    assert DurationParser(multiple_of=Duration(1)) != DurationParser()
+    assert DurationParser(multiple_of=Duration(2)) != DurationParser()
     assert PeriodParser() != DurationParser()
     assert OffsetTimeParser() != OffsetDateTimeParser()
     assert DateParser() != 1
@@ -342,3 +343,67 @@ def test_each_option_is_kept_by_the_repr_and_the_pickle(parser: Any) -> None:
     assert repr(DurationParser(fraction_digits=2)) == "DurationParser(fraction_digits=2)"
     assert pickle.loads(pickle.dumps(OffsetTimeParser(fraction_digits=0))).fraction_digits == 0
     assert pickle.loads(pickle.dumps(OffsetDateTimeParser(fraction_digits=0))).fraction_digits == 0
+
+
+class _Count(enum.IntEnum):
+    ZERO = 0
+    THREE = 3
+    HUNDRED = 100
+
+
+class _Loud(int):
+    __slots__ = ()
+
+    def __repr__(self) -> str:
+        return "LOUD"
+
+    __str__ = __repr__
+
+    def __eq__(self, other: object) -> bool:
+        raise AssertionError("__eq__")
+
+    __hash__ = int.__hash__
+
+    def __lt__(self, other: object) -> bool:
+        raise AssertionError("__lt__")
+
+    def __gt__(self, other: object) -> bool:
+        raise AssertionError("__gt__")
+
+
+def test_an_option_that_is_an_int_subclass_is_held_as_the_plain_int() -> None:
+    for three, hundred, zero in (
+        (_Count.THREE, _Count.HUNDRED, _Count.ZERO),
+        (_Loud(3), _Loud(100), _Loud(0)),
+    ):
+        for parser in (DurationParser, PeriodParser):
+            made = parser(min_length=three, max_length=hundred)
+            plain = parser(min_length=3, max_length=100)
+            assert made == plain
+            assert hash(made) == hash(plain)
+            assert repr(made) == repr(plain) == f"{parser.__name__}(max_length=100, min_length=3)"
+            assert type(made.min_length) is int
+            assert type(made.max_length) is int
+            data = pickle.dumps(made)
+            assert data == pickle.dumps(plain)
+            assert b"LOUD" not in data
+            assert b"_Count" not in data
+            assert pickle.loads(data) == plain
+            assert parser(min_length=zero) == parser()
+        for fraction in (DurationParser, OffsetTimeParser, OffsetDateTimeParser):
+            made_fraction = fraction(fraction_digits=three)
+            assert type(made_fraction.fraction_digits) is int
+            assert repr(made_fraction) == f"{fraction.__name__}(fraction_digits=3)"
+            assert pickle.dumps(made_fraction) == pickle.dumps(fraction(fraction_digits=3))
+
+
+def test_a_step_of_one_unit_admits_every_value_and_is_no_step() -> None:
+    assert DurationParser(multiple_of=Duration(1)) == DurationParser()
+    assert hash(DurationParser(multiple_of=Duration(1))) == hash(DurationParser())
+    assert DurationParser(multiple_of=Duration(2)) != DurationParser()
+    assert PeriodParser(multiple_of=Period(1)) == PeriodParser()
+    assert hash(PeriodParser(multiple_of=Period(1))) == hash(PeriodParser())
+    assert PeriodParser(multiple_of=Period(2)) != PeriodParser()
+    # A bound is held as written.
+    assert DurationParser(min=Duration(5)) != DurationParser(exclusive_min=Duration(4))
+    assert pickle.loads(pickle.dumps(PeriodParser(multiple_of=Period(1)))) == PeriodParser()

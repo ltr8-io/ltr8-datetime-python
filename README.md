@@ -150,11 +150,12 @@ their UTF-8: a lone surrogate, which UTF-8 does not encode, counts 3.
 | A duration | 64 | 512 |
 | A period | 64 | 512 |
 
+These limits are the library's own: neither RFC 3339 nor XML Schema 1.1 bounds the length of a text.
 A date, a time and a date-time have a form of a length of their own, and no maximum: a text that
-goes on past it, as a fraction of a million digits does, is refused for it, at the tenth digit, in
-a time that is linear in the text. A `DurationParser` and a `PeriodParser` raise the maximum with
-`max_length`, to the upper bound and no further. The default admits the usual text, and a larger
-one is a caller's explicit choice. A text beyond the upper bound is for a parser of one's own.
+goes on past it, as a fraction of a million digits does, is refused for it, at the tenth digit, in a
+time that is linear in the text. A `DurationParser` and a `PeriodParser` raise the maximum with
+`max_length`, to the upper bound and no further. The default admits the usual text, and a larger one
+is a caller's explicit choice. A text beyond the upper bound is for a parser of one's own.
 `min_length` is the least, 0 where it is not set. A text of a length the options refuse is refused
 for that, whatever else is wrong with it, with a `SpanConstraintError` that names the option:
 
@@ -185,38 +186,43 @@ runs on: the 3.11 column for 3.11, and the 3.15 column for 3.12 and later.
 
 | One read | Octets | Time, 3.11 | Time, 3.15 | Memory, 3.11 | Memory, 3.15 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| A short duration, `P1DT2H3M4.5S` | 12 | 3.8 us | 3.5 us | 2.0 KB | 1.9 KB |
-| A short period, `P1Y2M` | 5 | 1.9 us | 1.6 us | 1.9 KB | 1.8 KB |
-| A date-time, `2026-01-31T23:59:59.5Z` | 22 | 4.5 us | 4.3 us | 1.8 KB | 1.7 KB |
-| Seconds of 509 zeros | 512 | 3.1 us | 2.8 us | 1.7 KB | 1.7 KB |
+| A short duration, `P1DT2H3M4.5S` | 12 | 4.4 us | 4.1 us | 2.2 KB | 2.1 KB |
+| A short period, `P1Y2M` | 5 | 2.2 us | 1.8 us | 2.0 KB | 1.9 KB |
+| A date-time, `2026-01-31T23:59:59.5Z` | 22 | 4.7 us | 4.2 us | 1.8 KB | 1.7 KB |
+| Seconds of 509 zeros | 512 | 2.7 us | 2.3 us | 2.0 KB | 1.8 KB |
 | A text of 100 million characters, refused for its length | 100,000,000 | 0.9 us | 0.8 us | 1.7 KB | 1.9 KB |
 
 | The dearest refusals | Octets | Time, 3.11 | Time, 3.15 | Memory, 3.11 | Memory, 3.15 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| A day count of 510 ones | 512 | 4.9 us | 4.8 us | 2.7 KB | 2.8 KB |
-| A month count of 510 ones | 512 | 4.6 us | 4.4 us | 2.4 KB | 2.5 KB |
-| A fraction of 507 zeros | 512 | 2.8 us | 2.6 us | 2.4 KB | 2.5 KB |
-| Zeros, and no designator | 512 | 2.3 us | 2.2 us | 2.2 KB | 2.4 KB |
-| A day count of 482 ones, then `T1H1M1.` and 9 digits | 512 | 6.5 us | 6.1 us | 3.1 KB | 3.1 KB |
+| A day count of 510 ones | 512 | 5.0 us | 5.0 us | 2.6 KB | 2.8 KB |
+| A month count of 510 ones | 512 | 4.9 us | 4.6 us | 2.4 KB | 2.5 KB |
+| A fraction of 507 zeros | 512 | 2.8 us | 2.7 us | 2.4 KB | 2.5 KB |
+| Zeros, and no designator | 512 | 2.3 us | 2.1 us | 2.2 KB | 2.4 KB |
+| A day count of 482 ones, then `T1H1M1.` and 9 digits | 512 | 6.7 us | 6.5 us | 3.1 KB | 3.1 KB |
 | A time with a fraction of 1,000,000 digits | 1,000,010 | 1.4 ms | 1.4 ms | 2.3 KB | 2.5 KB |
+| A time with a fraction of 1,000,000 digits, then U+20AC | 1,000,012 | 1.9 ms | 2.5 ms | 2.3 KB | 2.5 KB |
 | A date-time with a fraction of 10,000,000 digits | 10,000,021 | 14 ms | 14 ms | 2.3 KB | 2.5 KB |
-| A date, and 10,000,000 characters after it | 10,000,010 | 1.8 us | 1.6 us | 1.9 KB | 2.0 KB |
+| A date, and 10,000,000 characters after it | 10,000,010 | 1.7 us | 1.6 us | 1.9 KB | 2.0 KB |
 
 - **The memory is the same whatever the text is.** A read holds a few kilobytes, of which most is
   the refusal and its traceback, and no more for a text of 10 million characters than for one of 12.
   A duration or a period is cut once to the range that is read, at most 512 octets, and each run of
   digits is made an `int` once, at most 512 digits long, below the 640 digits that Python limits
   an `int` of a text to.
-- **The worst time of a duration or a period** is 6.5 us, at 512 octets. The dearest text that the
+- **The worst time of a duration or a period** is 6.7 us, at 512 octets. The dearest text that the
   search finds is a day count of 482 ones, then `T1H1M1.` and 9 digits: every component is read
   before the sum of them is found to pass 2^63 - 1 nanoseconds. `scripts/measure.py` searches
   for it, over the forms of a duration and a period with their runs of digits cut at each place, of
   ones, nines and zeros, and asserts that nothing it tries peaks higher.
 - **A time and a date-time have no maximum of their own**, since the contract states none for them.
   A fraction of any length is read by a run in C, 1.4 us for each thousand digits, the form is
-  judged before the length of the fraction, and the tenth digit is the refusal. A text of 10
-  million characters takes 14 ms, and holds no copy of itself. A caller who takes a text from
-  outside bounds its length first.
+  judged before the length of the fraction, and the tenth digit is the refusal. A text of 10 million
+  characters takes 14 ms, and holds no copy of itself. The dearest by time is a fraction of a
+  million digits that ends in a character held in two octets, such as U+20AC, or in a lone
+  surrogate: 2.5 ms on 3.15 and 1.9 ms on 3.11, since a run over such a string is slower than over
+  ASCII's. `scripts/measure.py` ranks its search by time as well as by memory, over the tails of
+  each width, and asserts that this is the slowest it finds. A caller who takes a text from outside
+  bounds its length first.
 - **A text over the limit is not looked at.** A refusal for the length of a text of 100 million
   characters takes a microsecond and holds no copy of it. `str.isascii` is answered at once, and a
   text beyond ASCII is encoded once, within the limit, to be counted.
@@ -261,6 +267,9 @@ runs on: the 3.11 column for 3.11, and the 3.15 column for 3.12 and later.
 - **An unknown offset does not survive a conversion**: `to_datetime` gives UTC, and the mark is
   lost. A value with a digit past the microsecond, or a `datetime` with no offset or an offset that
   is no whole number of minutes, is a `ValueError`.
+- **`to_datetime()` of a year-1 value with an offset ahead of UTC** gives a `datetime` that
+  `astimezone(timezone.utc)` refuses with an `OverflowError`, since the instant is before the
+  host's year 1. That is the host's limit, and the library does not work round it.
 
 ## Why the standard library's answers differ
 
@@ -320,8 +329,11 @@ policy in full.
 This port was written from the hub's documents, its conformance suite, and the RFC Editor's text of
 RFC 3339 sections 4.3, 5.6 and 5.7 and its Appendix A, RFC 9557 section 2.2, and the W3C's text of
 XML Schema 1.1 Part 2 sections 3.3.6, 3.4.26 and 3.4.27 and Appendix E.2, and from no other port's
-code. The errata that the RFC Editor lists for RFC 3339 are 4110, 293, 1584 and 3710; none changes
-an answer. Like every port of the project, it knows nothing of TSON and is useful without it.
+code. The verified errata that the RFC Editor lists for RFC 3339 are 4110, 293, 1584 and 3710, and
+none changes an answer. Three more are held for document update: 5783, 5624 and 6533. Erratum 5783
+is about the note in section 5.6 on the separator of a date and a time, and the library judges the
+separator by the ABNF, which admits `T` and `t` and no space, not by that note. Like every port of
+the project, it knows nothing of TSON and is useful without it.
 
 ## Licence
 

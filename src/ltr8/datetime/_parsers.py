@@ -276,7 +276,7 @@ class OffsetTimeParser:
     ``fraction_digits=9`` and none make one parser. Every option is by keyword and is unset where it
     is None.
 
-    A bound is a ``OffsetTime``, not a text, and is judged by the order of ``compare_times``, so
+    A bound is an ``OffsetTime``, not a text, and is judged by the order of ``compare_times``, so
     that a time level with the bound is at it. ``min`` admits the bound and after it,
     ``exclusive_min`` after it, ``max`` the bound and before, ``exclusive_max`` before.
     ``fraction_digits`` admits a fraction that is a whole number of 10^-n seconds, n from 0 to 9.
@@ -350,7 +350,7 @@ class OffsetTimeParser:
         As ``OffsetTime.parse`` reads, held to the options.
 
         Raises:
-            DateTimeSyntaxError: if the text is no a time with its offset.
+            DateTimeSyntaxError: if the text is not a time with its offset.
             DateTimeConstraintError: if the value is one that the options refuse.
             TypeError: if the text is not a ``str`` or an index is no ``int``.
         """
@@ -406,10 +406,10 @@ class OffsetTimeParser:
         return "OffsetTimeParser(" + ", ".join(f"{n}={v!r}" for n, v in self._given().items()) + ")"
 
     def __setattr__(self, name: str, value: object) -> None:
-        raise AttributeError("a OffsetTimeParser does not change")
+        raise AttributeError("an OffsetTimeParser does not change")
 
     def __delattr__(self, name: str) -> None:
-        raise AttributeError("a OffsetTimeParser does not change")
+        raise AttributeError("an OffsetTimeParser does not change")
 
     def __reduce__(self) -> tuple[Any, ...]:
         return partial(OffsetTimeParser, **self._given()), ()
@@ -423,7 +423,7 @@ class OffsetDateTimeParser:
     resolved, are equal, and equal parsers answer every text alike: ``fraction_digits=9`` and none
     make one parser. Every option is by keyword and is unset where it is None.
 
-    A bound is a ``OffsetDateTime``, not a text, and is judged by the order of
+    A bound is an ``OffsetDateTime``, not a text, and is judged by the order of
     ``compare_date_times``, so that a time level with the bound is at it. ``min`` admits the bound
     and after it, ``exclusive_min`` after it, ``max`` the bound and before, ``exclusive_max``
     before. ``fraction_digits`` admits a fraction that is a whole number of 10^-n seconds, n from 0
@@ -497,7 +497,7 @@ class OffsetDateTimeParser:
         As ``OffsetDateTime.parse`` reads, held to the options.
 
         Raises:
-            DateTimeSyntaxError: if the text is no a date-time.
+            DateTimeSyntaxError: if the text is not a date-time.
             DateTimeConstraintError: if the value is one that the options refuse.
             TypeError: if the text is not a ``str`` or an index is no ``int``.
         """
@@ -559,10 +559,10 @@ class OffsetDateTimeParser:
         )
 
     def __setattr__(self, name: str, value: object) -> None:
-        raise AttributeError("a OffsetDateTimeParser does not change")
+        raise AttributeError("an OffsetDateTimeParser does not change")
 
     def __delattr__(self, name: str) -> None:
-        raise AttributeError("a OffsetDateTimeParser does not change")
+        raise AttributeError("an OffsetDateTimeParser does not change")
 
     def __reduce__(self) -> tuple[Any, ...]:
         return partial(OffsetDateTimeParser, **self._given()), ()
@@ -574,8 +574,10 @@ class DurationParser:
     Reads a duration as ``Duration.parse`` does, with a length of the text, bounds, a limit on the
     fraction and a step. It is immutable, so it may be shared between threads. Two parsers made of
     the same options, once resolved, are equal, and equal parsers answer every text alike:
-    ``max_length=64`` and none make one parser, and so do ``min_length=0`` and none. Every option is
-    by keyword and is unset where it is None.
+    ``max_length=64`` and none make one parser, and so do ``min_length=0`` and none, and a
+    ``multiple_of`` of one nanosecond, which admits every value, and none. A bound is held as
+    written, so that ``min`` of a value and ``exclusive_min`` of the value before it are two
+    parsers, although they admit alike. Every option is by keyword and is unset where it is None.
 
     ``max_length`` and ``min_length`` count the octets of the text's UTF-8, and are judged before
     any character is read: a text of a length they refuse is refused whatever else is wrong with it.
@@ -589,7 +591,7 @@ class DurationParser:
     above 512, where ``min_length`` is above the ``max_length``, set or by default, where ``min``
     and ``exclusive_min`` are both set, or ``max`` and ``exclusive_max``, where the lower bound is
     after the upper, or at it where either is exclusive, and where ``multiple_of`` is not above 0 or
-    `fraction_digits` is outside 0 to 9.
+    ``fraction_digits`` is outside 0 to 9.
 
     The properties answer the options as they are held: ``max_length`` and ``min_length`` at their
     values where they were not set (64 and 0), and ``fraction_digits`` at 9.
@@ -750,7 +752,11 @@ class DurationParser:
         return given
 
     def _key(self) -> tuple[object, ...]:
-        return (self._least, self._most, *self._bounds.values, self._digits, self._multiple)
+        # A step of one nanosecond admits every value, as no step does.
+        step = self._multiple
+        if step is not None and _nanoseconds(step) == 1:
+            step = None
+        return (self._least, self._most, *self._bounds.values, self._digits, step)
 
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, DurationParser):
@@ -779,8 +785,10 @@ class PeriodParser:
     Reads a period as ``Period.parse`` does, with a length of the text, bounds and a step. It is
     immutable, so it may be shared between threads. Two parsers made of the same options, once
     resolved, are equal, and equal parsers answer every text alike: ``max_length=64`` and none make
-    one parser, and so do ``min_length=0`` and none. Every option is by keyword and is unset where
-    it is None.
+    one parser, and so do ``min_length=0`` and none, and a ``multiple_of`` of one month, which
+    admits every value, and none. A bound is held as written, so that ``min`` of a value and
+    ``exclusive_min`` of the value before it are two parsers, although they admit alike. Every
+    option is by keyword and is unset where it is None.
 
     ``max_length`` and ``min_length`` count the octets of the text's UTF-8, and are judged before
     any character is read: a text of a length they refuse is refused whatever else is wrong with
@@ -942,7 +950,11 @@ class PeriodParser:
         return given
 
     def _key(self) -> tuple[object, ...]:
-        return (self._least, self._most, *self._bounds.values, self._digits, self._multiple)
+        # A step of one month admits every value, as no step does.
+        step = self._multiple
+        if step is not None and _months(step) == 1:
+            step = None
+        return (self._least, self._most, *self._bounds.values, step)
 
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, PeriodParser):

@@ -60,7 +60,7 @@ def test_every_text_of_the_script_is_a_row_of_the_readme_and_the_other_way() -> 
     # The script holds texts that the README does not tabulate: a read of a text of a few octets
     # stands for none of them, and the table has the rest.
     assert in_the_readme <= labels, in_the_readme - labels
-    assert len(in_the_readme) == 13
+    assert len(in_the_readme) == 14
     assert labels - in_the_readme == set()
 
 
@@ -109,3 +109,42 @@ def test_a_value_read_from_a_part_of_a_large_text_keeps_no_more_than_one_read_al
     alone = kept(part, 0)
     inside = kept("x" * 10**7 + part, 10**7)
     assert inside - alone < 400, (alone, inside)
+
+
+def _largest_block_of_the_reader(read: Any, text: str) -> float:
+    """
+    The largest average size, in bytes, of what the reader's own lines still hold once a read is
+    done and its value is kept. A run of 500 zeros made an ``int`` is of 224 bytes and more.
+    """
+    read(text)  # what a first read makes once, as the pattern's cache, is not the value's
+    gc.collect()
+    tracemalloc.start()
+    try:
+        value = read(text)
+        snapshot = tracemalloc.take_snapshot()
+    finally:
+        tracemalloc.stop()
+    assert value is not None
+    sizes = [
+        stat.size / stat.count
+        for stat in snapshot.statistics("lineno")
+        if stat.traceback[0].filename.endswith("_scan.py")
+    ]
+    return max(sizes, default=0.0)
+
+
+def test_a_value_kept_holds_no_room_for_the_zeros_that_its_text_began_with() -> None:
+    duration = MEASURE.DurationParser(max_length=512).parse
+    period = MEASURE.PeriodParser(max_length=512).parse
+    zeros = "0" * 500
+    for read, plain, padded in (
+        (period, "P123456M", f"P{zeros}123456M"),
+        (period, "-P7Y123456M", f"-P{zeros[:300]}7Y{zeros[:150]}123456M"),
+        (duration, "P12345D", f"P{zeros}12345D"),
+        (duration, "PT123456S", f"PT{zeros}123456S"),
+        (duration, "P1DT2H3M4.5S", f"P{zeros[:100]}1DT{zeros[:100]}2H{zeros[:100]}3M4.5S"),
+        (duration, "PT0S", f"PT{zeros}S"),
+        (period, "P0M", f"P{zeros}M"),
+    ):
+        # A block of the reader's is a small int or a tuple, 72 bytes at the most.
+        assert _largest_block_of_the_reader(read, padded) <= 128, (plain, padded)

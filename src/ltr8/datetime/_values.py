@@ -94,7 +94,12 @@ def _no_subclass(cls: type) -> None:
 
 def _host_offset(value: host.time | host.datetime) -> int:
     """The offset of a host's time or date-time in minutes, which it must have and hold whole."""
-    offset = value.utcoffset()
+    # By the host's own method, which a subclass cannot override.
+    offset = (
+        host.datetime.utcoffset(value)
+        if isinstance(value, host.datetime)
+        else host.time.utcoffset(value)
+    )
     if offset is None:
         raise ValueError("the value has no offset, and the library's values all have one")
     if offset % _MINUTE:
@@ -189,7 +194,13 @@ class Date:
         """
         if not isinstance(value, host.date) or isinstance(value, host.datetime):
             raise TypeError(f"a datetime.date is wanted, not a {type(value).__name__}")
-        return cls._of(value.year, value.month, value.day)
+        # Each field is read by the host's own descriptor, which a subclass cannot override, and
+        # the value is made by the constructor that checks it.
+        return cls(
+            host.date.year.__get__(value),
+            host.date.month.__get__(value),
+            host.date.day.__get__(value),
+        )
 
     def to_date(self) -> host.date:
         """
@@ -380,8 +391,12 @@ class OffsetTime:
         if not isinstance(value, host.time):
             raise TypeError(f"a datetime.time is wanted, not a {type(value).__name__}")
         offset = _host_offset(value)
-        return cls._of(
-            value.hour, value.minute, value.second, value.microsecond * 1000, offset, False
+        return cls(
+            host.time.hour.__get__(value),
+            host.time.minute.__get__(value),
+            host.time.second.__get__(value),
+            host.time.microsecond.__get__(value) * 1000,
+            offset_minutes=offset,
         )
 
     def to_time(self) -> host.time:
@@ -621,16 +636,15 @@ class OffsetDateTime:
         if not isinstance(value, host.datetime):
             raise TypeError(f"a datetime.datetime is wanted, not a {type(value).__name__}")
         offset = _host_offset(value)
-        return cls._of(
-            value.year,
-            value.month,
-            value.day,
-            value.hour,
-            value.minute,
-            value.second,
-            value.microsecond * 1000,
-            offset,
-            False,
+        return cls(
+            host.date.year.__get__(value),
+            host.date.month.__get__(value),
+            host.date.day.__get__(value),
+            host.datetime.hour.__get__(value),
+            host.datetime.minute.__get__(value),
+            host.datetime.second.__get__(value),
+            host.datetime.microsecond.__get__(value) * 1000,
+            offset_minutes=offset,
         )
 
     def to_datetime(self) -> host.datetime:

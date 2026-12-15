@@ -77,6 +77,35 @@ def _text(shape: Shape) -> str:
     return shape.form.format(*(shape.digit * length for length in runs))
 
 
+# The dearest by time is a long fraction that ends in a character that is held in two octets: a run
+# over a string of that width is slower than over ASCII's, which Python holds in one.
+SLOWEST = ("23:59:59.", "\u20ac")
+SLOWEST_LABEL = "A time with a fraction of 1,000,000 digits, then U+20AC"
+TAILS = ("Z", "", "x", "\u00e9", "\u20ac", "\U0001f600", "\ud800")
+
+
+def _fraction(start: str, tail: str) -> str:
+    return start + "1" * 1_000_000 + tail
+
+
+def slowest() -> tuple[float, tuple[str, str]]:
+    """
+    The slowest read, by time, of a time and a date-time with a fraction of 1,000,000 digits and
+    each tail that a string of another width or none could end in: the time, and the shape.
+    """
+    best: tuple[float, tuple[str, str]] | None = None
+    for start, read in (
+        ("23:59:59.", OffsetTime.try_parse),
+        ("2026-01-31T23:59:59.", OffsetDateTime.try_parse),
+    ):
+        for tail in TAILS:
+            seconds = _time(read, _fraction(start, tail))
+            if best is None or seconds > best[0]:
+                best = (seconds, (start, tail))
+    assert best is not None
+    return best
+
+
 def search() -> tuple[int, Shape]:
     """
     The dearest read, by the memory it peaks at, of the forms with their runs of digits cut at each
@@ -154,6 +183,7 @@ def rows() -> list[Row]:
             "FRACTION_LENGTH at 18",
             OffsetTime.parse,
         ),
+        _row(SLOWEST_LABEL, _fraction(*SLOWEST), "OFFSET at 1000009", OffsetTime.parse),
         _row(
             "A date-time with a fraction of 10,000,000 digits",
             "2026-01-31T23:59:59." + "1" * 10_000_000 + "Z",
@@ -208,6 +238,11 @@ def main() -> None:
     # The text that the README calls the dearest is the dearest that the search finds.
     found = search()
     assert found[1] == DEAREST, found
+    # The slowest by time is the slowest that the search finds, within the noise of a clock: its
+    # own time is within a tenth of the best.
+    seconds, shape = slowest()
+    own = _time(OffsetTime.try_parse, _fraction(*SLOWEST))
+    assert own >= 0.9 * seconds, (seconds, shape, own)
     for row in rows():
         # What the README says of each text is checked before it is timed.
         result = result_of(row.read, row.text)

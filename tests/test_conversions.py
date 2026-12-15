@@ -131,3 +131,41 @@ def test_a_subclass_of_a_host_type_is_taken_as_the_host_type() -> None:
         pass
 
     assert Date.from_date(Day(2026, 1, 1)) == Date(2026, 1, 1)
+
+
+def test_a_subclass_that_lies_about_every_field_is_read_as_the_host_holds_it() -> None:
+    class LyingDate(host.date):
+        year = property(lambda self: 20_000)
+        month = property(lambda self: 13)
+        day = property(lambda self: 40)
+
+    assert Date.from_date(LyingDate(2026, 1, 31)) == Date(2026, 1, 31)
+
+    class LyingTime(host.time):
+        hour = property(lambda self: 99)
+        minute = property(lambda self: 99)
+        second = property(lambda self: 99)
+        microsecond = property(lambda self: 10**7)
+
+        def utcoffset(self) -> host.timedelta:
+            return host.timedelta(hours=99)
+
+    lying_time = LyingTime(1, 2, 3, 4, tzinfo=_zone(60))
+    assert OffsetTime.from_time(lying_time) == OffsetTime(1, 2, 3, 4000, offset_minutes=60)
+
+    class LyingDateTime(host.datetime):
+        year = property(lambda self: 20_000)
+        month = property(lambda self: 13)
+        day = property(lambda self: 40)
+        hour = property(lambda self: 99)
+        minute = property(lambda self: 99)
+        second = property(lambda self: 99)
+        microsecond = property(lambda self: 10**7)
+
+        def utcoffset(self) -> host.timedelta:
+            return host.timedelta(hours=99)
+
+    lying = LyingDateTime(2026, 1, 31, 1, 2, 3, 4, tzinfo=_zone(-90))
+    assert OffsetDateTime.from_datetime(lying) == OffsetDateTime(
+        2026, 1, 31, 1, 2, 3, 4000, offset_minutes=-90
+    )

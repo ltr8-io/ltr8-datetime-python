@@ -5,6 +5,7 @@ comment is.
 """
 
 import ast
+import operator
 import re
 import sys
 from pathlib import Path
@@ -138,5 +139,6 @@ def test_states_the_rules_a_newcomer_meets() -> None:
     assert "`2026-13-01x` is refused for the `x`, at 10" in PROSE
     # The unit of an order.
     assert Date.parse("2026-01-31") < Date.parse("2026-02-01")
+    time: Any = OffsetTime.parse("23:59:59Z")
     with pytest.raises(TypeError):
-        OffsetTime.parse("23:59:59Z") < OffsetTime.parse("23:59:59Z")  # type: ignore[operator]  # noqa: B015
+        operator.lt(time, time)

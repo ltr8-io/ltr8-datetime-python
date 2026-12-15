@@ -92,13 +92,13 @@ def test_the_patterns_of_the_library_have_no_group_look_or_possessive_run() -> N
     patterns = [
         (name, value) for name, value in vars(scan_module).items() if isinstance(value, re.Pattern)
     ]
-    assert len(patterns) == 1
+    assert len(patterns) == 2
     for name, value in patterns:
         assert value.flags & re.IGNORECASE == 0, name
         assert value.flags & re.ASCII == 0, name
         assert value.flags & re.MULTILINE == 0, name
         assert _unsafe(value.pattern) == [], (name, value.pattern)
-    assert [value.pattern for _, value in patterns] == ["[0-9]*"]
+    assert [value.pattern for _, value in patterns] == ["[0-9]*", "0*"]
 
 
 # `~`, the last printable character of ASCII, and the last that a pattern of the library may name.

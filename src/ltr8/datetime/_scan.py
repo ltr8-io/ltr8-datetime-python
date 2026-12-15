@@ -17,6 +17,7 @@ from ._errors import span_syntax, syntax
 
 _DIGITS = frozenset("0123456789")
 _RUN = re.compile("[0-9]*")
+_ZEROS = re.compile("0*")
 
 MAX_NANOSECONDS = 2**63 - 1
 MIN_MONTHS = -(2**31)
@@ -58,6 +59,18 @@ def _run(text: str, start: int, end: int) -> int:
     if found is None:
         raise AssertionError("a run that may be empty did not match")
     return found.end()
+
+
+def _number(text: str, start: int, stop: int) -> int:
+    """
+    The value of a run of ASCII digits. Its leading zeros are skipped first, so that no ``int`` is
+    made of, or keeps the room of, a long run of them.
+    """
+    found = _ZEROS.match(text, start, stop)
+    if found is None:
+        raise AssertionError("a run that may be empty did not match")
+    first = found.end()
+    return int(_cut(text, first, stop)) if first < stop else 0
 
 
 def _two(text: str, at: int) -> int:
@@ -324,7 +337,7 @@ def _nanoseconds_of(text: str, parts: list[_Part], negative: bool) -> int:
             raise span_syntax("FRACTION_LENGTH", part.fraction[0] + 9)
     total = 0
     for part in parts:
-        total += int(_cut(text, part.start, part.stop)) * part.unit
+        total += _number(text, part.start, part.stop) * part.unit
         if part.fraction is not None:
             digits = _cut(text, part.fraction[0], part.fraction[1])
             total += int(digits.ljust(9, "0"))
@@ -369,7 +382,7 @@ def read_period(text: str, start: int, end: int) -> int:
             raise span_syntax("DESIGNATOR", stop)
     total = 0
     for part in parts:
-        total += int(_cut(text, part.start, part.stop)) * part.unit
+        total += _number(text, part.start, part.stop) * part.unit
         if total > (-MIN_MONTHS if negative else MAX_MONTHS):
             raise span_syntax("MONTHS_RANGE", part.start)
     return -total if negative else total

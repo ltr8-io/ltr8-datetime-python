@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "ltr8-datetime"
 version = "0.0.0.dev0"
-description = "A strict reader and writer of the dates, times and durations of RFC 3339 and XML Schema 1.1."
+description = "A strict reader and writer of RFC 3339 dates and times and XML Schema 1.1 durations."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"

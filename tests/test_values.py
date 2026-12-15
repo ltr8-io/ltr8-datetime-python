@@ -2,6 +2,7 @@
 
 import copy
 import datetime as host
+import enum
 import pickle
 from typing import Any
 
@@ -269,3 +270,76 @@ def test_epoch_nanoseconds_agrees_with_the_hosts_calendar_over_every_day_of_samp
     assert first - OffsetDateTime(0, 1, 1, 0, 0, 0, offset_minutes=0).epoch_nanoseconds() == (
         366 * day
     )
+
+
+@pytest.mark.parametrize(
+    ("value", "tampered"),
+    [
+        (Date(2026, 1, 31), (b"I2026\n", b"I20000\n")),
+        (Date(2026, 1, 31), (b"I31\n", b"I32\n")),
+        (OffsetTime(7, 8, 9, 10, offset_minutes=11), (b"I7\n", b"I77\n")),
+        (OffsetTime(7, 8, 9, 10, offset_minutes=11), (b"I10\n", b"I10000000000\n")),
+        (OffsetTime(7, 8, 9, 10, offset_minutes=11), (b"I11\n", b"I1440\n")),
+        (OffsetTime(7, 8, 9, 10, offset_minutes=11), (b"I00\n", b"I01\n")),
+        (OffsetDateTime(2026, 2, 3, 7, 8, 9, 10, offset_minutes=11), (b"I2026\n", b"I20000\n")),
+        (OffsetDateTime(2026, 2, 3, 7, 8, 9, 10, offset_minutes=11), (b"I2\nI3\n", b"I2\nI33\n")),
+        (OffsetDateTime(2026, 2, 3, 7, 8, 9, 10, offset_minutes=11), (b"I7\n", b"I77\n")),
+        (OffsetDateTime(2026, 2, 3, 7, 8, 9, 10, offset_minutes=11), (b"I00\n", b"I01\n")),
+        (Duration(12345), (b"I12345\n", b"I9223372036854775808\n")),
+        (Period(777), (b"I777\n", b"I2147483648\n")),
+    ],
+    ids=repr,
+)
+def test_a_tampered_pickle_is_refused_and_makes_no_value_out_of_range(
+    value: Any, tampered: tuple[bytes, bytes]
+) -> None:
+    data = pickle.dumps(value, protocol=0)
+    assert tampered[0] in data
+    assert pickle.loads(data) == value
+    with pytest.raises(ValueError):  # noqa: PT011 -- the constructor says which field
+        pickle.loads(data.replace(*tampered, 1))
+
+
+class Count(enum.IntEnum):
+    SEVEN = 7
+
+
+class LoudInt(int):
+    __slots__ = ()
+
+    def __repr__(self) -> str:
+        return "LOUD"
+
+    __str__ = __repr__
+
+    def __eq__(self, other: object) -> bool:
+        raise AssertionError("__eq__")
+
+    __hash__ = int.__hash__
+
+    def __lt__(self, other: object) -> bool:
+        raise AssertionError("__lt__")
+
+
+def test_a_field_that_is_an_int_subclass_is_held_as_the_plain_int() -> None:
+    for number in (Count.SEVEN, LoudInt(7)):
+        made: list[Any] = [
+            Date(2026, 1, number),
+            OffsetTime(number, 0, 0, offset_minutes=number),
+            OffsetDateTime(2026, 1, number, 0, 0, 0, offset_minutes=number),
+            Duration(number),
+            Period(number),
+        ]
+        for value in made:
+            assert "LOUD" not in repr(value)
+            assert "Count" not in repr(value)
+            assert "LOUD" not in str(value)
+            assert b"LOUD" not in pickle.dumps(value)
+            assert b"Count" not in pickle.dumps(value)
+            assert pickle.loads(pickle.dumps(value)) == value
+        assert type(made[0].day) is int
+        assert type(made[1].hour) is int
+        assert type(made[1].offset_minutes) is int
+        assert type(made[3].nanoseconds) is int
+        assert type(made[4].months) is int
+        assert repr(made[0]) == "Date(2026, 1, 7)"

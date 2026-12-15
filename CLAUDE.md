@@ -49,11 +49,15 @@ Three of the project's rules bear on every change here:
 Written from the hub's documents, its conformance suite, and the RFC Editor's text of RFC 3339
 sections 4.3, 5.6 and 5.7 and its Appendix A, RFC 9557 section 2.2, and the W3C's text of XML Schema
 1.1 Part 2 sections 3.3.6, 3.4.26 and 3.4.27 and Appendix E.2, and from no other port's code. The
-errata that the RFC Editor lists for RFC 3339 are 4110, 293, 1584 and 3710, and none changes an
-answer. The tests that are not the suite's are this port's own, and so is the second reading that
-`tests/reference.py` is, which `tests/test_differential.py` holds the library to. After the answers
-passed the suite they were set beside the other ports' over many texts, and each difference was
-reported to the hub.
+verified errata that the RFC Editor lists for RFC 3339 are 4110, 293, 1584 and 3710, and none
+changes an answer. Three more are held for document update: 5783, 5624 and 6533. Erratum 5783 is
+about the note in section 5.6 on the separator of a date and a time, and the library judges the
+separator by the ABNF, which admits `T` and `t` and no space, not by that note. The tests that are
+not the suite's are this port's own, and so is the second reading that `tests/reference.py` is,
+which `tests/test_differential.py` holds the library to. After the answers passed the suite they
+were set beside the Go port's and the TypeScript port's over 308,620 ASCII texts, and the answers
+were the same: the verdict, the reason, the index, the constraint, the values and the written text.
+The Rust port was not run. Nothing was reported to the hub, since no difference was found.
 
 ## Build
 
