@@ -34,6 +34,8 @@ port; its patch is this port's own.
   `OffsetDateTimeParser` with `z_reading="rfc3339"`, where `Z`, `z` and `+00:00` are a known 0 and
   `-00:00` is the unknown offset, and writes with `text("rfc3339")`
   ([ltr8-io/ltr8-datetime#24](https://github.com/ltr8-io/ltr8-datetime/issues/24)).
+- **New exports `ZReading` and `ZeroOffset`**, the types of the strings that name a reading of `Z`
+  and what a host's zero offset is.
 - **`from_time` and `from_datetime` take `zero_offset`**, `"known"` or `"unknown"`, a required
   keyword with no default. A host's `time` and `datetime` hold no mark of the unknown offset, so the
   caller says what an offset of 0 is, `timezone.utc` and `timezone(timedelta(0))` among them. An
@@ -52,8 +54,8 @@ port; its patch is this port's own.
 - **A constraint error carries `bound`**: the figure a text's length was held to, in code points,
   for `MIN_LENGTH` and `MAX_LENGTH`, and `None` for every other constraint. It is the bound and
   nothing of the text.
-- The conformance suite is pinned to hub commit `fdc663a` (5,364 cases). The reader maps the hub README's list of
-  limits onto the limit errors.
+- The conformance suite is pinned to hub commit `fdc663a` (5,364 cases). The reader maps the hub
+  README's list of limits onto the limit errors.
 - A duration's and a period's length limits, `min_length` and `max_length`, count code points of
   the text and no longer octets of UTF-8. Their defaults (64) and upper bound (512) are the same,
   and a character of any width and a lone surrogate each count one. The message of a refusal for a

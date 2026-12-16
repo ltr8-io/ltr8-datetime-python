@@ -186,10 +186,9 @@ OffsetDateTime.from_datetime(
 The text of every read, and the one argument of `violation` and of each conversion, is by place
 alone, so that its name is no promise. Every option is by keyword. `==` compares what was written:
 `01:00:00+01:00` and `00:00:00Z` are two times, and `compare_times` finds them equal; so are `Z` and
-`+00:00`, which differ in the offset, unknown or known. Only `Date`,
-`Duration` and `Period` have an order of their own (`<`); a time and a date-time have the
-functions, since the order of two of them is a choice that the type should not make for a caller.
-A value is made by a read, and also by its constructor, which raises a `ValueError` where a field
+`+00:00`, which differ in the offset, unknown or known. Only `Date`, `Duration` and `Period` have an
+order of their own (`<`); a time and a date-time have the functions, since the order of two of them
+is a choice that the type should not make for a caller. A value is made by a read, and also by its constructor, which raises a `ValueError` where a field
 is out of its range and a `TypeError` where it is no `int`. A `bool` is no number.
 
 ## Conformance
@@ -338,8 +337,8 @@ runs on: the 3.11 column for 3.11, and the 3.15 column for 3.12 and later.
   `bytes` is not read.
 - **An unknown offset does not survive a conversion**: `to_datetime` gives UTC, and the mark is
   lost. A value with a digit past the microsecond, or a `datetime` with no offset or an offset that
-  is no whole number of minutes, is a `ValueError`. A conversion from a `datetime` of offset 0 asks
-  the caller whether that is a known 0 or the unknown offset (`zero_offset`).
+  is no whole number of minutes, is a `ValueError`. A conversion from a `datetime` takes the caller's
+  `zero_offset`, which says what an offset of 0 is.
 - **`to_datetime()` of a year-1 value with an offset ahead of UTC** gives a `datetime` that
   `astimezone(timezone.utc)` refuses with an `OverflowError`, since the instant is before the
   host's year 1. That is the host's limit, and the library does not work round it.
