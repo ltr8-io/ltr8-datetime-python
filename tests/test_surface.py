@@ -30,11 +30,13 @@ NAMES = [
     "Date",
     "DateParser",
     "DateTimeConstraintError",
-    "DateTimeError",
+    "DateTimeLimitError",
+    "DateTimeParserError",
     "DateTimeReason",
     "DateTimeSyntaxError",
     "Duration",
     "DurationParser",
+    "Limit",
     "OffsetDateTime",
     "OffsetDateTimeParser",
     "OffsetTime",
@@ -42,13 +44,14 @@ NAMES = [
     "Period",
     "PeriodParser",
     "SpanConstraintError",
-    "SpanError",
+    "SpanLimitError",
+    "SpanParserError",
     "SpanReason",
     "SpanSyntaxError",
     "compare_date_times",
     "compare_times",
 ]
-ALIASES = {"Constraint", "DateTimeReason", "SpanReason"}
+ALIASES = {"Constraint", "DateTimeReason", "Limit", "SpanReason"}
 READS = ("parse", "try_parse", "is_valid")
 MEMBERS: dict[type, list[str]] = {
     Date: [*READS, "from_date", "to_date", "year", "month", "day"],
@@ -254,6 +257,12 @@ def test_every_type_hint_resolves() -> None:
     assert get_type_hints(SpanSyntaxError)["index"] is int
     assert get_type_hints(DateTimeConstraintError)["constraint"] == library.Constraint
     assert get_type_hints(SpanConstraintError)["constraint"] == library.Constraint
+    assert get_type_hints(DateTimeConstraintError)["bound"] == int | None
+    assert get_type_hints(SpanConstraintError)["bound"] == int | None
+    for limit_error in (library.DateTimeLimitError, library.SpanLimitError):
+        assert get_type_hints(limit_error)["limit"] == library.Limit
+        assert get_type_hints(limit_error)["bound"] is int
+        assert get_type_hints(limit_error)["index"] is int
     assert get_type_hints(Date.parse)["return"] is Self
     assert get_type_hints(Duration.try_parse)["return"] == Self | None
     assert get_type_hints(DurationParser.violation)["return"] == library.Constraint | None
@@ -269,7 +278,6 @@ def test_names_the_values_a_caller_may_meet() -> None:
         "OFFSET",
         "END",
         "TRAILING",
-        "FRACTION_LENGTH",
         "MONTH",
         "DAY",
         "HOUR",
@@ -287,10 +295,8 @@ def test_names_the_values_a_caller_may_meet() -> None:
         "END",
         "TRAILING",
         "EMPTY",
-        "FRACTION_LENGTH",
-        "MAGNITUDE",
-        "MONTHS_RANGE",
     )
+    assert get_args(library.Limit) == ("FRACTION_LENGTH", "MAGNITUDE", "MONTHS_RANGE")
     assert get_args(library.Constraint) == (
         "MIN_LENGTH",
         "MAX_LENGTH",

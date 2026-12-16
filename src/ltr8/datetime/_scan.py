@@ -1,7 +1,7 @@
-"""
-The reads: a range of a text to the fields of a date, a time, a date-time, a duration or a period,
-or the refusal. The form is judged from the left, then the length of the fraction, then each field
-from the left, and a duration's magnitude last, as the contract orders them.
+"""The reads: a range of a text to the fields of a date, a time, a date-time, a duration or a
+period, or the refusal. The form is judged from the left, then the length of the fraction, then each
+field from the left, and a duration's magnitude last, as the contract orders them. The length of a
+fraction, a duration's magnitude and a period's months are limits.
 
 No pattern has a group, so none has a way back to keep or a possessive group that CPython 3.11.0
 to 3.11.4 mishandles. A character is looked at through ``str.__getitem__`` against ASCII's digits
@@ -13,7 +13,7 @@ import re
 from operator import index
 
 from ._calendar import days_in_month
-from ._errors import span_syntax, syntax
+from ._errors import FRACTION_DIGITS, date_time_limit, span_limit, span_syntax, syntax
 
 _DIGITS = frozenset("0123456789")
 _RUN = re.compile("[0-9]*")
@@ -216,7 +216,7 @@ def read_date_time(text: str, start: int, end: int) -> DateTimeFields:
 
 def _judge_fraction(form: _Time) -> None:
     if form.fraction_end - form.fraction_start > 9:
-        raise syntax("FRACTION_LENGTH", form.fraction_start + 9)
+        raise date_time_limit(form.fraction_start + 9)
 
 
 class _Part:
@@ -334,7 +334,7 @@ def _nanoseconds_of(text: str, parts: list[_Part], negative: bool) -> int:
     """The length of the fraction, then the magnitude, of a duration whose form is judged."""
     for part in parts:
         if part.fraction is not None and part.fraction[1] - part.fraction[0] > 9:
-            raise span_syntax("FRACTION_LENGTH", part.fraction[0] + 9)
+            raise span_limit("FRACTION_LENGTH", FRACTION_DIGITS, part.fraction[0] + 9)
     total = 0
     for part in parts:
         total += _number(text, part.start, part.stop) * part.unit
@@ -342,7 +342,7 @@ def _nanoseconds_of(text: str, parts: list[_Part], negative: bool) -> int:
             digits = _cut(text, part.fraction[0], part.fraction[1])
             total += int(digits.ljust(9, "0"))
         if total > MAX_NANOSECONDS:
-            raise span_syntax("MAGNITUDE", part.start)
+            raise span_limit("MAGNITUDE", MAX_NANOSECONDS, part.start)
     return -total if negative else total
 
 
@@ -384,5 +384,5 @@ def read_period(text: str, start: int, end: int) -> int:
     for part in parts:
         total += _number(text, part.start, part.stop) * part.unit
         if total > (-MIN_MONTHS if negative else MAX_MONTHS):
-            raise span_syntax("MONTHS_RANGE", part.start)
+            raise span_limit("MONTHS_RANGE", MIN_MONTHS if negative else MAX_MONTHS, part.start)
     return -total if negative else total

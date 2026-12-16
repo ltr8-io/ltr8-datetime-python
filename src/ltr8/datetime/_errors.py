@@ -9,7 +9,6 @@ DateTimeReason: TypeAlias = Literal[
     "OFFSET",
     "END",
     "TRAILING",
-    "FRACTION_LENGTH",
     "MONTH",
     "DAY",
     "HOUR",
@@ -28,10 +27,9 @@ SpanReason: TypeAlias = Literal[
     "END",
     "TRAILING",
     "EMPTY",
-    "FRACTION_LENGTH",
-    "MAGNITUDE",
-    "MONTHS_RANGE",
 ]
+# A minor version may add a limit; a caller that matches every limit keeps a default arm.
+Limit: TypeAlias = Literal["FRACTION_LENGTH", "MAGNITUDE", "MONTHS_RANGE"]
 # A minor version may add a constraint; a caller that matches every constraint keeps a default arm.
 Constraint: TypeAlias = Literal[
     "MIN_LENGTH",
@@ -45,21 +43,24 @@ Constraint: TypeAlias = Literal[
 ]
 
 
-class DateTimeError(ValueError):
+class DateTimeParserError(ValueError):
     """
     Raised by every read of a date, a time or a date-time that refuses, and by a parser that
-    refuses a value. It is always a ``DateTimeSyntaxError`` or a ``DateTimeConstraintError``.
+    refuses a value. It is always a ``DateTimeSyntaxError``, a ``DateTimeConstraintError`` or a
+    ``DateTimeLimitError``, and no other. A later version may add a kind, so a caller keeps a
+    default arm.
     """
 
 
-class SpanError(ValueError):
+class SpanParserError(ValueError):
     """
     Raised by every read of a duration or a period that refuses, and by a parser that refuses a
-    value. It is always a ``SpanSyntaxError`` or a ``SpanConstraintError``.
+    value. It is always a ``SpanSyntaxError``, a ``SpanConstraintError`` or a ``SpanLimitError``,
+    and no other. A later version may add a kind, so a caller keeps a default arm.
     """
 
 
-class DateTimeSyntaxError(DateTimeError):
+class DateTimeSyntaxError(DateTimeParserError):
     """
     Raised when a text is no date, time or date-time.
 
@@ -69,7 +70,8 @@ class DateTimeSyntaxError(DateTimeError):
 
     Attributes:
         reason: Why the text was refused, the first fault that the contract's order meets: the
-            form from the left, then the length of the fraction, then each field from the left.
+            form from the left, then each field from the left. The length of the fraction is a
+            limit, and a ``DateTimeLimitError``.
 
             - ``'DIGIT'``: no digit where one belongs, a fraction's first among them.
             - ``'SEPARATOR'``: not the ``-``, ``:`` or ``T`` that the form has there.
@@ -77,7 +79,6 @@ class DateTimeSyntaxError(DateTimeError):
               ``+`` nor ``-``.
             - ``'END'``: the text ends where the form goes on.
             - ``'TRAILING'``: a character after the form is complete.
-            - ``'FRACTION_LENGTH'``: ten fraction digits or more. ``index`` is the tenth.
             - ``'MONTH'``, ``'DAY'``, ``'HOUR'``, ``'MINUTE'``, ``'SECOND'``, ``'OFFSET_HOUR'``,
               ``'OFFSET_MINUTE'``: a field out of its range, as ``index`` is its first digit. A
               day is judged by the calendar of the year and the month, year 0000 a leap year.
@@ -99,7 +100,7 @@ class DateTimeSyntaxError(DateTimeError):
         return str(self.args[0])
 
 
-class SpanSyntaxError(SpanError):
+class SpanSyntaxError(SpanParserError):
     """
     Raised when a text is no duration or period.
 
@@ -108,8 +109,8 @@ class SpanSyntaxError(SpanError):
     that was caught does, as any exception's does: ``error.with_traceback(None)`` lets go of it.
 
     Attributes:
-        reason: Why the text was refused, judged from the left for its form, then for its
-            fraction's length, then for its magnitude.
+        reason: Why the text was refused, judged from the left for its form. A fraction's
+            length and the magnitude are limits, and a ``SpanLimitError``.
 
             - ``'DIGIT'``: no digit where one belongs.
             - ``'DESIGNATOR'``: a character where a designator or the ``P`` belongs.
@@ -119,11 +120,6 @@ class SpanSyntaxError(SpanError):
             - ``'END'``: the text ends where the form goes on.
             - ``'TRAILING'``: a character after the form is complete.
             - ``'EMPTY'``: no component: ``P``, ``-P``, ``PT`` and ``-PT``.
-            - ``'FRACTION_LENGTH'``: ten fraction digits or more. ``index`` is the tenth.
-            - ``'MAGNITUDE'``: a duration past 2^63 - 1 nanoseconds either side of zero.
-            - ``'MONTHS_RANGE'``: a period past 2147483647 months, or -2147483648.
-            ``index`` of the last two is the first digit of the component that carries the sum
-            past the range.
         index: Where, as an index of code points into the text passed, and not into the part that
             ``pos`` and ``endpos`` gave. It is an ``int`` for every reason.
     """
@@ -140,7 +136,7 @@ class SpanSyntaxError(SpanError):
         return str(self.args[0])
 
 
-class DateTimeConstraintError(DateTimeError):
+class DateTimeConstraintError(DateTimeParserError):
     """
     Raised when a parser reads a date, a time or a date-time that its options refuse. The refusal
     holds nothing of the text and no value: a caller who wants the value reads the text with no
@@ -149,19 +145,23 @@ class DateTimeConstraintError(DateTimeError):
     Attributes:
         constraint: The option broken, one of ``'FRACTION_DIGITS'``, ``'MIN'``,
             ``'EXCLUSIVE_MIN'``, ``'MAX'`` and ``'EXCLUSIVE_MAX'``.
+        bound: The figure a length was held to. A parser of a date, a time or a date-time has no
+            length option, so it is ``None``.
     """
 
     constraint: Constraint
+    bound: int | None
 
-    def __init__(self, message: str, constraint: Constraint) -> None:
-        super().__init__(message, constraint)
+    def __init__(self, message: str, constraint: Constraint, bound: int | None = None) -> None:
+        super().__init__(message, constraint, bound)
         self.constraint = constraint
+        self.bound = bound
 
     def __str__(self) -> str:
         return str(self.args[0])
 
 
-class SpanConstraintError(SpanError):
+class SpanConstraintError(SpanParserError):
     """
     Raised when a text is of fewer code points than the ``min_length`` of a parser or of more
     than its ``max_length``, or than the default maximum where none is set, and when a duration or
@@ -172,13 +172,80 @@ class SpanConstraintError(SpanError):
     Attributes:
         constraint: The option broken. ``'MAX_LENGTH'`` is also the default maximum, where no
             option is set.
+        bound: The figure the text's length was held to, in code points, an ``int``, for
+            ``'MIN_LENGTH'`` and ``'MAX_LENGTH'``; ``None`` for every other constraint. It is the
+            bound and nothing of the text.
     """
 
     constraint: Constraint
+    bound: int | None
 
-    def __init__(self, message: str, constraint: Constraint) -> None:
-        super().__init__(message, constraint)
+    def __init__(self, message: str, constraint: Constraint, bound: int | None = None) -> None:
+        super().__init__(message, constraint, bound)
         self.constraint = constraint
+        self.bound = bound
+
+    def __str__(self) -> str:
+        return str(self.args[0])
+
+
+class DateTimeLimitError(DateTimeParserError):
+    """
+    Raised when a text of a date, a time or a date-time passes a limit that no option moves: the
+    value is to be stored another way, or read by another reader. The refusal holds nothing of the
+    text, and ``str(error)`` is safe to log.
+
+    Attributes:
+        limit: Which limit: ``'FRACTION_LENGTH'``, a fraction of more than nine digits.
+        bound: The limit's figure, an ``int``: ``9``, the digits of a fraction.
+        index: Where, as an index of code points into the text passed, and not into the part that
+            ``pos`` and ``endpos`` gave. For ``'FRACTION_LENGTH'`` it is the tenth digit.
+    """
+
+    limit: Limit
+    bound: int
+    index: int
+
+    def __init__(self, message: str, limit: Limit, bound: int, index: int) -> None:
+        super().__init__(message, limit, bound, index)
+        self.limit = limit
+        self.bound = bound
+        self.index = index
+
+    def __str__(self) -> str:
+        return str(self.args[0])
+
+
+class SpanLimitError(SpanParserError):
+    """
+    Raised when a text of a duration or a period passes a limit that no option moves: the value is
+    to be stored another way, or read by another reader. The refusal holds nothing of the text,
+    and ``str(error)`` is safe to log.
+
+    Attributes:
+        limit: Which limit.
+
+            - ``'FRACTION_LENGTH'``: a fraction of more than nine digits. ``bound`` is ``9``, and
+              ``index`` the tenth digit.
+            - ``'MAGNITUDE'``: a duration past 2^63 - 1 nanoseconds either side of zero.
+              ``bound`` is ``9223372036854775807``.
+            - ``'MONTHS_RANGE'``: a period past 2147483647 months, or -2147483648. ``bound`` is
+              the one that the text passed. ``index`` of the last two is the first digit of the
+              component that carries the sum past the range.
+        bound: The limit's figure, an ``int``.
+        index: Where, as an index of code points into the text passed, and not into the part that
+            ``pos`` and ``endpos`` gave.
+    """
+
+    limit: Limit
+    bound: int
+    index: int
+
+    def __init__(self, message: str, limit: Limit, bound: int, index: int) -> None:
+        super().__init__(message, limit, bound, index)
+        self.limit = limit
+        self.bound = bound
+        self.index = index
 
     def __str__(self) -> str:
         return str(self.args[0])
@@ -194,13 +261,34 @@ def span_syntax(reason: SpanReason, at: int) -> SpanSyntaxError:
     return SpanSyntaxError(_SPAN_MESSAGES[reason].format(at), reason, at)
 
 
+def date_time_limit(at: int) -> DateTimeLimitError:
+    """The refusal of a fraction of more than nine digits, in a date, a time or a date-time."""
+    return DateTimeLimitError(_FRACTION_MESSAGE.format(at), "FRACTION_LENGTH", FRACTION_DIGITS, at)
+
+
+def span_limit(limit: Limit, bound: int, at: int) -> SpanLimitError:
+    """The refusal of a duration or a period past a limit, raised where it is made."""
+    return SpanLimitError(_LIMIT_MESSAGES[limit].format(at), limit, bound, at)
+
+
+FRACTION_DIGITS = 9
+_FRACTION_MESSAGE = "the fraction has ten digits or more, and the tenth is at index {0}"
+_LIMIT_MESSAGES: dict[Limit, str] = {
+    "FRACTION_LENGTH": _FRACTION_MESSAGE,
+    "MAGNITUDE": (
+        "the component that begins at index {0} takes the duration past 2^63 - 1 nanoseconds"
+    ),
+    "MONTHS_RANGE": (
+        "the component that begins at index {0} takes the period past 32 bits of months"
+    ),
+}
+
 _DATE_TIME_MESSAGES: dict[DateTimeReason, str] = {
     "DIGIT": "the character at index {0} is not a digit, and the form has one there",
     "SEPARATOR": "the character at index {0} is not the separator that the form has there",
     "OFFSET": "the character at index {0} is neither '.', 'Z', 'z', '+' nor '-'",
     "END": "the text ends at index {0}, and the form goes on",
     "TRAILING": "the character at index {0} follows the end of the form",
-    "FRACTION_LENGTH": "the fraction has ten digits or more, and the tenth is at index {0}",
     "MONTH": "the month at index {0} is not 01 to 12",
     "DAY": "the day at index {0} is not 01 to the length of the month",
     "HOUR": "the hour at index {0} is past 23",
@@ -219,13 +307,6 @@ _SPAN_MESSAGES: dict[SpanReason, str] = {
     "END": "the text ends at index {0}, and the form goes on",
     "TRAILING": "the character at index {0} follows the end of the form",
     "EMPTY": "the text ends at index {0}, and holds no component",
-    "FRACTION_LENGTH": "the fraction has ten digits or more, and the tenth is at index {0}",
-    "MAGNITUDE": (
-        "the component that begins at index {0} takes the duration past 2^63 - 1 nanoseconds"
-    ),
-    "MONTHS_RANGE": (
-        "the component that begins at index {0} takes the period past 32 bits of months"
-    ),
 }
 
 
@@ -242,7 +323,8 @@ def span_constraint(name: Constraint, limit: int = 0) -> SpanConstraintError:
         message = f"the text is of more code points than max_length {limit}"
     else:
         message = _VALUE_MESSAGES[name]
-    return SpanConstraintError(message, name)
+    bound = limit if name in ("MIN_LENGTH", "MAX_LENGTH") else None
+    return SpanConstraintError(message, name, bound)
 
 
 _VALUE_MESSAGES: dict[Constraint, str] = {

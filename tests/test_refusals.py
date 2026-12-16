@@ -16,7 +16,8 @@ from ltr8.datetime import (
     Date,
     DateParser,
     DateTimeConstraintError,
-    DateTimeError,
+    DateTimeLimitError,
+    DateTimeParserError,
     DateTimeSyntaxError,
     Duration,
     DurationParser,
@@ -27,7 +28,8 @@ from ltr8.datetime import (
     Period,
     PeriodParser,
     SpanConstraintError,
-    SpanError,
+    SpanLimitError,
+    SpanParserError,
     SpanSyntaxError,
 )
 
@@ -65,12 +67,6 @@ DATE_TIME: dict[str, tuple[Callable[[str], Any], str, int, str]] = {
         "2026-01-011",
         10,
         "the character at index 10 follows the end of the form",
-    ),
-    "FRACTION_LENGTH": (
-        OffsetTime.parse,
-        "01:02:03.0123456789Z",
-        18,
-        "the fraction has ten digits or more, and the tenth is at index 18",
     ),
     "MONTH": (Date.parse, "2026-13-01", 5, "the month at index 5 is not 01 to 12"),
     "DAY": (Date.parse, "2026-02-30", 8, "the day at index 8 is not 01 to the length of the month"),
@@ -129,25 +125,52 @@ SPAN: dict[str, tuple[Callable[[str], Any], str, int, str]] = {
         "the character at index 4 follows the end of the form",
     ),
     "EMPTY": (_duration, "P", 1, "the text ends at index 1, and holds no component"),
-    "FRACTION_LENGTH": (
+}
+# A read of each limit, a text, the limit's figure, the index and the message.
+LIMITS: dict[tuple[str, str], tuple[Callable[[str], Any], str, int, int, str]] = {
+    ("DT", "FRACTION_LENGTH"): (
+        OffsetTime.parse,
+        "01:02:03.0123456789Z",
+        9,
+        18,
+        "the fraction has ten digits or more, and the tenth is at index 18",
+    ),
+    ("SP", "FRACTION_LENGTH"): (
         _duration,
         "PT0.0123456789S",
+        9,
         13,
         "the fraction has ten digits or more, and the tenth is at index 13",
     ),
-    "MAGNITUDE": (
+    ("SP", "MAGNITUDE"): (
         _duration,
         "PT9223372036854775808S",
+        2**63 - 1,
         2,
         "the component that begins at index 2 takes the duration past 2^63 - 1 nanoseconds",
     ),
-    "MONTHS_RANGE": (
+    ("SP", "MONTHS_RANGE"): (
         Period.parse,
         "P2147483648M",
+        2**31 - 1,
         1,
         "the component that begins at index 1 takes the period past 32 bits of months",
     ),
+    ("SP", "MONTHS_RANGE-"): (
+        Period.parse,
+        "-P2147483649M",
+        -(2**31),
+        2,
+        "the component that begins at index 2 takes the period past 32 bits of months",
+    ),
 }
+ALL_SYNTAX_AND_CONSTRAINT: tuple[type, ...] = (
+    DateTimeSyntaxError,
+    SpanSyntaxError,
+    DateTimeConstraintError,
+    SpanConstraintError,
+)
+LIMIT_IDS = [f"{family}-{limit}" for family, limit in LIMITS]
 ALL = {**{("DT", k): v for k, v in DATE_TIME.items()}, **{("SP", k): v for k, v in SPAN.items()}}
 IDS = [f"{family}-{reason}" for family, reason in ALL]
 
@@ -155,7 +178,12 @@ IDS = [f"{family}-{reason}" for family, reason in ALL]
 def _refusal(read: Callable[[str], Any], text: str) -> Any:
     try:
         read(text)
-    except (DateTimeSyntaxError, SpanSyntaxError) as error:
+    except (
+        DateTimeSyntaxError,
+        SpanSyntaxError,
+        DateTimeLimitError,
+        SpanLimitError,
+    ) as error:
         return error
     raise AssertionError(f"{text!r} was read")
 
@@ -163,8 +191,50 @@ def _refusal(read: Callable[[str], Any], text: str) -> Any:
 def test_every_reason_has_a_sample() -> None:
     assert list(DATE_TIME) == list(get_args(library.DateTimeReason))
     assert list(SPAN) == list(get_args(library.SpanReason))
-    assert len(DATE_TIME) == 14
-    assert len(SPAN) == 10
+    assert len(DATE_TIME) == 13
+    assert len(SPAN) == 7
+    assert "FRACTION_LENGTH" not in get_args(library.DateTimeReason)
+    assert not {"FRACTION_LENGTH", "MAGNITUDE", "MONTHS_RANGE"} & set(get_args(library.SpanReason))
+    assert get_args(library.Limit) == ("FRACTION_LENGTH", "MAGNITUDE", "MONTHS_RANGE")
+
+
+@pytest.mark.parametrize("key", LIMITS, ids=LIMIT_IDS)
+def test_a_limit_is_its_own_kind_with_its_figure_and_its_index(key: tuple[str, str]) -> None:
+    read, text, bound, index, message = LIMITS[key]
+    name = key[1].rstrip("-")
+    error = _refusal(read, text)
+    kind = DateTimeLimitError if key[0] == "DT" else SpanLimitError
+    base = DateTimeParserError if key[0] == "DT" else SpanParserError
+    assert type(error) is kind
+    assert isinstance(error, base)
+    assert not isinstance(error, ALL_SYNTAX_AND_CONSTRAINT)
+    assert (error.limit, error.bound, error.index) == (name, bound, index)
+    assert type(error.bound) is int
+    assert str(error) == message
+    assert error.args == (message, name, bound, index)
+    assert vars(error) == {"limit": name, "bound": bound, "index": index}
+    assert error.__context__ is None
+    assert error.__cause__ is None
+    holder = text[:2] + SECRET + text[2:]
+    for place in (str(error), repr(error), "".join(traceback.format_exception_only(error))):
+        assert SECRET not in place
+    assert SECRET not in str(_refusal(read, holder))
+    # A range that starts past 0, with characters beyond ASCII before it, moves the index alone.
+    with pytest.raises(kind) as raised:
+        read("\U0001f600\U000000e9" + text, 2)  # type: ignore[call-arg]
+    assert (raised.value.limit, raised.value.bound, raised.value.index) == (name, bound, index + 2)
+    for other in (
+        *(pickle.loads(pickle.dumps(error, protocol)) for protocol in range(5)),
+        copy.copy(error),
+        copy.deepcopy(error),
+    ):
+        assert type(other) is kind
+        assert (other.limit, other.bound, other.index, other.args) == (
+            error.limit,
+            error.bound,
+            error.index,
+            error.args,
+        )
 
 
 @pytest.mark.parametrize("key", ALL, ids=IDS)
@@ -339,11 +409,13 @@ def test_a_constraint_is_named_and_the_message_is_as_stated(constraint: str) -> 
     assert type(error) is kind
     assert error.constraint == constraint
     assert str(error) == message
-    assert error.args == (message, constraint)
-    assert vars(error) == {"constraint": constraint}
+    bound = {"MIN_LENGTH": 20, "MAX_LENGTH": 2}.get(constraint)
+    assert error.bound == bound
+    assert error.args == (message, constraint, bound)
+    assert vars(error) == {"constraint": constraint, "bound": bound}
     assert error.__context__ is None
     assert error.__cause__ is None
-    assert isinstance(error, SpanError if family == "SPAN" else DateTimeError)
+    assert isinstance(error, SpanParserError if family == "SPAN" else DateTimeParserError)
     assert isinstance(error, ValueError)
     other = pickle.loads(pickle.dumps(error))
     assert (type(other), other.constraint, str(other)) == (kind, constraint, message)
@@ -359,13 +431,15 @@ def test_the_default_maximum_is_the_one_a_text_is_held_to_where_none_is_set() ->
 
 
 def test_the_error_types() -> None:
-    assert DateTimeSyntaxError.__mro__[1:3] == (DateTimeError, ValueError)
-    assert DateTimeConstraintError.__mro__[1:3] == (DateTimeError, ValueError)
-    assert SpanSyntaxError.__mro__[1:3] == (SpanError, ValueError)
-    assert SpanConstraintError.__mro__[1:3] == (SpanError, ValueError)
-    assert DateTimeError.__mro__[1] is ValueError
-    assert SpanError.__mro__[1] is ValueError
-    assert not issubclass(SpanError, DateTimeError)
+    assert DateTimeSyntaxError.__mro__[1:3] == (DateTimeParserError, ValueError)
+    assert DateTimeConstraintError.__mro__[1:3] == (DateTimeParserError, ValueError)
+    assert DateTimeLimitError.__mro__[1:3] == (DateTimeParserError, ValueError)
+    assert SpanLimitError.__mro__[1:3] == (SpanParserError, ValueError)
+    assert SpanSyntaxError.__mro__[1:3] == (SpanParserError, ValueError)
+    assert SpanConstraintError.__mro__[1:3] == (SpanParserError, ValueError)
+    assert DateTimeParserError.__mro__[1] is ValueError
+    assert SpanParserError.__mro__[1] is ValueError
+    assert not issubclass(SpanParserError, DateTimeParserError)
 
 
 def test_says_the_same_where_the_digits_of_an_int_are_limited() -> None:
@@ -388,10 +462,19 @@ def test_a_refusal_leaves_no_cycle_for_the_collector() -> None:
     gc.disable()
     try:
         for _ in range(100):
-            for read, text, _, _ in ALL.values():
+            reads: list[tuple[Callable[[str], Any], str]] = [
+                *((read, text) for read, text, _, _ in ALL.values()),
+                *((read, text) for read, text, _, _, _ in LIMITS.values()),
+            ]
+            for read, text in reads:
                 try:
                     read(text)
-                except (DateTimeSyntaxError, SpanSyntaxError) as error:
+                except (
+                    DateTimeSyntaxError,
+                    SpanSyntaxError,
+                    DateTimeLimitError,
+                    SpanLimitError,
+                ) as error:
                     del error
             with contextlib.suppress(SpanConstraintError):
                 DurationParser(max_length=1).parse("PT1S")
@@ -402,9 +485,10 @@ def test_a_refusal_leaves_no_cycle_for_the_collector() -> None:
 
 def test_a_date_time_is_refused_for_its_form_before_its_fraction_before_its_fields() -> None:
     def _reason(text: str) -> tuple[str, int]:
-        with pytest.raises(DateTimeSyntaxError) as raised:
+        with pytest.raises((DateTimeSyntaxError, DateTimeLimitError)) as raised:
             OffsetDateTime.parse(text)
-        return raised.value.reason, raised.value.index
+        error: Any = raised.value
+        return (error.limit if isinstance(error, DateTimeLimitError) else error.reason), error.index
 
     # The month is wrong, and the form is wrong after it: the form first.
     assert _reason("2026-13-01x") == ("SEPARATOR", 10)
@@ -424,9 +508,10 @@ def test_a_date_time_is_refused_for_its_form_before_its_fraction_before_its_fiel
 
 def test_a_duration_is_judged_for_its_form_then_its_fraction_then_its_magnitude() -> None:
     def _reason(text: str) -> tuple[str, int]:
-        with pytest.raises(SpanSyntaxError) as raised:
+        with pytest.raises((SpanSyntaxError, SpanLimitError)) as raised:
             DurationParser(max_length=512).parse(text)
-        return raised.value.reason, raised.value.index
+        error: Any = raised.value
+        return (error.limit if isinstance(error, SpanLimitError) else error.reason), error.index
 
     big = "9" * 30
     assert _reason(f"PT{big}S1") == ("TRAILING", 33)

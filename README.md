@@ -114,10 +114,11 @@ OffsetDateTime.parse(
 | `Period` | A signed count of `months`, held to 32 bits. The reads; ordered |
 | `compare_times`, `compare_date_times` | `-1`, `0` or `1`: a time as the time of day at UTC, and a date-time as the instant |
 | `DateParser`, `OffsetTimeParser`, `OffsetDateTimeParser`, `DurationParser`, `PeriodParser` | A read made with options. `parse`, `try_parse`, `is_valid` as the value's, and `violation(value)` |
-| `DateTimeError`, `SpanError` | A `ValueError`, and the base of the two refusals of a date, a time or a date-time, and of a duration or a period |
+| `DateTimeParserError`, `SpanParserError` | A `ValueError`, and the base of every refusal of a date, a time or a date-time, and of a duration or a period: a syntax, a constraint or a limit error, and no other. A later version may add a kind, so a caller keeps a default arm |
 | `DateTimeSyntaxError`, `SpanSyntaxError` | The text is none of them: `reason`, a `DateTimeReason` or a `SpanReason`, and `index`, an `int` |
-| `DateTimeConstraintError`, `SpanConstraintError` | The length of the text or the value read breaks an option: `constraint`, a `Constraint` |
-| `DateTimeReason`, `SpanReason`, `Constraint` | The types of the strings they carry, for a caller to annotate. A minor version may add a reason or a constraint; a caller that matches every one keeps a default arm |
+| `DateTimeConstraintError`, `SpanConstraintError` | The length of the text or the value read breaks an option: `constraint`, a `Constraint`, and `bound`, the figure a length was held to, or `None` for every other constraint |
+| `DateTimeLimitError`, `SpanLimitError` | The text passes a limit that no option moves: `limit`, a `Limit`; `bound`, the figure, an `int`; and `index`, an `int` |
+| `DateTimeReason`, `SpanReason`, `Constraint`, `Limit` | The types of the strings they carry, for a caller to annotate. A minor version may add a reason, a constraint or a limit; a caller that matches every one keeps a default arm |
 
 The text of every read, and the one argument of `violation` and of each conversion, is by place
 alone, so that its name is no promise. Every option is by keyword. `==` compares what was written:
@@ -243,15 +244,18 @@ runs on: the 3.11 column for 3.11, and the 3.15 column for 3.12 and later.
   begins at year 1, and a conversion of year 0 is a `ValueError`.
 - **A second of 60 is refused**, with the reason `LEAP_SECOND`, whose index is that of the second.
   RFC 3339 admits it, and no type of the host can hold it.
-- **The fraction is of 1 to 9 digits**, and a tenth is refused, `FRACTION_LENGTH`, whatever the
-  digits are. A fraction is written with no trailing zero, and none where it is zero.
+- **The fraction is of 1 to 9 digits**, and a tenth is refused, whatever the digits are, as the
+  limit `FRACTION_LENGTH`, with a `bound` of 9. A fraction is written with no trailing zero, and
+  none where it is zero.
 - **A duration is written in hours**, carrying days and weeks (`P3W` is `PT504H`), with the zero as
   `PT0S`; a period is written as years and months, with the zero as `P0M`. A duration has no year
   and no month, and a period has no day: `P1Y` is refused as a duration, and `P1D` as a period,
   with the reason `COMPONENT`. A week stands alone: `P1W1D` is refused.
 - **The magnitude is held**: a duration to 2^63 - 1 nanoseconds either way, and a period to 2^31 - 1
-  months, or 2^31 negative. A text past them is refused, `MAGNITUDE` or `MONTHS_RANGE`, at the
-  first digit of the component that carries the running sum past the range.
+  months, or 2^31 negative. A text past them is refused as the limit `MAGNITUDE` or
+  `MONTHS_RANGE`, with the figure it passed as `bound`, at the first digit of the component that
+  carries the running sum past the range. A limit is its own kind of refusal, a `DateTimeLimitError`
+  or a `SpanLimitError`, that no option moves: the value is to be stored another way.
 - **The form is judged before the values**, from the left, then the length of the fraction, then
   each field from the left: `2026-13-01x` is refused for the `x`, at 10, and not for the month.
 - **A refusal's index counts code points** from the start of the text passed, and is always an

@@ -7,7 +7,7 @@ from typing import Any, Self, final
 from ltr8.unicode_units import is_longer_than_code_points, is_shorter_than_code_points
 
 from ._calendar import days_from_civil, days_in_month
-from ._errors import DateTimeError, SpanError, span_constraint
+from ._errors import DateTimeParserError, SpanParserError, span_constraint
 from ._scan import (
     MAX_MONTHS,
     MAX_NANOSECONDS,
@@ -176,7 +176,7 @@ class Date:
         """As ``parse``, with None in place of the refusal. A wrong type still raises."""
         try:
             return cls.parse(text, pos, endpos)
-        except DateTimeError:
+        except DateTimeParserError:
             return None
 
     @classmethod
@@ -371,7 +371,7 @@ class OffsetTime:
         """As ``parse``, with None in place of the refusal. A wrong type still raises."""
         try:
             return cls.parse(text, pos, endpos)
-        except DateTimeError:
+        except DateTimeParserError:
             return None
 
     @classmethod
@@ -616,7 +616,7 @@ class OffsetDateTime:
         """As ``parse``, with None in place of the refusal. A wrong type still raises."""
         try:
             return cls.parse(text, pos, endpos)
-        except DateTimeError:
+        except DateTimeParserError:
             return None
 
     @classmethod
@@ -902,7 +902,7 @@ class Duration:
         """As ``parse``, with None in place of either refusal. A wrong type still raises."""
         try:
             return cls.parse(text, pos, endpos)
-        except SpanError:
+        except SpanParserError:
             return None
 
     @classmethod
@@ -1063,7 +1063,7 @@ class Period:
         """As ``parse``, with None in place of either refusal. A wrong type still raises."""
         try:
             return cls.parse(text, pos, endpos)
-        except SpanError:
+        except SpanParserError:
             return None
 
     @classmethod
