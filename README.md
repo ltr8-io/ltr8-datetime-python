@@ -338,8 +338,8 @@ runs on: the 3.11 column for 3.11, and the 3.15 column for 3.12 and later.
   `bytes` is not read.
 - **An unknown offset does not survive a conversion**: `to_datetime` gives UTC, and the mark is
   lost. A value with a digit past the microsecond, or a `datetime` with no offset or an offset that
-  is no whole number of minutes, is a `ValueError`. A conversion from a `datetime` takes the caller's
-  `zero_offset`, which says what an offset of 0 is.
+  is no whole number of minutes, is a `ValueError`. A conversion from a `datetime` takes the
+  caller's `zero_offset`, which says what an offset of 0 is.
 - **`to_datetime()` of a year-1 value with an offset ahead of UTC** gives a `datetime` that
   `astimezone(timezone.utc)` refuses with an `OverflowError`, since the instant is before the
   host's year 1. That is the host's limit, and the library does not work round it.
