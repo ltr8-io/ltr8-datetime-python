@@ -188,8 +188,9 @@ alone, so that its name is no promise. Every option is by keyword. `==` compares
 `01:00:00+01:00` and `00:00:00Z` are two times, and `compare_times` finds them equal; so are `Z` and
 `+00:00`, which differ in the offset, unknown or known. Only `Date`, `Duration` and `Period` have an
 order of their own (`<`); a time and a date-time have the functions, since the order of two of them
-is a choice that the type should not make for a caller. A value is made by a read, and also by its constructor, which raises a `ValueError` where a field
-is out of its range and a `TypeError` where it is no `int`. A `bool` is no number.
+is a choice that the type should not make for a caller. A value is made by a read, and also by its
+constructor, which raises a `ValueError` where a field is out of its range and a `TypeError` where
+it is no `int`. A `bool` is no number.
 
 ## Conformance
 
