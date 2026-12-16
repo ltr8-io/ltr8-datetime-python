@@ -64,6 +64,7 @@ FAMILIES = {
     "choice-length-limit.json": 200,
     "choice-span-range.json": 29,
     "choice-writing.json": 46,
+    "choice-z-reading.json": 812,
     "date-fields.json": 428,
     "date-grammar.json": 122,
     "date-time-grammar.json": 192,
@@ -84,7 +85,7 @@ FAMILIES = {
     "time-fields.json": 99,
     "time-grammar.json": 461,
 }
-TOTAL = 4_552
+TOTAL = 5_364
 # What the hub's README lists under The capabilities, by the number of cases that mark each.
 CAPABILITIES = {
     "octets": 488,
@@ -113,14 +114,14 @@ BELOW_ZERO = {
 }
 FORMATS_OF_THE_SUITE = {
     "date": 872,
-    "time": 1_177,
-    "date-time": 843,
+    "time": 1_549,
+    "date-time": 1_283,
     "duration": 1_061,
     "period": 599,
 }
 # The cases that read a text to a value and write it, by format, and the cases that write a value.
-ACCEPTED = {"date": 310, "time": 295, "date-time": 230, "duration": 229, "period": 117}
-VALUES_WRITTEN = 40
+ACCEPTED = {"date": 310, "time": 471, "date-time": 438, "duration": 229, "period": 117}
+VALUES_WRITTEN = 148
 
 # What the hub's README says of the formats.
 
@@ -198,6 +199,7 @@ _CLOCK = {
 _BOUNDS_OF: dict[str, Shape] = dict.fromkeys(BOUNDS, _is_text)
 _LENGTHS_OF: dict[str, Shape] = {"min_length": _is_int, "max_length": _is_int}
 _FRACTION: dict[str, Shape] = {"fraction_digits": _is_int}
+_Z_READING: dict[str, Shape] = {"z_reading": lambda value: value in ("rfc9557", "rfc3339")}
 _STEP: dict[str, Shape] = {"multiple_of": _is_text}
 
 
@@ -211,9 +213,14 @@ def _format(
 
 FORMATS = {
     "date": _format(_fields(**_DATE), _BOUNDS_OF, _DATE_TIME_REASONS, set()),
-    "time": _format(_fields(**_CLOCK), _BOUNDS_OF | _FRACTION, _DATE_TIME_REASONS, set()),
+    "time": _format(
+        _fields(**_CLOCK), _BOUNDS_OF | _FRACTION | _Z_READING, _DATE_TIME_REASONS, set()
+    ),
     "date-time": _format(
-        _fields(**_DATE, **_CLOCK), _BOUNDS_OF | _FRACTION, _DATE_TIME_REASONS, set()
+        _fields(**_DATE, **_CLOCK),
+        _BOUNDS_OF | _FRACTION | _Z_READING,
+        _DATE_TIME_REASONS,
+        set(),
     ),
     "duration": _format(
         _fields(nanoseconds=_count),
@@ -265,6 +272,11 @@ def options_of(case: Case, *, without: tuple[str, ...] = ()) -> dict[str, Any]:
             continue
         made[name] = _bound(case.format, option) if name in (*BOUNDS, "multiple_of") else option
     return made
+
+
+def z_reading_of(case: Case) -> str:
+    """The reading of ``Z`` that the case is read and written under: the default where unset."""
+    return str(case.options.get("z_reading", "rfc9557"))
 
 
 def _reads(case: Case) -> Iterator[tuple[str, Read, Read, Read]]:
@@ -378,12 +390,22 @@ def judge(case: Case) -> list[str]:
     return failures
 
 
+def _written(value: Any, case: Case) -> str:
+    """The text of a value as the library writes it: under the reading of ``Z`` of the case."""
+    if case.format in ("time", "date-time"):
+        written = value.text(z_reading_of(case))
+        # The plain writer is the default's.
+        assert str(value) == value.text("rfc9557")
+        return str(written)
+    return str(value)
+
+
 def _judge_written_value(case: Case) -> list[str]:
     """A case of a value: the library writes it, or its making refuses it."""
     assert isinstance(case.outcome, Written)
     WRITTEN[case.id] += 1
     value = made_from(case.format, case.value)
-    written = str(value)
+    written = _written(value, case)
     if written != case.outcome.text:
         return [f"value: {written!a}, and not {case.outcome.text!a}"]
     return []
@@ -415,7 +437,7 @@ def _judge_accepted(case: Case, accepted: Accepted) -> list[str]:
     if value is None:
         return ["written: the text is not read"]
     failures = []
-    written = str(value)
+    written = _written(value, case)
     if written != accepted.written:
         failures.append(f"written: {written!a}, and not {accepted.written!a}")
     # The value is made again of its fields, and is the one read, with one hash.
@@ -423,8 +445,13 @@ def _judge_accepted(case: Case, accepted: Accepted) -> list[str]:
     if again != value or hash(again) != hash(value):
         failures.append("again: the fields make another value, or another hash")
     # The text written is read again, with no option, and is the same.
+    # It is read under the reading it was written under, which gives back the meaning of the text.
     try:
-        reread = _bound(case.format, accepted.written or "")
+        if case.format in ("time", "date-time"):
+            reader = _PARSERS[case.format](z_reading=z_reading_of(case))
+            reread = reader.parse(accepted.written or "")
+        else:
+            reread = _bound(case.format, accepted.written or "")
     except ValueError:
         return [*failures, "again: the written text is not read"]
     if reread != value:
@@ -591,7 +618,7 @@ def test_asks_every_case_there_is() -> None:
     assert report.faults == []
     assert report.failed == {}
     assert report.by_file == FAMILIES
-    assert report.files == len(FAMILIES) == 25
+    assert report.files == len(FAMILIES) == 26
     assert report.cases == TOTAL == sum(FAMILIES.values())
     cases = _cases()
     assert Counter(case.format for case in cases) == FORMATS_OF_THE_SUITE
@@ -602,7 +629,7 @@ def test_asks_every_case_there_is() -> None:
     assert report.skipped == Counter(SKIPPED)
     skipped = sum(1 for case in cases if case.capabilities & DECLARED)
     assert skipped == 502  # 488 of octets, and the 14 of a value that no value of the port holds
-    assert report.run == TOTAL - skipped == 4_050
+    assert report.run == TOTAL - skipped == 4_862
     assert report.passed == report.run
     assert all(case.capabilities & DECLARED for case in cases if "octets" in case.capabilities)
     # The seven cases of an option below 0 are run, and each is refused, as cases and not skips.

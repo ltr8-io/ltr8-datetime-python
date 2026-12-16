@@ -56,7 +56,7 @@ def test_the_examples_answer_as_written() -> None:
     # One after another, as a reader meets them, so a later one uses the names of an earlier.
     names: dict[str, Any] = {"check": check}
     blocks = _BLOCK.findall(README)
-    assert len(blocks) == README.count("```python") == 7
+    assert len(blocks) == README.count("```python") == 9
     stated = 0
     for indent, block in blocks:
         source = "".join(line.removeprefix(indent) for line in block.splitlines(keepends=True))
@@ -66,7 +66,7 @@ def test_the_examples_answer_as_written() -> None:
         # A comment after anything but an expression would not be checked.
         assert transformer.count == len(re.findall(_STATED.pattern, source, re.MULTILINE))
         stated += transformer.count
-    assert stated == 24
+    assert stated == 32
 
 
 def test_names_every_public_name() -> None:
@@ -77,11 +77,11 @@ def test_names_every_public_name() -> None:
 def test_states_the_limits_and_the_conformance_counts() -> None:
     assert "| A duration | 64 | 512 |" in PROSE
     assert "| A period | 64 | 512 |" in PROSE
-    assert "4,552 cases of 25 files" in PROSE
+    assert "5,364 cases of 26 files" in PROSE
     assert "skips the 488 cases of octets" in PROSE
     assert "It runs the 20 cases of a lone surrogate" in PROSE
     assert "skips the 14 cases that state a value" in PROSE
-    assert "It runs 4,050 and skips 502" in PROSE
+    assert "It runs 4,862 and skips 502" in PROSE
     # The figures are those the library holds.
     for parser in (DurationParser, PeriodParser):
         assert parser(max_length=512).max_length == 512
@@ -105,15 +105,12 @@ def test_states_the_rules_a_newcomer_meets() -> None:
     assert "Python 3.11 or later" in PROSE
     assert sys.version_info >= (3, 11)
     assert not OffsetTime.is_valid("23:59:59")
-    assert OffsetTime.parse("23:59:59z") == OffsetTime.parse("23:59:59+00:00")
-    assert str(OffsetTime.parse("23:59:59+00:00")) == "23:59:59Z"
-    unknown = OffsetTime.parse("23:59:59-00:00")
-    assert (unknown.offset_minutes, unknown.unknown_offset, str(unknown)) == (
-        0,
-        True,
-        "23:59:59-00:00",
-    )
-    assert unknown != OffsetTime.parse("23:59:59Z")
+    assert OffsetTime.parse("23:59:59z") == OffsetTime.parse("23:59:59-00:00")
+    assert OffsetTime.parse("23:59:59z") != OffsetTime.parse("23:59:59+00:00")
+    assert str(OffsetTime.parse("23:59:59+00:00")) == "23:59:59+00:00"
+    unknown = OffsetTime.parse("23:59:59Z")
+    assert (unknown.offset_minutes, unknown.unknown_offset, str(unknown)) == (0, True, "23:59:59Z")
+    assert "`Z` is the unknown offset by default" in PROSE
     assert Date.parse("0000-02-29").year == 0
     with pytest.raises(ValueError, match="year"):
         Date.parse("0000-02-29").to_date()

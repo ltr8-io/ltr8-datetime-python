@@ -165,7 +165,7 @@ classifier `Private :: Do Not Upload` has PyPI refuse the package. `pyproject.to
 Each is easy to break silently; the test that holds it is named, and was seen to fail with the rule
 broken.
 
-- **Every case of the suite is asked, and passes**: 4,552 at the pin, of which 4,050 are run and
+- **Every case of the suite is asked, and passes**: 5,364 at the pin, of which 4,862 are run and
   502 skipped: the 488 of `octets` and the 14 that state a value of `YEAR`, `MAGNITUDE` or
   `MONTHS_RANGE` for a writer to refuse. The count of each file is asserted
   (`test_conformance_suite.py::test_answers_every_case` and `::test_asks_every_case_there_is`).
@@ -242,10 +242,18 @@ broken.
   `::test_only_date_duration_and_period_have_an_order_and_the_others_have_functions`,
   `::test_compare_times_is_the_time_of_day_at_utc_and_wraps_the_day`,
   `::test_compare_date_times_is_the_instant`).
-- **A value is written in one form**: `Z`, `z` and `+00:00` as `Z`, `-00:00` as the unknown offset,
-  a duration in hours, a period in years and months
+- **A value is written in one form**: the unknown offset as `Z`, and a known 0 as `+00:00`, a
+  duration in hours, a period in years and months
   (`test_values.py::test_a_date_time_is_written_by_the_one_form`,
   `::test_a_duration_is_written_in_hours`, `::test_a_period_is_written_in_years_and_months`).
+- **`Z` is the unknown offset by default, and `z_reading` moves it** (ltr8-datetime#24). Under
+  `"rfc9557"`, the default, `Z`, `z` and `-00:00` are the unknown offset and `+00:00` a known 0;
+  under `"rfc3339"`, `Z`, `z` and `+00:00` are a known 0 and `-00:00` the unknown offset. The
+  reading is an option of the time's and the date-time's parser and an argument of `text`, and
+  `str()` is `text()`. A value keeps no reading. It moves no refusal and no order. A host's `time`
+  or `datetime` holds no mark, so `from_time` and `from_datetime` take `zero_offset` as a required
+  keyword and decide a zero offset neither way (`test_z_reading.py`, the suite's
+  `choice-z-reading`).
 - **A conversion refuses a value that would lose a digit or a year**
   (`test_conversions.py`, each test).
 - **Two parsers made of the same options, once resolved, are equal**, and equal parsers answer

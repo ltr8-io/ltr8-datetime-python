@@ -25,10 +25,24 @@ from tests import LONE
 READS: list[tuple[Any, str, Any]] = [
     (Date.parse, "2026-01-31", Date(2026, 1, 31)),
     (DateParser().parse, "2026-01-31", Date(2026, 1, 31)),
-    (OffsetTime.parse, "23:59:59.5Z", OffsetTime(23, 59, 59, 500_000_000, offset_minutes=0)),
+    (
+        OffsetTime.parse,
+        "23:59:59.5Z",
+        OffsetTime(23, 59, 59, 500_000_000, offset_minutes=0, unknown_offset=True),
+    ),
+    (
+        OffsetTimeParser(z_reading="rfc3339").parse,
+        "23:59:59.5Z",
+        OffsetTime(23, 59, 59, 500_000_000, offset_minutes=0),
+    ),
     (OffsetTimeParser().parse, "01:02:03+01:30", OffsetTime(1, 2, 3, offset_minutes=90)),
     (
         OffsetDateTime.parse,
+        "2026-01-31T01:02:03Z",
+        OffsetDateTime(2026, 1, 31, 1, 2, 3, offset_minutes=0, unknown_offset=True),
+    ),
+    (
+        OffsetDateTimeParser(z_reading="rfc3339").parse,
         "2026-01-31T01:02:03Z",
         OffsetDateTime(2026, 1, 31, 1, 2, 3, offset_minutes=0),
     ),

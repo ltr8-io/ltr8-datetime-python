@@ -21,8 +21,10 @@ from ._values import (
     OffsetDateTime,
     OffsetTime,
     Period,
+    ZReading,
     _read_span,
     _utc_time_of_day,
+    z_reading_of,
 )
 
 _BOUNDS = ("min", "exclusive_min", "max", "exclusive_max")
@@ -290,8 +292,14 @@ class OffsetTimeParser:
     ``exclusive_max``, where the lower bound is after the upper, or at it where either is exclusive,
     and where ``fraction_digits`` is outside 0 to 9.
 
+    ``z_reading`` says how ``Z`` is read: ``"rfc9557"``, the default, reads ``Z``, ``z`` and
+    ``-00:00`` as the unknown offset and ``+00:00`` as a known 0; ``"rfc3339"`` reads ``Z``, ``z``
+    and ``+00:00`` as a known 0 and ``-00:00`` as the unknown offset. It is no constraint: it
+    refuses no text, and no bound's answer moves. The value does not keep it, so write with the
+    same reading, ``value.text(parser.z_reading)``, to give back the meaning of the text.
+
     The properties answer the options as they are held: ``fraction_digits`` at 9 where it was not
-    set, which admits every fraction.
+    set, which admits every fraction, and ``z_reading`` at ``"rfc9557"``.
 
     Args:
         min: The first value admitted, or None.
@@ -299,16 +307,20 @@ class OffsetTimeParser:
         max: The last value admitted, or None.
         exclusive_max: The value that the values admitted come before, or None.
         fraction_digits: The most digits of a fraction that is not zero past them, or None.
+        z_reading: ``"rfc9557"``, the default, or ``"rfc3339"``.
 
     Raises:
-        TypeError: if a bound is no ``OffsetTime`` or ``fraction_digits`` no ``int``.
-        ValueError: if the options admit nothing in the ways above.
+        TypeError: if a bound is no ``OffsetTime``, ``fraction_digits`` no ``int`` or
+            ``z_reading`` no ``str``.
+        ValueError: if the options admit nothing in the ways above, or ``z_reading`` is neither
+            name.
     """
 
-    __slots__ = ("_bounds", "_digits")
+    __slots__ = ("_bounds", "_digits", "_z_reading")
 
     _bounds: _Bounds
     _digits: int
+    _z_reading: ZReading
 
     def __init_subclass__(cls, **kwargs: object) -> None:
         _no_subclass(cls)
@@ -321,9 +333,11 @@ class OffsetTimeParser:
         max: OffsetTime | None = None,
         exclusive_max: OffsetTime | None = None,
         fraction_digits: int | None = None,
+        z_reading: ZReading = "rfc9557",
     ) -> None:
         bounds = _Bounds(OffsetTime, _time_key, (min, exclusive_min, max, exclusive_max))
         object.__setattr__(self, "_digits", _digits(fraction_digits))
+        object.__setattr__(self, "_z_reading", z_reading_of(z_reading))
         object.__setattr__(self, "_bounds", bounds)
 
     @property
@@ -351,6 +365,11 @@ class OffsetTimeParser:
         """The most digits of a fraction that the parser admits: 9 where none was set."""
         return self._digits
 
+    @property
+    def z_reading(self) -> ZReading:
+        """How the parser reads ``Z``: ``"rfc9557"``, the default, or ``"rfc3339"``."""
+        return self._z_reading
+
     def parse(self, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> OffsetTime:
         """
         As ``OffsetTime.parse`` reads, held to the options.
@@ -360,7 +379,9 @@ class OffsetTimeParser:
             DateTimeConstraintError: if the value is one that the options refuse.
             TypeError: if the text is not a ``str`` or an index is no ``int``.
         """
-        value = OffsetTime._of(*read_time(text, *span(text, pos, endpos)))
+        value = OffsetTime._of(
+            *read_time(text, *span(text, pos, endpos), self._z_reading == "rfc9557")
+        )
         broken = self._violation(value)
         if broken is not None:
             raise date_time_constraint(broken)
@@ -398,15 +419,21 @@ class OffsetTimeParser:
         given = {n: v for n, v in zip(_BOUNDS, self._bounds.values, strict=True) if v is not None}
         if self._digits != 9:
             given["fraction_digits"] = self._digits
+        if self._z_reading != "rfc9557":
+            given["z_reading"] = self._z_reading
         return given
 
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, OffsetTimeParser):
             return NotImplemented
-        return (self._bounds.values, self._digits) == (other._bounds.values, other._digits)
+        return (self._bounds.values, self._digits, self._z_reading) == (
+            other._bounds.values,
+            other._digits,
+            other._z_reading,
+        )
 
     def __hash__(self) -> int:
-        return hash((OffsetTimeParser, *self._bounds.values, self._digits))
+        return hash((OffsetTimeParser, *self._bounds.values, self._digits, self._z_reading))
 
     def __repr__(self) -> str:
         return "OffsetTimeParser(" + ", ".join(f"{n}={v!r}" for n, v in self._given().items()) + ")"
@@ -437,8 +464,14 @@ class OffsetDateTimeParser:
     ``exclusive_max``, where the lower bound is after the upper, or at it where either is exclusive,
     and where ``fraction_digits`` is outside 0 to 9.
 
+    ``z_reading`` says how ``Z`` is read: ``"rfc9557"``, the default, reads ``Z``, ``z`` and
+    ``-00:00`` as the unknown offset and ``+00:00`` as a known 0; ``"rfc3339"`` reads ``Z``, ``z``
+    and ``+00:00`` as a known 0 and ``-00:00`` as the unknown offset. It is no constraint: it
+    refuses no text, and no bound's answer moves. The value does not keep it, so write with the
+    same reading, ``value.text(parser.z_reading)``, to give back the meaning of the text.
+
     The properties answer the options as they are held: ``fraction_digits`` at 9 where it was not
-    set, which admits every fraction.
+    set, which admits every fraction, and ``z_reading`` at ``"rfc9557"``.
 
     Args:
         min: The first value admitted, or None.
@@ -446,16 +479,20 @@ class OffsetDateTimeParser:
         max: The last value admitted, or None.
         exclusive_max: The value that the values admitted come before, or None.
         fraction_digits: The most digits of a fraction that is not zero past them, or None.
+        z_reading: ``"rfc9557"``, the default, or ``"rfc3339"``.
 
     Raises:
-        TypeError: if a bound is no ``OffsetDateTime`` or ``fraction_digits`` no ``int``.
-        ValueError: if the options admit nothing in the ways above.
+        TypeError: if a bound is no ``OffsetDateTime``, ``fraction_digits`` no ``int`` or
+            ``z_reading`` no ``str``.
+        ValueError: if the options admit nothing in the ways above, or ``z_reading`` is neither
+            name.
     """
 
-    __slots__ = ("_bounds", "_digits")
+    __slots__ = ("_bounds", "_digits", "_z_reading")
 
     _bounds: _Bounds
     _digits: int
+    _z_reading: ZReading
 
     def __init_subclass__(cls, **kwargs: object) -> None:
         _no_subclass(cls)
@@ -468,9 +505,11 @@ class OffsetDateTimeParser:
         max: OffsetDateTime | None = None,
         exclusive_max: OffsetDateTime | None = None,
         fraction_digits: int | None = None,
+        z_reading: ZReading = "rfc9557",
     ) -> None:
         bounds = _Bounds(OffsetDateTime, _date_time_key, (min, exclusive_min, max, exclusive_max))
         object.__setattr__(self, "_digits", _digits(fraction_digits))
+        object.__setattr__(self, "_z_reading", z_reading_of(z_reading))
         object.__setattr__(self, "_bounds", bounds)
 
     @property
@@ -498,6 +537,11 @@ class OffsetDateTimeParser:
         """The most digits of a fraction that the parser admits: 9 where none was set."""
         return self._digits
 
+    @property
+    def z_reading(self) -> ZReading:
+        """How the parser reads ``Z``: ``"rfc9557"``, the default, or ``"rfc3339"``."""
+        return self._z_reading
+
     def parse(self, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> OffsetDateTime:
         """
         As ``OffsetDateTime.parse`` reads, held to the options.
@@ -507,7 +551,9 @@ class OffsetDateTimeParser:
             DateTimeConstraintError: if the value is one that the options refuse.
             TypeError: if the text is not a ``str`` or an index is no ``int``.
         """
-        value = OffsetDateTime._of(*read_date_time(text, *span(text, pos, endpos)))
+        value = OffsetDateTime._of(
+            *read_date_time(text, *span(text, pos, endpos), self._z_reading == "rfc9557")
+        )
         broken = self._violation(value)
         if broken is not None:
             raise date_time_constraint(broken)
@@ -547,15 +593,21 @@ class OffsetDateTimeParser:
         given = {n: v for n, v in zip(_BOUNDS, self._bounds.values, strict=True) if v is not None}
         if self._digits != 9:
             given["fraction_digits"] = self._digits
+        if self._z_reading != "rfc9557":
+            given["z_reading"] = self._z_reading
         return given
 
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, OffsetDateTimeParser):
             return NotImplemented
-        return (self._bounds.values, self._digits) == (other._bounds.values, other._digits)
+        return (self._bounds.values, self._digits, self._z_reading) == (
+            other._bounds.values,
+            other._digits,
+            other._z_reading,
+        )
 
     def __hash__(self) -> int:
-        return hash((OffsetDateTimeParser, *self._bounds.values, self._digits))
+        return hash((OffsetDateTimeParser, *self._bounds.values, self._digits, self._z_reading))
 
     def __repr__(self) -> str:
         return (

@@ -12,13 +12,16 @@ from ltr8.datetime import (
     Duration,
     DurationParser,
     OffsetDateTime,
+    OffsetDateTimeParser,
     OffsetTime,
+    OffsetTimeParser,
     Period,
     PeriodParser,
 )
 from tests import reference
 
 DATE_FIELDS = ("year", "month", "day")
+_PARSERS: dict[Any, Any] = {OffsetTime: OffsetTimeParser, OffsetDateTime: OffsetDateTimeParser}
 TIME_FIELDS = ("hour", "minute", "second", "nanosecond", "offset_minutes", "unknown_offset")
 
 
@@ -26,9 +29,14 @@ def _fields(value: Any, names: tuple[str, ...]) -> dict[str, Any]:
     return {name: getattr(value, name) for name in names}
 
 
-def _read(cls: Any, names: tuple[str, ...]) -> Callable[[str], dict[str, Any] | None]:
+def _read(
+    cls: Any, names: tuple[str, ...], z_reading: str | None = None
+) -> Callable[[str], dict[str, Any] | None]:
+    # A time and a date-time are read by a parser of the reading of Z, and the others as they are.
+    reader = cls if z_reading is None else _PARSERS[cls](z_reading=z_reading)
+
     def read(text: str) -> dict[str, Any] | None:
-        value = cls.try_parse(text)
+        value = reader.try_parse(text)
         return None if value is None else _fields(value, names)
 
     return read
@@ -94,10 +102,21 @@ def test_a_time_agrees_over_texts_of_each_field_edge() -> None:
     ]
     count = _agree(_read(OffsetTime, TIME_FIELDS), reference.read_time, texts)
     assert count == 7**3 * 7 * 10
+    count = _agree(
+        _read(OffsetTime, TIME_FIELDS, "rfc3339"),
+        lambda text: reference.read_time(text, "rfc3339"),
+        texts,
+    )
+    assert count == 7**3 * 7 * 10
     dates = ("2026-01-31", "2024-02-29", "2023-02-29", "0000-02-29", "2026-13-01", "2026-1-01")
     texts = [f"{d}{t}{x}" for d in dates for t in "Tt " for x in ("00:00:00Z", "23:59:59.9-00:00")]
     assert _agree(
         _read(OffsetDateTime, (*DATE_FIELDS, *TIME_FIELDS)), reference.read_date_time, texts
+    ) == len(texts)
+    assert _agree(
+        _read(OffsetDateTime, (*DATE_FIELDS, *TIME_FIELDS), "rfc3339"),
+        lambda text: reference.read_date_time(text, "rfc3339"),
+        texts,
     ) == len(texts)
 
 
