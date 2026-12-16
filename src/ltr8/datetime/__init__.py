@@ -10,10 +10,11 @@ of it is the text written. ``to_date``, ``to_time``, ``to_datetime`` and ``to_ti
 to the host's types, and ``from_date`` and its like from them, each refusing a value that would
 lose a digit or a year.
 
-A refusal is a ``DateTimeError`` or a ``SpanError``, each a ``ValueError``: a
-``DateTimeSyntaxError`` or ``SpanSyntaxError`` with a reason and an index, or a constraint error
-that names the option broken. Beside ``parse`` are ``try_parse``, which answers None for a refusal,
-and ``is_valid``.
+A refusal is a ``DateTimeParserError`` or a ``SpanParserError``, each a ``ValueError``: a
+``DateTimeSyntaxError`` or ``SpanSyntaxError`` with a reason and an index, a constraint error that
+names the option broken, or a limit error, ``DateTimeLimitError`` or ``SpanLimitError``, with the
+limit, its ``bound`` and an index. Beside ``parse`` are ``try_parse``, which answers None for a
+refusal, and ``is_valid``.
 
 A duration or a period of more than 64 code points is refused before it is read, unless a
 ``DurationParser`` or a ``PeriodParser`` is made with a larger ``max_length``, to 512 at most. A
@@ -27,11 +28,14 @@ ltr8 import datetime`` hides the standard library's module of the same name.
 from ._errors import (
     Constraint,
     DateTimeConstraintError,
-    DateTimeError,
+    DateTimeLimitError,
+    DateTimeParserError,
     DateTimeReason,
     DateTimeSyntaxError,
+    Limit,
     SpanConstraintError,
-    SpanError,
+    SpanLimitError,
+    SpanParserError,
     SpanReason,
     SpanSyntaxError,
 )
@@ -57,11 +61,13 @@ __all__ = [
     "Date",
     "DateParser",
     "DateTimeConstraintError",
-    "DateTimeError",
+    "DateTimeLimitError",
+    "DateTimeParserError",
     "DateTimeReason",
     "DateTimeSyntaxError",
     "Duration",
     "DurationParser",
+    "Limit",
     "OffsetDateTime",
     "OffsetDateTimeParser",
     "OffsetTime",
@@ -69,7 +75,8 @@ __all__ = [
     "Period",
     "PeriodParser",
     "SpanConstraintError",
-    "SpanError",
+    "SpanLimitError",
+    "SpanParserError",
     "SpanReason",
     "SpanSyntaxError",
     "compare_date_times",
@@ -81,7 +88,8 @@ for _public in (
     Date,
     DateParser,
     DateTimeConstraintError,
-    DateTimeError,
+    DateTimeLimitError,
+    DateTimeParserError,
     DateTimeSyntaxError,
     Duration,
     DurationParser,
@@ -92,7 +100,8 @@ for _public in (
     Period,
     PeriodParser,
     SpanConstraintError,
-    SpanError,
+    SpanLimitError,
+    SpanParserError,
     SpanSyntaxError,
     compare_date_times,
     compare_times,

@@ -5,7 +5,13 @@ from collections.abc import Callable
 from functools import partial
 from typing import Any, final
 
-from ._errors import Constraint, DateTimeError, SpanError, date_time_constraint, span_constraint
+from ._errors import (
+    Constraint,
+    DateTimeParserError,
+    SpanParserError,
+    date_time_constraint,
+    span_constraint,
+)
 from ._scan import read_date, read_date_time, read_duration, read_period, read_time, span
 from ._values import (
     MAX_LENGTH,
@@ -224,7 +230,7 @@ class DateParser:
         """As ``parse``, with None in place of either refusal. A wrong type still raises."""
         try:
             return self.parse(text, pos, endpos)
-        except DateTimeError:
+        except DateTimeParserError:
             return None
 
     def is_valid(self, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> bool:
@@ -364,7 +370,7 @@ class OffsetTimeParser:
         """As ``parse``, with None in place of either refusal. A wrong type still raises."""
         try:
             return self.parse(text, pos, endpos)
-        except DateTimeError:
+        except DateTimeParserError:
             return None
 
     def is_valid(self, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> bool:
@@ -513,7 +519,7 @@ class OffsetDateTimeParser:
         """As ``parse``, with None in place of either refusal. A wrong type still raises."""
         try:
             return self.parse(text, pos, endpos)
-        except DateTimeError:
+        except DateTimeParserError:
             return None
 
     def is_valid(self, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> bool:
@@ -708,7 +714,7 @@ class DurationParser:
         """As ``parse``, with None in place of either refusal. A wrong type still raises."""
         try:
             return self.parse(text, pos, endpos)
-        except SpanError:
+        except SpanParserError:
             return None
 
     def is_valid(self, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> bool:
@@ -908,7 +914,7 @@ class PeriodParser:
         """As ``parse``, with None in place of either refusal. A wrong type still raises."""
         try:
             return self.parse(text, pos, endpos)
-        except SpanError:
+        except SpanParserError:
             return None
 
     def is_valid(self, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> bool:

@@ -21,20 +21,20 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "src"))
 
 from ltr8.datetime import (
     Date,
-    DateTimeError,
+    DateTimeParserError,
     Duration,
     DurationParser,
     OffsetDateTime,
     OffsetTime,
     Period,
     PeriodParser,
-    SpanError,
+    SpanParserError,
 )
 
 SIZE = 512
 DURATION = DurationParser(max_length=SIZE).parse
 PERIOD = PeriodParser(max_length=SIZE).parse
-REFUSALS = (DateTimeError, SpanError)
+REFUSALS = (DateTimeParserError, SpanParserError)
 
 
 class Shape(NamedTuple):
@@ -225,9 +225,11 @@ def result_of(read: Callable[[str], object], text: str) -> str:
     """What a read answers to the text, as the README writes it."""
     try:
         read(text)
-    except (DateTimeError, SpanError) as error:
+    except (DateTimeParserError, SpanParserError) as error:
         if hasattr(error, "reason"):
             return f"{error.reason} at {error.index}"
+        if hasattr(error, "limit"):
+            return f"{error.limit} at {error.index}"
         return str(error.constraint)  # type: ignore[attr-defined]
     return "read"
 

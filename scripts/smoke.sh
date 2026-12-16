@@ -44,7 +44,7 @@ import sys
 import ltr8.datetime
 from ltr8.datetime import (
     Date,
-    DateTimeError,
+    DateTimeParserError,
     DateTimeSyntaxError,
     Duration,
     DurationParser,
@@ -68,7 +68,7 @@ if DurationParser(max_length=3).is_valid("PT10S"):
     sys.exit("a text past max_length was read")
 try:
     DurationParser(max_length=4).parse("PT\U0001f600S")
-except DateTimeError:
+except DateTimeParserError:
     sys.exit("wrong error")
 except SpanSyntaxError:
     pass

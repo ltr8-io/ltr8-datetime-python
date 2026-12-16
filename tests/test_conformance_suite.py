@@ -25,6 +25,7 @@ from ltr8.datetime import (
     Date,
     DateParser,
     DateTimeConstraintError,
+    DateTimeLimitError,
     DateTimeSyntaxError,
     Duration,
     DurationParser,
@@ -35,6 +36,7 @@ from ltr8.datetime import (
     Period,
     PeriodParser,
     SpanConstraintError,
+    SpanLimitError,
     SpanSyntaxError,
 )
 from tests import LONE
@@ -432,10 +434,35 @@ def _judge_accepted(case: Case, accepted: Accepted) -> list[str]:
     return failures
 
 
+@cache
+def _limits() -> frozenset[str]:
+    """
+    The refusals that the hub's README lists under ``## The limits``: the first cell of each row of
+    its table, between backquotes. A case refused for one passes only if the refusal is a limit
+    error of that limit, with the case's index; any other, if it is a syntax error.
+    """
+    other = os.environ.get("LTR8_HUB_DATETIME")
+    cases = (
+        Path(other) / "conformance" / "cases" if other is not None else ROOT / ".suite" / "cases"
+    )
+    lines = (cases / "README.md").read_text(encoding="utf-8").splitlines()
+    start = lines.index("## The limits")
+    names: set[str] = set()
+    for line in lines[start + 1 :]:
+        if line.startswith("## "):
+            break
+        found = re.match(r"\| `([A-Z_]+)` \| ", line)
+        if found:
+            names.add(found.group(1))
+    assert names, "the README lists no limit"
+    return frozenset(names)
+
+
 def _expected(case: Case, start: int) -> tuple[object, ...]:
     match case.outcome:
         case Refused(reason, index):
-            return ("refused", reason, None if index is None else index + start)
+            kind = "limit" if reason in _limits() else "refused"
+            return (kind, reason, None if index is None else index + start)
         case Broken(constraint):
             # The suite names the option as the port takes it, and the port names it as a reason is.
             return ("broken", constraint.upper())
@@ -455,6 +482,8 @@ def _answer(
         answer = read(text, pos, endpos)
     except (DateTimeSyntaxError, SpanSyntaxError) as error:
         return ("refused", error.reason, error.index)
+    except (DateTimeLimitError, SpanLimitError) as error:
+        return ("limit", error.limit, error.index)
     except (DateTimeConstraintError, SpanConstraintError) as error:
         return ("broken", error.constraint)
     except Exception as error:  # whatever else is raised fails the case, and not the run

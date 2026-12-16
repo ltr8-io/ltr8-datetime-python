@@ -20,6 +20,21 @@ port; its patch is this port's own.
 
 ### Changed
 
+- **A limit is its own kind of refusal.** `FRACTION_LENGTH` of a date-time or a time, and
+  `FRACTION_LENGTH`, `MAGNITUDE` and `MONTHS_RANGE` of a duration or a period, were reasons of a
+  syntax error. They are now a `DateTimeLimitError` or a `SpanLimitError`, with `limit`, a `Limit`;
+  `bound`, the figure passed, an `int` (9, 2^63 - 1, and 2^31 - 1 or -2^31); and `index`, as before.
+  They are no longer in `DateTimeReason` or `SpanReason`. A caller that catches the syntax error for
+  them catches the base, and a caller that matches every kind keeps a default arm
+  ([ltr8-io/ltr8-datetime#43](https://github.com/ltr8-io/ltr8-datetime/issues/43)).
+- **The base of every refusal is `DateTimeParserError` or `SpanParserError`**, each a `ValueError`,
+  named after the parser that raises it, and no longer `DateTimeError` or `SpanError`. Each is its
+  syntax, constraint or limit error, and no other.
+- **A constraint error carries `bound`**: the figure a text's length was held to, in code points,
+  for `MIN_LENGTH` and `MAX_LENGTH`, and `None` for every other constraint. It is the bound and
+  nothing of the text.
+- The conformance suite is pinned to hub commit `83d510f`. The reader maps the hub README's list of
+  limits onto the limit errors.
 - A duration's and a period's length limits, `min_length` and `max_length`, count code points of
   the text and no longer octets of UTF-8. Their defaults (64) and upper bound (512) are the same,
   and a character of any width and a lone surrogate each count one. The message of a refusal for a
