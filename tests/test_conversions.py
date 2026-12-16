@@ -37,9 +37,9 @@ def test_a_datetime_is_not_a_date() -> None:
 def test_a_time_goes_to_the_host_and_back() -> None:
     time = OffsetTime(1, 2, 3, 4000, offset_minutes=-90)
     assert time.to_time() == host.time(1, 2, 3, 4, tzinfo=_zone(-90))
-    assert OffsetTime.from_time(time.to_time()) == time
+    assert OffsetTime.from_time(time.to_time(), zero_offset="known") == time
     zero = OffsetTime(0, 0, 0, offset_minutes=0)
-    assert OffsetTime.from_time(host.time(0, 0, 0, tzinfo=UTC)) == zero
+    assert OffsetTime.from_time(host.time(0, 0, 0, tzinfo=UTC), zero_offset="known") == zero
 
 
 def test_a_time_refuses_a_digit_past_the_microsecond() -> None:
@@ -51,28 +51,32 @@ def test_a_time_refuses_a_digit_past_the_microsecond() -> None:
 
 def test_a_time_refuses_a_value_with_no_offset_or_a_part_of_a_minute() -> None:
     with pytest.raises(ValueError, match="no offset"):
-        OffsetTime.from_time(host.time(1, 2, 3))
+        OffsetTime.from_time(host.time(1, 2, 3), zero_offset="known")
     with pytest.raises(ValueError, match="whole number of minutes"):
-        OffsetTime.from_time(host.time(1, 2, 3, tzinfo=host.timezone(host.timedelta(seconds=30))))
+        OffsetTime.from_time(
+            host.time(1, 2, 3, tzinfo=host.timezone(host.timedelta(seconds=30))),
+            zero_offset="known",
+        )
     with pytest.raises(ValueError, match="no offset"):
-        OffsetDateTime.from_datetime(host.datetime(2026, 1, 1))
+        OffsetDateTime.from_datetime(host.datetime(2026, 1, 1), zero_offset="known")
     with pytest.raises(ValueError, match="whole number of minutes"):
         OffsetDateTime.from_datetime(
-            host.datetime(2026, 1, 1, tzinfo=host.timezone(host.timedelta(seconds=1)))
+            host.datetime(2026, 1, 1, tzinfo=host.timezone(host.timedelta(seconds=1))),
+            zero_offset="known",
         )
     with pytest.raises(TypeError):
-        OffsetTime.from_time(host.datetime(2026, 1, 1, tzinfo=UTC))  # type: ignore[arg-type]
+        OffsetTime.from_time(host.datetime(2026, 1, 1, tzinfo=UTC), zero_offset="known")  # type: ignore[arg-type]
     with pytest.raises(TypeError):
-        OffsetDateTime.from_datetime(host.date(2026, 1, 1))  # type: ignore[arg-type]
+        OffsetDateTime.from_datetime(host.date(2026, 1, 1), zero_offset="known")  # type: ignore[arg-type]
 
 
 def test_an_unknown_offset_goes_to_the_host_as_utc_and_the_mark_is_not_kept() -> None:
     time = OffsetTime(1, 2, 3, offset_minutes=0, unknown_offset=True)
     assert time.to_time() == host.time(1, 2, 3, tzinfo=UTC)
-    assert OffsetTime.from_time(time.to_time()) != time
+    assert OffsetTime.from_time(time.to_time(), zero_offset="known") != time
     stamp = OffsetDateTime(2026, 1, 1, 1, 2, 3, offset_minutes=0, unknown_offset=True)
     assert stamp.to_datetime() == host.datetime(2026, 1, 1, 1, 2, 3, tzinfo=UTC)
-    assert OffsetDateTime.from_datetime(stamp.to_datetime()) != stamp
+    assert OffsetDateTime.from_datetime(stamp.to_datetime(), zero_offset="known") != stamp
 
 
 def test_a_date_time_goes_to_the_host_and_back() -> None:
@@ -80,10 +84,10 @@ def test_a_date_time_goes_to_the_host_and_back() -> None:
     assert stamp.to_datetime() == host.datetime(
         2026, 12, 31, 23, 59, 59, 999_999, tzinfo=_zone(840)
     )
-    assert OffsetDateTime.from_datetime(stamp.to_datetime()) == stamp
-    assert OffsetDateTime.from_datetime(host.datetime(1, 1, 1, tzinfo=_zone(-60))) == (
-        OffsetDateTime(1, 1, 1, 0, 0, 0, offset_minutes=-60)
-    )
+    assert OffsetDateTime.from_datetime(stamp.to_datetime(), zero_offset="known") == stamp
+    assert OffsetDateTime.from_datetime(
+        host.datetime(1, 1, 1, tzinfo=_zone(-60)), zero_offset="known"
+    ) == (OffsetDateTime(1, 1, 1, 0, 0, 0, offset_minutes=-60))
     with pytest.raises(ValueError, match="year before 1"):
         OffsetDateTime(0, 12, 31, 0, 0, 0, offset_minutes=0).to_datetime()
 
@@ -99,7 +103,9 @@ def test_the_host_time_zone_of_a_datetime_may_be_any_tzinfo_that_gives_a_whole_m
         def tzname(self, dt: Any) -> str:
             return "two"
 
-    stamp = OffsetDateTime.from_datetime(host.datetime(2026, 1, 1, tzinfo=Zone()))
+    stamp = OffsetDateTime.from_datetime(
+        host.datetime(2026, 1, 1, tzinfo=Zone()), zero_offset="known"
+    )
     assert stamp.offset_minutes == 120
 
 
@@ -151,7 +157,9 @@ def test_a_subclass_that_lies_about_every_field_is_read_as_the_host_holds_it() -
             return host.timedelta(hours=99)
 
     lying_time = LyingTime(1, 2, 3, 4, tzinfo=_zone(60))
-    assert OffsetTime.from_time(lying_time) == OffsetTime(1, 2, 3, 4000, offset_minutes=60)
+    assert OffsetTime.from_time(lying_time, zero_offset="known") == OffsetTime(
+        1, 2, 3, 4000, offset_minutes=60
+    )
 
     class LyingDateTime(host.datetime):
         year = property(lambda self: 20_000)
@@ -166,6 +174,6 @@ def test_a_subclass_that_lies_about_every_field_is_read_as_the_host_holds_it() -
             return host.timedelta(hours=99)
 
     lying = LyingDateTime(2026, 1, 31, 1, 2, 3, 4, tzinfo=_zone(-90))
-    assert OffsetDateTime.from_datetime(lying) == OffsetDateTime(
+    assert OffsetDateTime.from_datetime(lying, zero_offset="known") == OffsetDateTime(
         2026, 1, 31, 1, 2, 3, 4000, offset_minutes=-90
     )

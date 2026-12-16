@@ -16,6 +16,10 @@ names the option broken, or a limit error, ``DateTimeLimitError`` or ``SpanLimit
 limit, its ``bound`` and an index. Beside ``parse`` are ``try_parse``, which answers None for a
 refusal, and ``is_valid``.
 
+A trailing ``Z`` is the unknown offset, as RFC 9557 section 2.2 reads it, and ``+00:00`` a known 0.
+``OffsetTimeParser`` and ``OffsetDateTimeParser`` take ``z_reading="rfc3339"`` to read RFC 3339 as
+first written, and ``text(z_reading)`` of a value writes under either reading.
+
 A duration or a period of more than 64 code points is refused before it is read, unless a
 ``DurationParser`` or a ``PeriodParser`` is made with a larger ``max_length``, to 512 at most. A
 parser takes the other options too: ``min_length``, bounds, ``fraction_digits`` and
@@ -52,6 +56,8 @@ from ._values import (
     OffsetDateTime,
     OffsetTime,
     Period,
+    ZeroOffset,
+    ZReading,
     compare_date_times,
     compare_times,
 )
@@ -79,6 +85,8 @@ __all__ = [
     "SpanParserError",
     "SpanReason",
     "SpanSyntaxError",
+    "ZReading",
+    "ZeroOffset",
     "compare_date_times",
     "compare_times",
 ]

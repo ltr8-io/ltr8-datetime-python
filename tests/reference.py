@@ -43,7 +43,7 @@ def _date(found: re.Match[str]) -> dict[str, int] | None:
     return {"year": year, "month": month, "day": day}
 
 
-def _time(found: re.Match[str]) -> dict[str, int | bool] | None:
+def _time(found: re.Match[str], z_reading: str) -> dict[str, int | bool] | None:
     hour, minute, second = (int(found[name]) for name in ("hour", "minute", "second"))
     if hour > 23 or minute > 59 or second > 59:
         return None
@@ -53,7 +53,8 @@ def _time(found: re.Match[str]) -> dict[str, int | bool] | None:
     nanosecond = int(fraction.ljust(9, "0")) if fraction else 0
     offset = found["offset"]
     if offset in ("Z", "z"):
-        minutes, unknown = 0, False
+        # RFC 9557 section 2.2 reads Z as the unknown offset, and RFC 3339 as first written as a 0.
+        minutes, unknown = 0, z_reading == "rfc9557"
     else:
         hours, past = int(offset[1:3]), int(offset[4:6])
         if hours > 23 or past > 59:
@@ -76,16 +77,16 @@ def read_date(text: str) -> dict[str, int] | None:
     return None if found is None else _date(found)
 
 
-def read_time(text: str) -> dict[str, int | bool] | None:
+def read_time(text: str, z_reading: str = "rfc9557") -> dict[str, int | bool] | None:
     found = TIME_RE.fullmatch(text)
-    return None if found is None else _time(found)
+    return None if found is None else _time(found, z_reading)
 
 
-def read_date_time(text: str) -> dict[str, int | bool] | None:
+def read_date_time(text: str, z_reading: str = "rfc9557") -> dict[str, int | bool] | None:
     found = DATE_TIME_RE.fullmatch(text)
     if found is None:
         return None
-    date, time = _date(found), _time(found)
+    date, time = _date(found), _time(found, z_reading)
     return None if date is None or time is None else {**date, **time}
 
 

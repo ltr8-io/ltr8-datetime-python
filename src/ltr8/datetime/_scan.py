@@ -139,8 +139,13 @@ def _nanoseconds(text: str, form: _Time) -> int:
     return int(digits.ljust(9, "0")) if digits else 0
 
 
-def _clock(text: str, at: int, form: _Time) -> tuple[int, int, int, int, int, bool]:
-    """The fields of a time of day from the left: hour, minute, second, offset hour, minute."""
+def _clock(
+    text: str, at: int, form: _Time, z_unknown: bool
+) -> tuple[int, int, int, int, int, bool]:
+    """
+    The fields of a time of day from the left: hour, minute, second, offset hour, minute.
+    ``z_unknown`` is whether ``Z`` and ``z`` are the unknown offset, as RFC 9557 reads them.
+    """
     hour = _two(text, at)
     if hour > 23:
         raise syntax("HOUR", at)
@@ -155,7 +160,9 @@ def _clock(text: str, at: int, form: _Time) -> tuple[int, int, int, int, int, bo
     nanosecond = _nanoseconds(text, form)
     offset_minutes = 0
     unknown = False
-    if _at(text, form.offset) in "+-":
+    if _at(text, form.offset) not in "+-":
+        unknown = z_unknown
+    else:
         zone_hour = _two(text, form.offset + 1)
         if zone_hour > 23:
             raise syntax("OFFSET_HOUR", form.offset + 1)
@@ -189,18 +196,21 @@ def read_date(text: str, start: int, end: int) -> DateFields:
     return _calendar(text, start)
 
 
-def read_time(text: str, start: int, end: int) -> TimeFields:
-    """The fields of the time with its offset that the range is."""
+def read_time(text: str, start: int, end: int, z_unknown: bool = True) -> TimeFields:
+    """
+    The fields of the time with its offset that the range is. ``z_unknown`` says that ``Z`` is the
+    unknown offset, which is the reading of RFC 9557; it moves no refusal.
+    """
     form = _time_form(text, start, end)
     if form.stop < end:
         raise syntax("TRAILING", form.stop)
     # The fraction's length is judged before any field, whatever the fields are.
     _judge_fraction(form)
-    return _clock(text, start, form)
+    return _clock(text, start, form, z_unknown)
 
 
-def read_date_time(text: str, start: int, end: int) -> DateTimeFields:
-    """The fields of the date-time that the range is."""
+def read_date_time(text: str, start: int, end: int, z_unknown: bool = True) -> DateTimeFields:
+    """The fields of the date-time that the range is, as ``read_time`` reads its time."""
     _form(text, start, end, _DATE)
     if start + 10 >= end:
         raise syntax("END", end)
@@ -211,7 +221,7 @@ def read_date_time(text: str, start: int, end: int) -> DateTimeFields:
         raise syntax("TRAILING", form.stop)
     _judge_fraction(form)
     year, month, day = _calendar(text, start)
-    return (year, month, day, *_clock(text, start + 11, form))
+    return (year, month, day, *_clock(text, start + 11, form, z_unknown))
 
 
 def _judge_fraction(form: _Time) -> None:

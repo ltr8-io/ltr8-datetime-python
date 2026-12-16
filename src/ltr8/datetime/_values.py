@@ -2,7 +2,7 @@
 
 import datetime as host
 import sys
-from typing import Any, Self, final
+from typing import Any, Literal, Self, final
 
 from ltr8.unicode_units import is_longer_than_code_points, is_shorter_than_code_points
 
@@ -23,6 +23,10 @@ from ._scan import (
 _MINUTE = host.timedelta(minutes=1)
 _NANOSECONDS_A_DAY = 86_400 * 10**9
 _NANOSECONDS_A_MINUTE = 60 * 10**9
+ZReading = Literal["rfc9557", "rfc3339"]
+"""How ``Z`` is read and written: RFC 9557's, the default, or RFC 3339 as first written."""
+ZeroOffset = Literal["known", "unknown"]
+"""What a host value of offset 0 says: a known 0, or the unknown offset."""
 MAX_LENGTH = 64
 UPPER_BOUND = 8 * MAX_LENGTH
 
@@ -39,10 +43,34 @@ def _check(holds: bool, message: str) -> None:
         raise ValueError(message)
 
 
-def _offset_text(offset_minutes: int, unknown: bool) -> str:
+def z_reading_of(given: object) -> ZReading:
+    """The reading that the argument names, as a plain ``str``, or the refusal of it."""
+    if not isinstance(given, str):
+        raise TypeError(f"z_reading must be a str, not {type(given).__name__}")
+    # Compared as the plain strings that they are, and answered as a literal of the library's own.
+    if str.__eq__(given, "rfc9557"):
+        return "rfc9557"
+    if str.__eq__(given, "rfc3339"):
+        return "rfc3339"
+    raise ValueError("z_reading is not 'rfc9557' or 'rfc3339'")
+
+
+def _zero_offset_of(given: object) -> bool:
+    """Whether the argument says that a zero offset is the unknown offset."""
+    if not isinstance(given, str):
+        raise TypeError(f"zero_offset must be a str, not {type(given).__name__}")
+    if str.__eq__(given, "known"):
+        return False
+    if str.__eq__(given, "unknown"):
+        return True
+    raise ValueError("zero_offset is not 'known' or 'unknown'")
+
+
+def _offset_text(offset_minutes: int, unknown: bool, z_reading: ZReading) -> str:
+    rfc9557 = z_reading == "rfc9557"
     if unknown:
-        return "-00:00"
-    if offset_minutes == 0:
+        return "Z" if rfc9557 else "-00:00"
+    if offset_minutes == 0 and not rfc9557:
         return "Z"
     hours, minutes = divmod(abs(offset_minutes), 60)
     return f"{'-' if offset_minutes < 0 else '+'}{hours:02d}:{minutes:02d}"
@@ -290,13 +318,15 @@ class OffsetTime:
     second 0 to 59, a fraction of up to nine digits kept as ``nanosecond``, and the offset as it
     was written, in minutes east of UTC from -1439 to 1439. It is immutable and hashable.
 
-    ``unknown_offset`` is RFC 3339 section 4.3's ``-00:00``, a time known in UTC whose local offset
-    is not known: it holds ``offset_minutes`` 0, and is written ``-00:00``. ``Z`` and ``+00:00``
-    are one value, written ``Z``. (RFC 9557 section 2.2 gives ``Z`` the meaning that section 4.3
-    gives ``-00:00``; this library keeps RFC 3339's, as hub issue 24 records.)
+    ``unknown_offset`` is a time known in UTC whose local offset is not known: it holds
+    ``offset_minutes`` 0. RFC 9557 section 2.2 reads ``Z`` so, and ``-00:00`` too, and ``+00:00`` as
+    a known 0, which says that UTC is the preferred reference. That is how ``parse`` reads, and
+    ``str`` writes the unknown offset ``Z`` and a known 0 ``+00:00``. RFC 3339 as first written
+    reads ``Z`` as a known 0: ``OffsetTimeParser(z_reading="rfc3339")`` reads so, and ``text``
+    writes so.
 
     ``==`` compares what was written: ``10:00:00Z`` and ``11:00:00+01:00`` are one time of day and
-    two values, and so are ``Z`` and ``-00:00``. The order is ``compare_times``, which answers that
+    two values, and so are ``Z`` and ``+00:00``. The order is ``compare_times``, which answers that
     such a pair is level. A leap second is refused.
 
     Raises:
@@ -355,8 +385,10 @@ class OffsetTime:
         """
         Reads a time with its offset, ``HH:MM:SS``, a fraction of one to nine digits where a ``.``
         follows, and ``Z``, ``z`` or ``+HH:MM`` or ``-HH:MM``, as RFC 3339 section 5.6 writes
-        ``full-time``. The offset runs to ``23:59``; ``-00:00`` is the unknown offset. Second 60 is
-        refused, as a leap second, and ten fraction digits or more are refused.
+        ``full-time``. The offset runs to ``23:59``. ``Z``, ``z`` and ``-00:00`` are the unknown
+        offset, and ``+00:00`` is a known 0, as RFC 9557 section 2.2 reads them;
+        ``OffsetTimeParser`` takes ``z_reading`` to read as RFC 3339 does. Second 60 is refused, as
+        a leap second, and ten fraction digits or more are refused.
 
         ``pos`` and ``endpos`` read a part of a larger text, as ``Date.parse`` does.
 
@@ -380,17 +412,24 @@ class OffsetTime:
         return cls.try_parse(text, pos, endpos) is not None
 
     @classmethod
-    def from_time(cls, value: host.time, /) -> Self:
+    def from_time(cls, value: host.time, /, *, zero_offset: ZeroOffset) -> Self:
         """
         The time of a ``datetime.time`` that has an offset, to the nanosecond of its microsecond.
-        The offset is the one ``value.utcoffset()`` answers, never an unknown one.
+        The offset is the one ``value.utcoffset()`` answers.
+
+        A ``datetime.time`` holds no mark of the unknown offset, so ``zero_offset`` is the
+        caller's, with no default: ``"known"`` or ``"unknown"`` says what an offset of 0 is, whether
+        it is ``timezone.utc``, ``timezone(timedelta(0))`` or a zone that is at 0. It is judged and
+        moves nothing where the offset is not 0, which is known.
 
         Raises:
-            TypeError: if the value is no ``datetime.time``.
-            ValueError: if it has no offset, or an offset that is not whole minutes.
+            TypeError: if the value is no ``datetime.time``, or ``zero_offset`` no ``str``.
+            ValueError: if it has no offset, or an offset that is not whole minutes, or
+                ``zero_offset`` is neither ``"known"`` nor ``"unknown"``.
         """
         if not isinstance(value, host.time):
             raise TypeError(f"a datetime.time is wanted, not a {type(value).__name__}")
+        unknown = _zero_offset_of(zero_offset)
         offset = _host_offset(value)
         return cls(
             host.time.hour.__get__(value),
@@ -398,6 +437,7 @@ class OffsetTime:
             host.time.second.__get__(value),
             host.time.microsecond.__get__(value) * 1000,
             offset_minutes=offset,
+            unknown_offset=unknown and offset == 0,
         )
 
     def to_time(self) -> host.time:
@@ -445,13 +485,27 @@ class OffsetTime:
 
     @property
     def unknown_offset(self) -> bool:
-        """Whether the offset was written ``-00:00``, which says that it is not known."""
+        """Whether the offset is the unknown offset, which holds ``offset_minutes`` 0."""
         return self._unknown
 
-    def __str__(self) -> str:
-        """The text: a fraction in the fewest digits that state it, ``Z`` for a known zero."""
+    def text(self, z_reading: ZReading = "rfc9557") -> str:
+        """
+        The text, with a fraction in the fewest digits that state it, written under ``z_reading``:
+        under ``"rfc9557"``, the default, the unknown offset is ``Z`` and a known 0 is ``+00:00``;
+        under ``"rfc3339"``, a known 0 is ``Z`` and the unknown offset is ``-00:00``. A value does
+        not keep the reading it was read under, so pass the parser's to give back the meaning of
+        the text.
+
+        Raises:
+            TypeError: if ``z_reading`` is no ``str``.
+            ValueError: if it is neither ``"rfc9557"`` nor ``"rfc3339"``.
+        """
         clock = _clock_text(self._hour, self._minute, self._second, self._nanosecond)
-        return clock + _offset_text(self._offset, self._unknown)
+        return clock + _offset_text(self._offset, self._unknown, z_reading_of(z_reading))
+
+    def __str__(self) -> str:
+        """The text under ``rfc9557``: ``text()``."""
+        return self.text()
 
     def __repr__(self) -> str:
         more = ", unknown_offset=True" if self._unknown else ""
@@ -511,8 +565,11 @@ class OffsetDateTime:
     """
     A date-time with its offset, RFC 3339 section 5.6's ``date-time``: the fields of a ``Date`` and
     of an ``OffsetTime``. It is immutable and hashable. ``==`` compares what was written, so that
-    ``2026-01-01T10:00:00Z`` and ``2026-01-01T11:00:00+01:00``, one instant, are two values; the
-    order is ``compare_date_times``, which answers that they are level. ``epoch_nanoseconds`` is
+    ``2026-01-01T10:00:00Z`` and ``2026-01-01T11:00:00+01:00``, one instant, are two values, and so
+    are ``Z`` and ``+00:00``, which differ in the offset, unknown or known; the order is
+    ``compare_date_times``, which answers that they are level. ``parse`` and ``text`` read and write
+    ``Z`` as RFC 9557 does, and ``OffsetDateTimeParser`` and ``text`` take ``z_reading`` for RFC
+    3339's reading (see ``OffsetTime``). ``epoch_nanoseconds`` is
     the instant, which takes more than 64 bits over years 0000 to 9999. A leap second is refused.
 
     The standard library's ``datetime.datetime`` begins at year 1 and holds six places of a second,
@@ -625,17 +682,24 @@ class OffsetDateTime:
         return cls.try_parse(text, pos, endpos) is not None
 
     @classmethod
-    def from_datetime(cls, value: host.datetime, /) -> Self:
+    def from_datetime(cls, value: host.datetime, /, *, zero_offset: ZeroOffset) -> Self:
         """
         The date-time of a ``datetime.datetime`` that has an offset, to the nanosecond of its
-        microsecond. The offset is the one ``value.utcoffset()`` answers, never an unknown one.
+        microsecond. The offset is the one ``value.utcoffset()`` answers.
+
+        A ``datetime.datetime`` holds no mark of the unknown offset, so ``zero_offset`` is the
+        caller's, with no default: ``"known"`` or ``"unknown"`` says what an offset of 0 is, whether
+        it is ``timezone.utc``, ``timezone(timedelta(0))`` or a zone that is at 0. It is judged and
+        moves nothing where the offset is not 0, which is known.
 
         Raises:
-            TypeError: if the value is no ``datetime.datetime``.
-            ValueError: if it has no offset, or an offset that is not whole minutes.
+            TypeError: if the value is no ``datetime.datetime``, or ``zero_offset`` no ``str``.
+            ValueError: if it has no offset, or an offset that is not whole minutes, or
+                ``zero_offset`` is neither ``"known"`` nor ``"unknown"``.
         """
         if not isinstance(value, host.datetime):
             raise TypeError(f"a datetime.datetime is wanted, not a {type(value).__name__}")
+        unknown = _zero_offset_of(zero_offset)
         offset = _host_offset(value)
         return cls(
             host.date.year.__get__(value),
@@ -646,6 +710,7 @@ class OffsetDateTime:
             host.datetime.second.__get__(value),
             host.datetime.microsecond.__get__(value) * 1000,
             offset_minutes=offset,
+            unknown_offset=unknown and offset == 0,
         )
 
     def to_datetime(self) -> host.datetime:
@@ -714,7 +779,7 @@ class OffsetDateTime:
 
     @property
     def unknown_offset(self) -> bool:
-        """Whether the offset was written ``-00:00``, which says that it is not known."""
+        """Whether the offset is the unknown offset, which holds ``offset_minutes`` 0."""
         return self._unknown
 
     def epoch_nanoseconds(self) -> int:
@@ -726,11 +791,22 @@ class OffsetDateTime:
         local = ((days * 24 + self._hour) * 60 + self._minute) * 60 + self._second
         return local * 10**9 + self._nanosecond - self._offset * _NANOSECONDS_A_MINUTE
 
-    def __str__(self) -> str:
-        """The text, with ``T`` and ``Z`` in upper case and a fraction in the fewest digits."""
+    def text(self, z_reading: ZReading = "rfc9557") -> str:
+        """
+        The text, with ``T`` and ``Z`` in upper case and a fraction in the fewest digits, written
+        under ``z_reading`` as ``OffsetTime.text`` writes its offset.
+
+        Raises:
+            TypeError: if ``z_reading`` is no ``str``.
+            ValueError: if it is neither ``"rfc9557"`` nor ``"rfc3339"``.
+        """
         date = f"{self._year:04d}-{self._month:02d}-{self._day:02d}"
         clock = _clock_text(self._hour, self._minute, self._second, self._nanosecond)
-        return f"{date}T{clock}{_offset_text(self._offset, self._unknown)}"
+        return f"{date}T{clock}{_offset_text(self._offset, self._unknown, z_reading_of(z_reading))}"
+
+    def __str__(self) -> str:
+        """The text under ``rfc9557``: ``text()``."""
+        return self.text()
 
     def __repr__(self) -> str:
         more = ", unknown_offset=True" if self._unknown else ""

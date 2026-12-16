@@ -48,10 +48,12 @@ NAMES = [
     "SpanParserError",
     "SpanReason",
     "SpanSyntaxError",
+    "ZReading",
+    "ZeroOffset",
     "compare_date_times",
     "compare_times",
 ]
-ALIASES = {"Constraint", "DateTimeReason", "Limit", "SpanReason"}
+ALIASES = {"Constraint", "DateTimeReason", "Limit", "SpanReason", "ZReading", "ZeroOffset"}
 READS = ("parse", "try_parse", "is_valid")
 MEMBERS: dict[type, list[str]] = {
     Date: [*READS, "from_date", "to_date", "year", "month", "day"],
@@ -59,6 +61,7 @@ MEMBERS: dict[type, list[str]] = {
         *READS,
         "from_time",
         "to_time",
+        "text",
         "hour",
         "minute",
         "second",
@@ -70,6 +73,7 @@ MEMBERS: dict[type, list[str]] = {
         *READS,
         "from_datetime",
         "to_datetime",
+        "text",
         "epoch_nanoseconds",
         "year",
         "month",
@@ -92,6 +96,7 @@ MEMBERS: dict[type, list[str]] = {
         "max",
         "exclusive_max",
         "fraction_digits",
+        "z_reading",
     ],
     OffsetDateTimeParser: [
         *READS,
@@ -101,6 +106,7 @@ MEMBERS: dict[type, list[str]] = {
         "max",
         "exclusive_max",
         "fraction_digits",
+        "z_reading",
     ],
     DurationParser: [
         *READS,
@@ -176,7 +182,11 @@ def test_the_parsers_take_their_options_by_keyword_alone() -> None:
     for cls in PARSERS:
         parameters = inspect.signature(cls).parameters
         assert all(p.kind is inspect.Parameter.KEYWORD_ONLY for p in parameters.values()), cls
-        assert all(p.default is None for p in parameters.values()), cls
+        # Each option is unset where it is None, but the reading of Z, which holds RFC 9557's.
+        assert all(
+            p.default == ("rfc9557" if name == "z_reading" else None)
+            for name, p in parameters.items()
+        ), cls
     assert list(inspect.signature(DurationParser).parameters) == [
         "max_length",
         "min_length",

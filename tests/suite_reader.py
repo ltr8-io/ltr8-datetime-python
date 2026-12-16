@@ -234,7 +234,8 @@ def _case(value: Any, family: str, formats: Mapping[str, Format]) -> Case:
         _check(outcomes == {"refused"}, "it asks nothing, and does not refuse its options")
     elif source == "value":
         _check(form.writes, "its format writes no value")
-        _check("options" not in value, "a case that writes a value holds no options")
+        # The writer of a time and a date-time takes the reading of Z, and no other option.
+        _check(options.keys() <= {"z_reading"}, "a case that writes a value holds an option")
         _check(outcomes in ({"refused"}, {"written"}), f"a value has {sorted(outcomes)}")
         _check(form.value(value["value"]), f"the value is {value['value']!a}")
     else:

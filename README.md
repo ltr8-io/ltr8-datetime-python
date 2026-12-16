@@ -35,11 +35,12 @@ them. Import its names from `ltr8.datetime`, as `from ltr8.datetime import Date`
 ```python
 from ltr8.datetime import Date, Duration, OffsetDateTime, Period
 
-stamp = OffsetDateTime.parse("2026-01-31t23:59:59.500+00:00")
+stamp = OffsetDateTime.parse("2026-01-31t23:59:59.500Z")
 stamp.hour  # 23
 stamp.nanosecond  # 500000000
 str(stamp)  # '2026-01-31T23:59:59.5Z'
-OffsetDateTime.parse("2026-01-31T23:59:59-00:00").unknown_offset  # True
+stamp.unknown_offset  # True
+OffsetDateTime.parse("2026-01-31T23:59:59+00:00").unknown_offset  # False
 Date.parse("0000-02-29")  # Date(0, 2, 29)
 Duration.parse("P3W")  # Duration(1814400000000000)
 str(Duration.parse("P1DT2H"))  # 'PT26H'
@@ -103,17 +104,79 @@ OffsetDateTime.parse(
 ).to_datetime().isoformat()  # '2026-01-31T00:00:00+00:00'
 ```
 
+## The reading of `Z`
+
+An offset is a known number of minutes, 0 included, or the unknown offset: the time is known in
+UTC, and the offset to local time is not. A trailing `Z` has two meanings in the standards.
+RFC 3339 section 4.3, as first written, gives the unknown offset to `-00:00`, and says that `Z` and
+`+00:00` imply that UTC is the preferred reference.
+[RFC 9557](https://www.rfc-editor.org/rfc/rfc9557) section 2.2 updates it: `Z` says that UTC is
+known and the local offset is not, and `+00:00` alone says that UTC is the preferred reference.
+Almost every date-time in use ends in `Z`, so the meaning of it is an option, `z_reading`, of
+`OffsetTimeParser` and `OffsetDateTimeParser`, and of the writers. The default is RFC 9557's.
+
+| Text | `"rfc9557"`, the default | `"rfc3339"` |
+|---|---|---|
+| `Z`, `z` | the unknown offset | a known 0 |
+| `+00:00` | a known 0 | a known 0 |
+| `-00:00` | the unknown offset | the unknown offset |
+
+| Value | `"rfc9557"`, the default | `"rfc3339"` |
+|---|---|---|
+| The unknown offset | `Z` | `-00:00` |
+| A known 0 | `+00:00` | `Z` |
+
+The offset 0 of a value is `offset_minutes` 0, and `unknown_offset` says which it is. `Z` and
+`+00:00` are two values under the default, and `Z` and `-00:00` are one; under `"rfc3339"` it is the
+other way. Every other offset is written `+hh:mm` or `-hh:mm` under both. The option is no
+constraint: it refuses no text, and no order or bound moves, since the instant is the same. A
+value does not keep the reading it was read under, so `text(z_reading)` takes it, and a text that
+is read and written under one reading gives back what it said. `str()` writes under the default.
+A caller who reads under one reading and writes under the other changes what the text says.
+
+```python
+from ltr8.datetime import OffsetDateTimeParser
+
+rfc3339 = OffsetDateTimeParser(z_reading="rfc3339")
+text = "2026-01-31T23:59:59Z"
+OffsetDateTime.parse(text).unknown_offset  # True
+rfc3339.parse(text).unknown_offset  # False
+OffsetDateTime.parse("2026-01-31T23:59:59-00:00").text()  # '2026-01-31T23:59:59Z'
+OffsetDateTime.parse("2026-01-31T23:59:59-00:00").text("rfc3339")  # '2026-01-31T23:59:59-00:00'
+rfc3339.parse(text).text("rfc3339")  # '2026-01-31T23:59:59Z'
+```
+
+A value made from a host's value follows one rule. A `datetime.time` or `datetime.datetime` that
+names an offset other than 0 is a known offset. A zero offset, `timezone.utc` or another, is the
+caller's to say, since the host's value holds no mark of the unknown offset: `from_time` and
+`from_datetime` take `zero_offset`, `"known"` or `"unknown"`, by keyword, with no default, and
+the library decides it neither way. A value with no offset at all is still refused. The way back,
+`to_time` and `to_datetime`, answers UTC for a known 0 and for the unknown offset alike, and the
+mark is lost.
+
+```python
+from datetime import datetime, timezone
+
+OffsetDateTime.from_datetime(
+    datetime(2026, 1, 31, tzinfo=timezone.utc), zero_offset="unknown"
+).text()  # '2026-01-31T00:00:00Z'
+OffsetDateTime.from_datetime(
+    datetime(2026, 1, 31, tzinfo=timezone.utc), zero_offset="known"
+).text()  # '2026-01-31T00:00:00+00:00'
+```
+
 ## The public surface
 
 | Name | What it is |
 |---|---|
 | `Date` | The value: immutable, hashable, ordered. `year`, `month`, `day`; `Date(year, month, day)`; `parse`, `try_parse`, `is_valid`; `from_date`, `to_date`; `str()` |
-| `OffsetTime` | A time of day with its offset. `hour`, `minute`, `second`, `nanosecond`, `offset_minutes`, `unknown_offset`; the reads; `from_time`, `to_time` |
-| `OffsetDateTime` | A date and an `OffsetTime`'s fields. The reads; `from_datetime`, `to_datetime`; `epoch_nanoseconds()` |
+| `OffsetTime` | A time of day with its offset. `hour`, `minute`, `second`, `nanosecond`, `offset_minutes`, `unknown_offset`; the reads; `from_time(value, zero_offset=...)`, `to_time`; `text(z_reading)` |
+| `OffsetDateTime` | A date and an `OffsetTime`'s fields. The reads; `from_datetime(value, zero_offset=...)`, `to_datetime`; `text(z_reading)`; `epoch_nanoseconds()` |
 | `Duration` | A signed count of `nanoseconds`, held to 2^63 - 1 either way. The reads; `from_timedelta`, `to_timedelta`; ordered |
 | `Period` | A signed count of `months`, held to 32 bits. The reads; ordered |
 | `compare_times`, `compare_date_times` | `-1`, `0` or `1`: a time as the time of day at UTC, and a date-time as the instant |
-| `DateParser`, `OffsetTimeParser`, `OffsetDateTimeParser`, `DurationParser`, `PeriodParser` | A read made with options. `parse`, `try_parse`, `is_valid` as the value's, and `violation(value)` |
+| `DateParser`, `OffsetTimeParser`, `OffsetDateTimeParser`, `DurationParser`, `PeriodParser` | A read made with options. `parse`, `try_parse`, `is_valid` as the value's, and `violation(value)`. The time's and the date-time's take `z_reading` too |
+| `ZReading`, `ZeroOffset` | The types of the strings that name a reading of `Z` (`"rfc9557"` or `"rfc3339"`) and what a host's zero offset is (`"known"` or `"unknown"`), for a caller to annotate |
 | `DateTimeParserError`, `SpanParserError` | A `ValueError`, and the base of every refusal of a date, a time or a date-time, and of a duration or a period: a syntax, a constraint or a limit error, and no other. A later version may add a kind, so a caller keeps a default arm |
 | `DateTimeSyntaxError`, `SpanSyntaxError` | The text is none of them: `reason`, a `DateTimeReason` or a `SpanReason`, and `index`, an `int` |
 | `DateTimeConstraintError`, `SpanConstraintError` | The length of the text or the value read breaks an option: `constraint`, a `Constraint`, and `bound`, the figure a length was held to, or `None` for every other constraint |
@@ -122,7 +185,8 @@ OffsetDateTime.parse(
 
 The text of every read, and the one argument of `violation` and of each conversion, is by place
 alone, so that its name is no promise. Every option is by keyword. `==` compares what was written:
-`01:00:00+01:00` and `00:00:00Z` are two times, and `compare_times` finds them equal. Only `Date`,
+`01:00:00+01:00` and `00:00:00Z` are two times, and `compare_times` finds them equal; so are `Z` and
+`+00:00`, which differ in the offset, unknown or known. Only `Date`,
 `Duration` and `Period` have an order of their own (`<`); a time and a date-time have the
 functions, since the order of two of them is a choice that the type should not make for a caller.
 A value is made by a read, and also by its constructor, which raises a `ValueError` where a field
@@ -130,14 +194,14 @@ is out of its range and a `TypeError` where it is no `int`. A `bool` is no numbe
 
 ## Conformance
 
-The tests read the project's conformance suite at the hub commit that `SUITE_PIN` names: 4,552
-cases of 25 files. The port reads a `str` and no `bytes`, so it lacks the capability `octets` and
+The tests read the project's conformance suite at the hub commit that `SUITE_PIN` names: 5,364
+cases of 26 files. The port reads a `str` and no `bytes`, so it lacks the capability `octets` and
 skips the 488 cases of octets. It runs the 20 cases of a lone surrogate, which a `str` holds. Its
 values refuse in their making a year outside 0000 to 9999, a duration of more than 2^63 - 1
 nanoseconds and a period of more than 32 bits of months, so it lacks `YEAR`, `MAGNITUDE` and
 `MONTHS_RANGE`, and skips the 14 cases that state a value of one of them for a writer to refuse.
 The reads of `MAGNITUDE` and `MONTHS_RANGE` are run: only the writer's cases are skipped. It runs
-4,050 and skips 502. Each case is asked of the plain read, of a parser made with its options or
+4,862 and skips 502. Each case is asked of the plain read, of a parser made with its options or
 with none, of the read that answers `None`, of the one that answers whether, of a range of a larger
 text, of the judgement of the value by the options, and of the writer. A wrong answer planted in a
 copy of the cases is shown to fail the reader, in each member that a case can state.
@@ -235,11 +299,12 @@ runs on: the 3.11 column for 3.11, and the 3.15 column for 3.12 and later.
 ## Rules a newcomer meets
 
 - **The grammar is RFC 3339's**, a date-time as `full-date`, `T` or `t`, and `full-time`. The offset
-  is `Z`, `z` or `+hh:mm` and `-hh:mm`, and one is always there: a time without one is refused. `Z`,
-  `z` and `+00:00` are one value, written `Z`. This follows RFC 3339 as first written; the project's
-  hub keeps the question of RFC 9557's reading of `Z` open.
-- **`-00:00` is the unknown offset**, RFC 3339 section 4.3. It is read to `offset_minutes` 0 with
-  `unknown_offset` true, written `-00:00`, and is not equal to `Z`.
+  is `Z`, `z` or `+hh:mm` and `-hh:mm`, and one is always there: a time without one is refused.
+- **`Z` is the unknown offset by default**, as RFC 9557 section 2.2 reads it (The reading of `Z`).
+  `Z`, `z` and `-00:00` are read to `offset_minutes` 0 with `unknown_offset` true and written `Z`,
+  and `+00:00` is a known 0, written `+00:00`, and is not equal to `Z`. The parsers' `z_reading` of
+  `"rfc3339"` gives RFC 3339 as first written, where `Z` is a known 0 and only `-00:00` is the
+  unknown offset.
 - **The year is 0000 to 9999, and year 0 is a leap year**, as ISO 8601 has it. The host's `date`
   begins at year 1, and a conversion of year 0 is a `ValueError`.
 - **A second of 60 is refused**, with the reason `LEAP_SECOND`, whose index is that of the second.
@@ -273,7 +338,8 @@ runs on: the 3.11 column for 3.11, and the 3.15 column for 3.12 and later.
   `bytes` is not read.
 - **An unknown offset does not survive a conversion**: `to_datetime` gives UTC, and the mark is
   lost. A value with a digit past the microsecond, or a `datetime` with no offset or an offset that
-  is no whole number of minutes, is a `ValueError`.
+  is no whole number of minutes, is a `ValueError`. A conversion from a `datetime` of offset 0 asks
+  the caller whether that is a known 0 or the unknown offset (`zero_offset`).
 - **`to_datetime()` of a year-1 value with an offset ahead of UTC** gives a `datetime` that
   `astimezone(timezone.utc)` refuses with an `OverflowError`, since the instant is before the
   host's year 1. That is the host's limit, and the library does not work round it.
