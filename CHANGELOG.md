@@ -3,7 +3,7 @@
 What each version of `ltr8-datetime` changed. Its `MAJOR.MINOR` is the project's, the same in every
 port; its patch is this port's own.
 
-## Unreleased
+## 1.0.0 - 2026-12-17
 
 The first release. It implements the project's contract at its first version, and passes the
 hub's conformance suite of 5,364 cases in 26 files, but for the cases of the four capabilities it
@@ -12,12 +12,13 @@ its own types cannot ask (ltr8-io/ltr8-datetime#18).
 
 ### Added
 
-- `Date`, `OffsetTime` and `OffsetDateTime` of RFC 3339 section 5.6, and `Duration` and `Period` of
-  XML Schema 1.1 Part 2 sections 3.4.26 and 3.4.27, each immutable, with `parse`, `try_parse` and
-  `is_valid`, which take `pos` and `endpos`, and `str()`, the canonical text. `to_date`,
-  `to_time`, `to_datetime` and `to_timedelta` convert to the host's types and `from_date` and its
-  like from them, each refusing what it cannot hold. `compare_times` and `compare_date_times` are
-  the orders of a time and a date-time, and `epoch_nanoseconds()` the instant of a date-time.
+- The values: `Date`, `OffsetTime` and `OffsetDateTime` of RFC 3339 section 5.6, and `Duration` and
+  `Period` of XML Schema 1.1 Part 2 sections 3.4.26 and 3.4.27, each immutable, with `parse`,
+  `try_parse` and `is_valid`, which take `pos` and `endpos`, and `str()`, the canonical text.
+  `to_date`, `to_time`, `to_datetime` and `to_timedelta` convert to the host's types and `from_date`
+  and its like from them, each refusing what it cannot hold. `compare_times` and
+  `compare_date_times` are the orders of a time and a date-time, and `epoch_nanoseconds()` the
+  instant of a date-time.
 - The reading of `Z`, `z_reading`, of `OffsetTimeParser` and `OffsetDateTimeParser`, and
   `text(z_reading)` of a time and a date-time
   ([ltr8-io/ltr8-datetime#24](https://github.com/ltr8-io/ltr8-datetime/issues/24)). Under
@@ -27,13 +28,14 @@ its own types cannot ask (ltr8-io/ltr8-datetime#18).
   first had it. `str()` writes the unknown offset `Z` and a known 0 `+00:00`. The order and every
   bound are the same under both, and no setting refuses a text. `ZReading` and `ZeroOffset` are
   the types of the strings that name a reading and what a host's zero offset is.
-- `from_time` and `from_datetime` take `zero_offset`, `"known"` or `"unknown"`, a required keyword
-  with no default: a host's `time` and `datetime` hold no mark of the unknown offset, so the caller
-  says what an offset of 0 is. `to_time` and `to_datetime` answer UTC for both, and lose the mark.
-- `DateParser`, `OffsetTimeParser`, `OffsetDateTimeParser`, `DurationParser` and `PeriodParser`,
-  with the options `min_length` and `max_length` of a duration and a period, in code points, 64 by
-  default and 512 at most; `fraction_digits`; `min`, `exclusive_min`, `max` and `exclusive_max`;
-  and `multiple_of`. `violation` names the option a value breaks.
+- The host's types: `from_time` and `from_datetime` take `zero_offset`, `"known"` or `"unknown"`, a
+  required keyword with no default: a host's `time` and `datetime` hold no mark of the unknown
+  offset, so the caller says what an offset of 0 is. `to_time` and `to_datetime` answer UTC for
+  both, and lose the mark.
+- The parsers: `DateParser`, `OffsetTimeParser`, `OffsetDateTimeParser`, `DurationParser` and
+  `PeriodParser`, with the options `min_length` and `max_length` of a duration and a period, in code
+  points, 64 by default and 512 at most; `fraction_digits`; `min`, `exclusive_min`, `max` and
+  `exclusive_max`; and `multiple_of`. `violation` names the option a value breaks.
 - The refusals, each a `ValueError` under `DateTimeParserError` or `SpanParserError`, and no other
   ([ltr8-io/ltr8-datetime#43](https://github.com/ltr8-io/ltr8-datetime/issues/43)):
   `DateTimeSyntaxError` and `SpanSyntaxError`, with `reason` and `index`;
