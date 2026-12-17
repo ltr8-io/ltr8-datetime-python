@@ -25,10 +25,10 @@ https://ltr8.io.
   code points. Nothing outside the family.
 - Typed: the package carries `py.typed`, and its own types pass `mypy --strict`.
 
-Nothing is released yet, so there is no package to install. It is imported as `ltr8.datetime`, and
-`ltr8` is a namespace package that other ltr8 libraries share, and `ltr8-unicode-units` is one of
-them. Import its names from `ltr8.datetime`, as `from ltr8.datetime import Date`:
-`from ltr8 import datetime` names a module of the same name as the standard library's, and hides it.
+Install it with `pip install ltr8-datetime`. It is imported as `ltr8.datetime`, and `ltr8` is a
+namespace package that other ltr8 libraries share, and `ltr8-unicode-units` is one of them. Import
+its names from `ltr8.datetime`, as `from ltr8.datetime import Date`: `from ltr8 import datetime`
+names a module of the same name as the standard library's, and hides it.
 
 ## A first look
 
@@ -413,4 +413,4 @@ the project, it knows nothing of TSON and is useful without it.
 
 Copyright (c) 2026, [Litterat Pty Ltd](https://litterat.io).
 
-Apache License 2.0; see [LICENSE](LICENSE).
+Apache License 2.0; see [LICENSE](https://github.com/ltr8-io/ltr8-datetime-python/blob/main/LICENSE).
