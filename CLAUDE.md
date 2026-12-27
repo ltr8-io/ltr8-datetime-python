@@ -169,10 +169,12 @@ author, by the owner's word.
 Each is easy to break silently; the test that holds it is named, and was seen to fail with the rule
 broken.
 
-- **Every case of the suite is asked, and passes**: 6,815 at the pin, every one run and none
-  skipped: the 511 of `octets` as a `bytearray`, the 1,451 of `epoch_seconds`, 360 of them of
-  `max_digits`, and the 29 that state fields of `YEAR`, `MAGNITUDE`, `MONTHS_RANGE` or `FRACTION`
-  for a write to refuse. The count of each file is asserted
+- **Every case of the suite is asked, and passes**: 6,932 at the pin, of version 3 of the case
+  format, every one run and none skipped: the 511 of `octets` as a `bytearray`, the 1,481 of
+  `epoch_seconds`, 368 of them of `max_digits`, the 117 of `write_options`, the 114 of
+  `write_reasons`, 36 of them of `YEAR`, `MAGNITUDE`, `MONTHS_RANGE` or `FRACTION`, and the 178 of
+  `count`. The count of each file and each capability is asserted, and the capabilities, the
+  writer's reasons and options and the spellings out of bounds are held to the hub's README
   (`test_conformance_suite.py::test_answers_every_case` and `::test_asks_every_case_there_is`).
   Each is asked of every read of the format of no option and of one made with the case's options,
   to the value, to the fields, to a span's count and of the text as given, of the read that answers
@@ -188,7 +190,15 @@ broken.
   `::test_the_pin_is_one_commit_and_the_suite_is_that_commit`). A wrong answer in a copy of the
   cases fails it, in each member a case can state and in the last case of each file
   (`::test_finds_a_wrong_reason_and_a_wrong_index_of_each_reason_of_each_kind` and the tests after
-  it, and `::test_a_wrong_answer_in_a_copy_of_the_whole_suite_fails_each_file`).
+  it, and `::test_a_wrong_answer_in_a_copy_of_the_whole_suite_fails_each_file`). So does one planted
+  in the library: a refusal of another kind, a check of a write that answers the other way, and a
+  refused write that still answers a text (`::test_finds_a_refusal_of_another_kind` and the two
+  after it). Every comparison is made by `compare`, which alone keeps the tallies of what a case
+  asked: a judgement that leaves out an entry point that `required` states, or a count the case
+  states, fails the case, and an expected length with no bound is a fault of the runner
+  (`::test_a_judgement_that_compares_nothing_fails_every_case`,
+  `::test_a_judgement_that_leaves_out_an_entry_point_fails`,
+  `::test_a_length_expected_with_no_bound_is_a_fault_of_the_runner`).
 - **The suite's reader passes over nothing it does not know** (`test_suite_reader.py`).
   `suite_reader.py` knows nothing of dates, so that another port can take it.
 - **No test is skipped**: a skip would pass where the suite is not fetched (`tests/conftest.py`,

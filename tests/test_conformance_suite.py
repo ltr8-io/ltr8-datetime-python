@@ -67,7 +67,7 @@ FAMILIES = {
     "choice-leap-second.json": 11,
     "choice-length-limit.json": 200,
     "choice-span-range.json": 29,
-    "choice-writing.json": 46,
+    "choice-writing.json": 50,
     "choice-z-reading.json": 812,
     "date-fields.json": 428,
     "date-grammar.json": 122,
@@ -80,7 +80,7 @@ FAMILIES = {
     "epoch-seconds-length.json": 92,
     "epoch-seconds-options.json": 357,
     "epoch-seconds-range.json": 127,
-    "epoch-seconds-writing.json": 33,
+    "epoch-seconds-writing.json": 63,
     "first-fault.json": 35,
     "fractions.json": 108,
     "host-patterns.json": 322,
@@ -95,23 +95,30 @@ FAMILIES = {
     "sampled.json": 399,
     "time-fields.json": 99,
     "time-grammar.json": 461,
+    "writing-options.json": 83,
 }
-TOTAL = 6_815
+TOTAL = 6_932
 # What the hub's README lists under The capabilities, by the number of cases that mark each.
 CAPABILITIES = {
     "octets": 511,
     "lone_surrogates": 27,
-    "YEAR": 8,
-    "MAGNITUDE": 4,
-    "MONTHS_RANGE": 2,
-    "FRACTION": 15,
-    "epoch_seconds": 1_451,
-    "max_digits": 360,
+    "YEAR": 11,
+    "MAGNITUDE": 5,
+    "MONTHS_RANGE": 3,
+    "FRACTION": 17,
+    "write_options": 117,
+    "write_reasons": 114,
+    "count": 178,
+    "epoch_seconds": 1_481,
+    "max_digits": 368,
 }
 # The port lacks none. A format reads octets as it reads a ``str``. Its values refuse in their
 # making a year outside 0000 to 9999, a duration past 2^63 - 1 nanoseconds and a period past 32 bits
 # of months, and a format's ``write_value`` and ``write_int`` take such fields and refuse them,
-# which asks ``YEAR``, ``MAGNITUDE`` and ``MONTHS_RANGE``. A ``str`` holds a lone surrogate.
+# which asks ``YEAR``, ``MAGNITUDE`` and ``MONTHS_RANGE``; an ``EpochInstant`` holds a fraction of
+# a second, which its write refuses, ``FRACTION``. A ``str`` holds a lone surrogate. A write takes
+# every option of its format, its refusal names a reason or a constraint as data, and a refusal for
+# a length holds its count: the port lacks no capability of an answer either.
 DECLARED: frozenset[str] = frozenset()
 SKIPPED: dict[str, int] = {}
 # The cases that state an option below 0, which an unsigned integer could not hold. This port holds
@@ -129,12 +136,12 @@ BELOW_ZERO = {
     "epoch-seconds-digits.refused.2",
 }
 FORMATS_OF_THE_SUITE = {
-    "epoch-seconds": 1_451,
-    "date": 872,
-    "time": 1_549,
-    "date-time": 1_283,
-    "duration": 1_061,
-    "period": 599,
+    "epoch-seconds": 1_481,
+    "date": 885,
+    "time": 1_562,
+    "date-time": 1_297,
+    "duration": 1_089,
+    "period": 618,
 }
 # The cases that read a text to a value and write it, by format, and the cases that write a value.
 ACCEPTED = {
@@ -145,10 +152,13 @@ ACCEPTED = {
     "duration": 229,
     "period": 117,
 }
-VALUES_WRITTEN = 166
-# The cases of fields that no text holds, which a write of them refuses: 14 of a year, a duration
-# and a period, and 15 of an instant with a fraction of a second.
-VALUES_REFUSED = 29
+VALUES_WRITTEN = 198
+# The cases of a value that a write refuses: 19 of a year, a duration and a period that no text
+# holds, 17 of an instant with a fraction of a second, 4 past ``max_digits``, and 74 for an option.
+VALUES_REFUSED = 114
+# The cases whose text is read and whose ``written`` breaks a length, by the hub's README, The
+# length of a text: a write of the value read is refused for the length.
+SPELT_OUT_OF_BOUNDS = 14
 
 # What the hub's README says of the formats.
 
@@ -168,8 +178,6 @@ _DATE_TIME_REASONS = {
     "LEAP_SECOND": True,
     "OFFSET_HOUR": True,
     "OFFSET_MINUTE": True,
-    # The writer's: a value has no position.
-    "YEAR": False,
 }
 _SPAN_REASONS = {
     "DIGIT": True,
@@ -230,11 +238,34 @@ _Z_READING: dict[str, Shape] = {"z_reading": lambda value: value in ("rfc9557", 
 _STEP: dict[str, Shape] = {"multiple_of": _is_text}
 
 
+# The README's The writer's reasons, and The writer's options.
+WRITER_REASONS = {
+    "date": frozenset({"YEAR"}),
+    "date-time": frozenset({"YEAR"}),
+    "duration": frozenset({"MAGNITUDE"}),
+    "period": frozenset({"MONTHS_RANGE"}),
+    "epoch-seconds": frozenset({"FRACTION"}),
+}
+WRITER_OPTIONS = {"time": frozenset({"z_reading"}), "date-time": frozenset({"z_reading"})}
+
+
 def _described(
-    shape: Shape, options: Mapping[str, Shape], reasons: Mapping[str, bool], defaults: set[str]
+    kind: str,
+    shape: Shape,
+    options: Mapping[str, Shape],
+    reasons: Mapping[str, bool],
+    defaults: set[str],
 ) -> Format:
     return Format(
-        shape, options, reasons, frozenset(options), frozenset(defaults), reads=True, writes=True
+        shape,
+        options,
+        reasons,
+        frozenset(options),
+        frozenset(defaults),
+        reads=True,
+        writes=True,
+        writer_reasons=WRITER_REASONS.get(kind, frozenset()),
+        writer_options=WRITER_OPTIONS.get(kind, frozenset()),
     )
 
 
@@ -262,29 +293,33 @@ FORMATS = {
     "epoch-seconds": Format(
         _epoch_value,
         _EPOCH_OPTIONS,
-        {"DIGIT": True, "FRACTION": False},
+        {"DIGIT": True},
         frozenset(_EPOCH_OPTIONS),
         frozenset({"min", "max", "max_length"}),
         reads=True,
         writes=True,
+        writer_reasons=WRITER_REASONS["epoch-seconds"],
     ),
-    "date": _described(_fields(**_DATE), _BOUNDS_OF, _DATE_TIME_REASONS, set()),
+    "date": _described("date", _fields(**_DATE), _BOUNDS_OF, _DATE_TIME_REASONS, set()),
     "time": _described(
-        _fields(**_CLOCK), _BOUNDS_OF | _FRACTION | _Z_READING, _DATE_TIME_REASONS, set()
+        "time", _fields(**_CLOCK), _BOUNDS_OF | _FRACTION | _Z_READING, _DATE_TIME_REASONS, set()
     ),
     "date-time": _described(
+        "date-time",
         _fields(**_DATE, **_CLOCK),
         _BOUNDS_OF | _FRACTION | _Z_READING,
         _DATE_TIME_REASONS,
         set(),
     ),
     "duration": _described(
+        "duration",
         _fields(nanoseconds=_count),
         _BOUNDS_OF | _LENGTHS_OF | _FRACTION | _STEP,
         _SPAN_REASONS | {"MAGNITUDE": True},
         {"max_length"},
     ),
     "period": _described(
+        "period",
         _fields(months=_is_int),
         _BOUNDS_OF | _LENGTHS_OF | _STEP,
         _SPAN_REASONS,
@@ -563,16 +598,78 @@ def marks_of(case: Case) -> frozenset[str]:
     return frozenset(marks)
 
 
+@dataclass
+class Tally:
+    """
+    What the judgement of one case compared, kept by ``compare`` alone, which makes each
+    comparison: each check of each entry point, and how many counts of a length it held to the
+    case's. ``judge`` holds the case to it, so that a comparison left out is a failure and not a
+    pass.
+    """
+
+    case: str
+    entries: set[str] = field(default_factory=set)
+    counts: int = 0
+
+
+_TALLIES: list[Tally] = []
+
+
+def compare(check: str, entry: str, answer: object, wanted: object) -> list[str]:
+    """
+    The one comparison of an answer with the case's: the failure, or none. A length expected holds
+    its count and its bound, and one with no bound is a fault of the runner, raised.
+    """
+    tally = _TALLIES[-1] if _TALLIES else Tally("")
+    tally.entries.add(f"{check}: {entry}")
+    if check in ("written", "value"):
+        WRITTEN[tally.case] += 1
+    if isinstance(wanted, tuple) and wanted[:1] == ("broken",) and wanted[1] in _LENGTHS:
+        if len(wanted) != 4 or type(wanted[2]) is not int or type(wanted[3]) is not int:
+            raise AssertionError(f"fault of the runner: a length expected as {wanted}")
+        tally.counts += 1
+    if answer == wanted:
+        return []
+    return [f"{check}: {entry}: {answer}, and not {wanted}"]
+
+
+def checked(write: str) -> str:
+    """The name of the check of a write: ``is_writable`` of ``write``, and so of each."""
+    return write.replace("write", "is_writable", 1)
+
+
 def judge(case: Case) -> list[str]:
-    """What the library answers that the case does not state, a line for each entry point."""
+    """
+    What the library answers that the case does not state, a line for each entry point; and a line
+    for each comparison the case asks that was not made: an entry point not asked, or a count that
+    the case states and no answer was held to.
+    """
+    tally = Tally(case.id)
+    _TALLIES.append(tally)
+    try:
+        failures = _judge(case)
+    finally:
+        _TALLIES.pop()
+    if failures:
+        return failures
+    # A judgement that found nothing wrong is held to what it compared: one that left out an entry
+    # point, or a count the case states, would pass a case it did not ask.
+    missing = sorted(required(case) - tally.entries)
+    failures += [f"asked: {entry} was not asked" for entry in missing]
+    if isinstance(case.outcome, Broken) and case.outcome.count is not None and not tally.counts:
+        failures.append("count: the case states a count, and no answer was held to it")
+    return failures
+
+
+def _judge(case: Case) -> list[str]:
     if isinstance(case.outcome, NoFormat):
         try:
             format_of(case)
         except ValueError:
-            return []
+            return compare("options", "the format", "refused", "refused")
         except Exception as error:  # whatever else is raised fails the case, and not the run
             return [f"options: the options raise {error!r}, and not a ValueError"]
-        return ["options: the options make a format"]
+        return compare("options", "the format", "made", "refused")
     if case.value is not None:
         return _judge_written_value(case)
     text: Text
@@ -590,14 +687,82 @@ def judge(case: Case) -> list[str]:
     return failures
 
 
+def _made(case: Case) -> list[str]:
+    """The formats a case is asked of: of no option, and one made with none, or of its options."""
+    return ["format"] if case.options else ["STANDARD", "format"]
+
+
+def _formats_of(case: Case) -> list[tuple[str, Any]]:
+    return [
+        (name, _FORMATS[case.format].STANDARD if name == "STANDARD" else format_of(case))
+        for name in _made(case)
+    ]
+
+
+def required(case: Case) -> set[str]:
+    """
+    The comparisons the case asks, by check and entry point: what ``judge`` must have compared. It
+    is stated from the case and the library's names alone, apart from the judgement, so that a
+    judgement that asks less, or a helper of it that answers nothing, fails the case.
+    """
+    kind = case.format
+    if isinstance(case.outcome, NoFormat):
+        return {"options: the format"}
+    made = ["format"] if case.options else ["STANDARD", "format"]
+    if case.value is not None:
+        # A value is written by every write whose type holds it: a count with a fraction as an
+        # instant alone, and fields refused for a writer's reason as fields alone.
+        if kind == _EPOCH:
+            fraction = case.value.get("nanosecond", 0) != 0
+            writes = ["write_epoch_instant"] if fraction else ["write_epoch_instant", "write"]
+            writes += [] if fraction else ["write_value"]
+        else:
+            held = not (
+                isinstance(case.outcome, Refused)
+                and case.outcome.reason in WRITER_REASONS.get(kind, ())
+            )
+            writes = (["write"] if held else []) + ["write_value"]
+            writes += ["write_int"] if kind in _SPANS else []
+        return {
+            entry
+            for name in made
+            for write in writes
+            for entry in (f"value: {name}.{write}", f"check: {name}.{checked(write)}")
+        }
+    reads = [_NAMED[kind], "read_value", "read_str"]
+    reads += ["read"] if kind == _EPOCH else ["read_int"] if kind in _SPANS else []
+    entries = set()
+    for name in (f"{each}.{read}" for each in made for read in reads):
+        entries |= {
+            f"read: {name}",
+            f"range: {name} in a larger text",
+            f"try: {name}, the read that answers None",
+            f"valid: is_valid of {name}",
+        }
+        if case.text is not None and not _holds_a_lone_surrogate(case.text):
+            entries.add(f"read: {name} of the UTF-8")
+    if isinstance(case.outcome, Accepted):
+        writes = [_named(kind, "write"), "write_value"]
+        writes += ["write"] if kind == _EPOCH else ["write_int"] if kind in _SPANS else []
+        for name in (f"{each}.{write}" for each in made for write in writes):
+            entries |= {f"written: {name}", f"check: {name.replace('.write', '.is_writable', 1)}"}
+        entries |= {"violation: the write of the value read"}
+        if case.text is not None:
+            entries.add("written: write_str")
+    elif case.text is not None:
+        entries.add("read: write_str of the text")
+    if isinstance(case.outcome, Broken) and case.outcome.constraint in VALUE_OPTIONS:
+        entries.add("violation: the write of the value read")
+    return entries
+
+
 def _judge_text(case: Case, text: Text) -> list[str]:
     """Every read of the text, whole, in a larger one, quiet, the check, and of its UTF-8."""
     failures: list[str] = []
     wanted = _expected(case, 0)
     for name, read, attempt, valid in _reads(case):
         answer = _answer(case.format, read, text, 0, len(text))
-        if answer != wanted:
-            failures.append(f"read: {name}: {answer}, and not {wanted}")
+        failures += compare("read", name, answer, wanted)
         larger: Text
         before, after = _AROUND_A_COUNT if case.format == _EPOCH else (_BEFORE, _AFTER)
         if isinstance(text, str):
@@ -606,15 +771,14 @@ def _judge_text(case: Case, text: Text) -> list[str]:
             larger, start = before.encode() + text + after.encode(), len(before.encode())
         else:
             larger, start = _BEFORE_OCTETS + text + _AFTER_OCTETS, len(_BEFORE_OCTETS)
-        expected = _expected(case, start)
         answer = _answer(case.format, read, larger, start, start + len(text))
-        if answer != expected:
-            failures.append(f"range: {name} in a larger text: {answer}, and not {expected}")
+        failures += compare("range", f"{name} in a larger text", answer, _expected(case, start))
         tried = _answer(case.format, attempt, text, 0, len(text), raising=False)
-        if tried != (wanted if wanted[0] == "read" else ("read", None)):
-            failures.append(f"try: {name}, the read that answers None: {tried}")
-        if valid(text, 0, len(text)) is not (wanted[0] == "read"):
-            failures.append(f"valid: is_valid of {name}: {wanted[0] != 'read'}")
+        quiet = wanted if wanted[0] == "read" else ("read", None)
+        failures += compare("try", f"{name}, the read that answers None", tried, quiet)
+        failures += compare(
+            "valid", f"is_valid of {name}", valid(text, 0, len(text)), wanted[0] == "read"
+        )
         if isinstance(text, bytearray):
             # No read keeps a view of the octets, refused or not, so that they can be resized.
             text.append(0)
@@ -623,14 +787,11 @@ def _judge_text(case: Case, text: Text) -> list[str]:
             # The text's UTF-8 is read as the text is, an index counting its octets.
             octets = text.encode()
             answer = _answer(case.format, read, bytearray(octets), 0, len(octets))
-            converted = _in_octets(wanted, text)
-            if answer != converted:
-                failures.append(f"read: {name} of the UTF-8: {answer}, and not {converted}")
+            failures += compare("read", f"{name} of the UTF-8", answer, _in_octets(wanted, text))
     if isinstance(text, str) and not isinstance(case.outcome, Accepted):
         # A text the read refuses is refused by the write of it as given, for the same reason.
         given = _answer(case.format, format_of(case).write_str, text)
-        if given != wanted:
-            failures.append(f"read: write_str of the text: {given}, and not {wanted}")
+        failures += compare("read", "write_str of the text", given, wanted)
     return failures
 
 
@@ -642,6 +803,14 @@ def _in_octets(answer: tuple[object, ...], text: str) -> tuple[object, ...]:
     """An answer whose index counts code points, with that index counting the text's octets."""
     if answer[0] in ("refused", "limit") and isinstance(answer[2], int):
         return (*answer[:2], len(text[: answer[2]].encode()))
+    return answer
+
+
+def _in_a_write(answer: tuple[object, ...]) -> tuple[object, ...]:
+    """A write's answer as a case states it: a refusal of a value names no index, and none is
+    compared."""
+    if answer[0] in ("refused", "limit", "unwritable"):
+        return answer[:2]
     return answer
 
 
@@ -659,154 +828,200 @@ def _written(value: Any, case: Case) -> str:
 
 
 def _writer(case: Case) -> Any:
-    """The format that writes a value of the case: its reading of ``Z``, and no other option."""
+    """The format that reads again a text written: its reading of ``Z``, and no other option."""
     if case.format in ("time", "date-time"):
         return _FORMATS[case.format](z_reading=z_reading_of(case))
     return _FORMATS[case.format].STANDARD
 
 
-def _writes(case: Case, writer: Any, value: Any) -> list[tuple[str, Callable[[], Any]]]:
-    """Each write of the format: of the library's value, of its fields, and of a count."""
-    if case.format == _EPOCH:
-        # The count of a value to write may be past every bound, which no read answers.
+Write = tuple[str, Callable[[], Any], Callable[[], Any]]
+
+
+def _writes(case: Case, writer: Any, value: Any) -> list[Write]:
+    """
+    Each write of the format, and its check: of the library's value, of its fields, and of a
+    count. A count's instant is written by its own name, and its count by ``write``.
+    """
+    kind = case.format
+    if kind == _EPOCH:
         parts: tuple[Any, ...] = (value.epoch_seconds,)
     else:
-        parts = parts_of(case.format, value_of(case.format, value))
-    writes: list[tuple[str, Callable[[], Any]]] = [
+        parts = parts_of(kind, value_of(kind, value))
+    own = _named(kind, "write")
+    writes: list[Write] = [
         (
-            _named(case.format, "write"),
-            lambda: getattr(writer, _named(case.format, "write"))(value),
+            own,
+            lambda: getattr(writer, own)(value),
+            lambda: getattr(writer, checked(own))(value),
         ),
-        ("write_value", lambda: writer.write_value(*parts)),
+        (
+            "write_value",
+            lambda: writer.write_value(*parts),
+            lambda: writer.is_writable_value(*parts),
+        ),
     ]
-    if case.format in _COUNTED:
-        counted = _counted(case.format, "write")
-        writes.append((counted, lambda: getattr(writer, counted)(*parts)))
+    if kind in _COUNTED:
+        counted = _counted(kind, "write")
+        writes.append(
+            (
+                counted,
+                lambda: getattr(writer, counted)(*parts),
+                lambda: getattr(writer, checked(counted))(*parts),
+            )
+        )
     return writes
 
 
-def _judge_written_value(case: Case) -> list[str]:
-    """A case of a value: the library writes it, or refuses its fields for want of a text."""
-    WRITTEN[case.id] += 1
-    if case.format == _EPOCH:
-        return _judge_written_instant(case)
-    parts = parts_of(case.format, case.value)
-    writer = _writer(case)
-    if isinstance(case.outcome, Refused):
-        # No value of the library holds the fields, so they are written as fields alone.
-        wanted = ("unwritable", case.outcome.reason, case.outcome.index)
-        failures = []
-        answer = _answer(case.format, lambda: writer.write_value(*parts))
-        if answer != wanted:
-            failures.append(f"value: write_value: {answer}, and not {wanted}")
-        if writer.is_writable_value(*parts):
-            failures.append("value: is_writable_value is true of fields refused")
-        if case.format in _SPANS:
-            answer = _answer(case.format, lambda: writer.write_int(*parts))
-            if answer != wanted:
-                failures.append(f"value: write_int: {answer}, and not {wanted}")
-        try:
-            made_from(case.format, case.value)
-        except ValueError:
-            pass
-        else:
-            failures.append("value: the library's value holds fields that have no text")
-        return failures
-    assert isinstance(case.outcome, Written)
+def _value_writes_of(case: Case) -> list[str]:
+    """
+    The writes a value case is asked of: each write whose type holds the value exactly. A field
+    that the library's value cannot hold, a year past 9999, is written as fields alone, and a count
+    with a fraction of a second as an instant alone.
+    """
+    kind = case.format
+    if kind == _EPOCH:
+        if case.value.get("nanosecond", 0):
+            return ["write_epoch_instant"]
+        return ["write_epoch_instant", "write", "write_value"]
+    names = ["write_value"]
+    if kind in _COUNTED:
+        names.append(_counted(kind, "write"))
     try:
+        made_from(kind, case.value)
+    except ValueError:
+        return names
+    return [_named(kind, "write"), *names]
+
+
+def _value_wanted(case: Case) -> tuple[object, ...]:
+    """What every write of a value case answers: its text, or its refusal, of no index."""
+    match case.outcome:
+        case Written(text):
+            return ("written", text)
+        case Refused(reason, None):
+            if reason in WRITER_REASONS.get(case.format, ()):
+                return ("unwritable", reason)
+            return ("limit" if reason in _limits() else "refused", reason)
+        case Broken(constraint, count):
+            if constraint.upper() in _LENGTHS:
+                if count is None:
+                    raise AssertionError(f"{case.id}: a length refused of a value with no count")
+                return length_refused(case, constraint.upper(), count)
+            return ("broken", constraint.upper())
+    raise AssertionError(f"{case.id} states no answer to a write")
+
+
+def _judge_written_value(case: Case) -> list[str]:
+    """
+    A case of a value: every write of the format of the case's options, and of no option where it
+    sets none, writes it as the case states, or refuses it so, and its check answers which.
+    """
+    kind = case.format
+    wanted = _value_wanted(case)
+    failures = []
+    if isinstance(case.outcome, Written):
+        try:
+            value = made_from(kind, case.value)
+        except ValueError as error:
+            return [f"value: the fields make no value: {error}"]
+        # The value's own text, held to no option, is the one spelling.
+        written = _written(value, case)
+        if written != case.outcome.text:
+            failures.append(f"value: {written!a}, and not {case.outcome.text!a}")
+    instant = made_from(kind, case.value) if kind == _EPOCH else None
+    for made, writer in _formats_of(case):
+        for name in _value_writes_of(case):
+            write, check = _value_write(case, writer, name, instant)
+            answer = _in_a_write(_answer(kind, write))
+            failures += compare("value", f"{made}.{name}", answer, wanted)
+            writes_it = wanted[0] == "written"
+            failures += compare("check", f"{made}.{checked(name)}", check(), writes_it)
+    return failures
+
+
+def _value_write(
+    case: Case, writer: Any, name: str, instant: Any
+) -> tuple[Callable[[], Any], Callable[[], Any]]:
+    """The write of a value case's value by name, and its check."""
+    if name == "write_epoch_instant":
+        return (
+            lambda: writer.write_epoch_instant(instant),
+            lambda: writer.is_writable_epoch_instant(instant),
+        )
+    parts = parts_of(case.format, case.value)
+    if name == _named(case.format, "write") and case.format != _EPOCH:
         value = made_from(case.format, case.value)
-    except ValueError as error:
-        return [f"value: the fields make no value: {error}"]
-    failures = []
-    written = _written(value, case)
-    if written != case.outcome.text:
-        failures.append(f"value: {written!a}, and not {case.outcome.text!a}")
-    for name, write in _writes(case, writer, value):
-        answer = _answer(case.format, write)
-        if answer != ("written", case.outcome.text):
-            failures.append(f"value: {name}: {answer}, and not {case.outcome.text!a}")
-    return failures
+        return lambda: writer.write(value), lambda: writer.is_writable(value)
+    return (
+        lambda: getattr(writer, name)(*parts),
+        lambda: getattr(writer, checked(name))(*parts),
+    )
 
 
-def _judge_written_instant(case: Case) -> list[str]:
-    """
-    A case of an instant: the widest writer writes it, or refuses a fraction of a second; where it
-    holds none, the count is written too. A count past the widest bounds is refused for them.
-    """
-    instant = made_from(case.format, case.value)
-    failures = []
-    if isinstance(case.outcome, Refused):
-        wanted: tuple[object, ...] = ("unwritable", case.outcome.reason, case.outcome.index)
-        answer = _answer(case.format, _EPOCH_WRITER.write_epoch_instant, instant)
-        if answer != wanted:
-            failures.append(f"value: write_epoch_instant: {answer}, and not {wanted}")
-        if _EPOCH_WRITER.is_writable_epoch_instant(instant):
-            failures.append("value: is_writable_epoch_instant is true of an instant refused")
-        return failures
-    assert isinstance(case.outcome, Written)
-    seconds = case.value["seconds"]
-    if str(seconds) != case.outcome.text:
-        failures.append(f"value: the text of the count is {str(seconds)!a}")
-    wanted = ("written", case.outcome.text)
-    if seconds < -_WIDEST:
-        wanted = ("broken", "MIN")
-    elif seconds > _WIDEST:
-        wanted = ("broken", "MAX")
-    for name, write in _writes(case, _EPOCH_WRITER, instant):
-        answer = _answer(case.format, write)
-        if answer != wanted:
-            failures.append(f"value: {name}: {answer}, and not {wanted}")
-    if _EPOCH_WRITER.is_writable_epoch_instant(instant) is not (wanted[0] == "written"):
-        failures.append("value: is_writable_epoch_instant is not what the write does")
-    return failures
+def _judges_the_value(case: Case) -> bool:
+    """Whether the case asks the judgement of its value read: accepted, or refused on the value."""
+    if isinstance(case.outcome, Accepted):
+        return True
+    return isinstance(case.outcome, Broken) and case.outcome.constraint in VALUE_OPTIONS
 
 
 def _judge_violation(case: Case) -> list[str]:
     """
-    The judgement of the value by the options, through the write: the value read with the options
-    on the value left out is written under them all, but the lengths, which judge a text and not
-    the one spelling a write chooses. It names what the case does, or nothing.
+    The judgement of the value by the options, through the write. The text is read again with the
+    options on the value left out. A value accepted is written under the options but the lengths,
+    which judge a text and not the one spelling a write chooses, and names nothing. A value refused
+    for an option on it is written under all the case's options, and is refused for that option,
+    or for a length the case sets that its text breaks, whose count is compared with no case's.
     """
-    if isinstance(case.outcome, Broken) and case.outcome.constraint not in VALUE_OPTIONS:
-        # A length is of a text, and no value is judged.
-        return []
-    if isinstance(case.outcome, Refused):
+    if not _judges_the_value(case):
         return []
     lengths = ("min_length", "max_length")
-    widest = {"max_length": 512} if case.format in _COUNTED else {}
-    writer = _FORMATS[case.format](**options_of(case, without=lengths), **widest)
+    if isinstance(case.outcome, Broken):
+        writer = format_of(case)
+    else:
+        widest = {"max_length": 512} if case.format in _COUNTED else {}
+        writer = _FORMATS[case.format](**options_of(case, without=lengths), **widest)
     # A count is read with the widest bounds in place of the case's, since the default range would
     # refuse it again.
     unbounded = {"min": -_WIDEST, "max": _WIDEST} if case.format == _EPOCH else {}
     reader = _FORMATS[case.format](**options_of(case, without=VALUE_OPTIONS), **unbounded)
     text = case.text if case.text is not None else case.octets
     value = _read_of(reader, case.format, "try_")(text)
+    entry = "the write of the value read"
     if value is None and case.format == _EPOCH:
         try:
             reader.read_epoch_instant(text)
         except DateTimeConstraintError as error:
             if error.constraint in ("MIN", "MAX"):
                 # A count past the widest bounds has no value read, and no judgement is asked.
-                return []
+                return compare("violation", entry, "past the widest", "past the widest")
         except DateTimeSyntaxError:
             pass
     if value is None:
         return ["violation: the text is not read without the options on the value"]
     write = getattr(writer, _named(case.format, "write"))
-    answer = _answer(case.format, lambda: write(value))
+    answer = _in_a_write(_answer(case.format, lambda: write(value)))
     writable = getattr(writer, _named(case.format, "is_writable"))(value)
     if isinstance(case.outcome, Broken):
         wanted: tuple[object, ...] = ("broken", case.outcome.constraint.upper())
+        answer = wanted if _a_length_the_case_sets(case, answer) else answer
     else:
         wanted = ("written", _written(value, case))
-    failures = [] if answer == wanted else [f"violation: {answer}, and not {wanted}"]
+    failures = compare("violation", entry, answer, wanted)
     if writable is not (wanted[0] == "written"):
         failures.append(f"violation: is_writable is {writable}")
     return failures
 
 
+def _a_length_the_case_sets(case: Case, answer: tuple[object, ...]) -> bool:
+    """A refusal for a length that the case sets, held to the case's figure, of any count."""
+    if answer[:1] != ("broken",) or answer[1] not in _LENGTHS or len(answer) != 4:
+        return False
+    name = str(answer[1]).lower()
+    return name in case.options and type(answer[2]) is int and answer[3] == case.options[name]
+
+
 def _judge_accepted(case: Case, accepted: Accepted) -> list[str]:
-    WRITTEN[case.id] += 1
     text = case.text if case.text is not None else case.octets
     fmt = format_of(case)
     value = _read_of(fmt, case.format, "try_")(text)
@@ -818,18 +1033,22 @@ def _judge_accepted(case: Case, accepted: Accepted) -> list[str]:
         failures.append(f"written: {written!a}, and not {accepted.written!a}")
     # The format writes the value under the case's options. A write is held to the lengths, which
     # judge the text it writes: one that they refuse is refused for its length, the code points of
-    # that text its count, and the case's figure, or the default, its bound.
+    # that text its count, and the case's figure, or the default, its bound. The format made of the
+    # case's options but that length then writes it, where the case sets the length.
     wanted: tuple[object, ...] = ("written", accepted.written)
-    if case.format in _COUNTED and accepted.written is not None:
-        size = len(accepted.written)
-        if size > length_bound(case, "MAX_LENGTH"):
-            wanted = length_refused(case, "MAX_LENGTH", size)
-        elif size < length_bound(case, "MIN_LENGTH"):
-            wanted = length_refused(case, "MIN_LENGTH", size)
-    for name, write in _writes(case, fmt, value):
-        answer = _answer(case.format, write)
-        if answer != wanted:
-            failures.append(f"written: {name}: {answer}, and not {wanted}")
+    broken = spelt_out_of_bounds(case)
+    if broken is not None:
+        wanted = length_refused(case, broken, len(accepted.written or ""))
+    for made, writer in _formats_of(case):
+        for name, write, check in _writes(case, writer, value):
+            failures += compare("written", f"{made}.{name}", _answer(case.format, write), wanted)
+            writes_it = wanted[0] == "written"
+            failures += compare("check", f"{made}.{checked(name)}", check(), writes_it)
+    if broken is not None and broken.lower() in case.options:
+        lifted = _FORMATS[case.format](**options_of(case, without=(broken.lower(),)))
+        for name, write, _ in _writes(case, lifted, value):
+            answer = _answer(case.format, write)
+            failures += compare("written", f"lifted.{name}", answer, ("written", accepted.written))
     # The value is made again of its fields, and is the one read, with one hash.
     again = made_from(case.format, value_of(case.format, value))
     if again != value or hash(again) != hash(value):
@@ -862,9 +1081,23 @@ def _judge_accepted(case: Case, accepted: Accepted) -> list[str]:
     # The text as read is written as it is given, under the case's options.
     if case.text is not None:
         given = _answer(case.format, lambda: fmt.write_str(case.text))
-        if given != ("written", case.text):
-            failures.append(f"written: write_str: {given}, and not the text")
+        failures += compare("written", "write_str", given, ("written", case.text))
     return failures
+
+
+def spelt_out_of_bounds(case: Case) -> str | None:
+    """
+    The length that a case's ``written`` breaks, where its text is read: the case is a spelling out
+    of bounds, and a write of the value read is refused for it. None of any other case.
+    """
+    if not isinstance(case.outcome, Accepted) or case.format not in _COUNTED:
+        return None
+    size = len(case.outcome.written or "")
+    if size > length_bound(case, "MAX_LENGTH"):
+        return "MAX_LENGTH"
+    if size < length_bound(case, "MIN_LENGTH"):
+        return "MIN_LENGTH"
+    return None
 
 
 @cache
@@ -896,11 +1129,13 @@ def _expected(case: Case, start: int) -> tuple[object, ...]:
         case Refused(reason, index):
             kind = "limit" if reason in _limits() else "refused"
             return (kind, reason, None if index is None else index + start)
-        case Broken(constraint):
+        case Broken(constraint, count):
             # The suite names the option as the port takes it, and the port names it as a reason is.
-            # A length's count is the text's code points, and its bound the case's or the default.
+            # A length's count is the case's, and its bound the case's option or the default.
             if constraint.upper() in _LENGTHS:
-                return length_refused(case, constraint.upper(), code_points_of(case))
+                if count is None:
+                    raise AssertionError(f"{case.id}: a length refused with no count")
+                return length_refused(case, constraint.upper(), count)
             return ("broken", constraint.upper())
         case Accepted(value):
             # The conversion of a count to a date-time is asked of the writer's judgement alone.
@@ -1082,12 +1317,12 @@ def test_asks_every_case_there_is() -> None:
     assert report.faults == []
     assert report.failed == {}
     assert report.by_file == FAMILIES
-    assert report.files == len(FAMILIES) == 33
+    assert report.files == len(FAMILIES) == 34
     assert report.cases == TOTAL == sum(FAMILIES.values())
     cases = _cases()
     assert Counter(case.format for case in cases) == FORMATS_OF_THE_SUITE
     marked = Counter(mark for case in cases for mark in marks_of(case))
-    assert marked == CAPABILITIES
+    assert marked == CAPABILITIES == readme_table("## The capabilities")
     # The port lacks no capability, and every case is run.
     assert report.skipped == Counter(SKIPPED) == Counter()
     assert report.run == TOTAL
@@ -1145,21 +1380,101 @@ def test_no_test_skips_and_one_that_does_fails(pytester: pytest.Pytester) -> Non
 
 
 def test_asks_the_writer_of_every_accepted_case_and_every_value() -> None:
+    # The tally is fed by the comparison of a write alone, and not by the judgement's start: a case
+    # is counted where a write of it was compared with the case's answer.
     cases = [case for case in _cases() if not marks_of(case) & DECLARED]
     WRITTEN.clear()
     accepted = [case for case in cases if isinstance(case.outcome, Accepted)]
     for case in accepted:
-        assert isinstance(case.outcome, Accepted)
-        assert _judge_accepted(case, case.outcome) == [], case.id
+        assert judge(case) == [], case.id
     assert Counter(case.format for case in accepted) == Counter(ACCEPTED)
-    assert len(WRITTEN) == len(accepted) == sum(ACCEPTED.values())
+    assert set(WRITTEN) == {case.id for case in accepted}
+    assert len(WRITTEN) == sum(ACCEPTED.values())
     WRITTEN.clear()
     values = [case for case in cases if case.value is not None]
     for case in values:
-        assert _judge_written_value(case) == [], case.id
-    assert len(WRITTEN) == len(values) == VALUES_WRITTEN + VALUES_REFUSED
+        assert judge(case) == [], case.id
+    assert set(WRITTEN) == {case.id for case in values}
+    assert len(WRITTEN) == VALUES_WRITTEN + VALUES_REFUSED
     written = [case for case in values if isinstance(case.outcome, Written)]
     assert len(written) == VALUES_WRITTEN
+    # Each case of a text read and of a value is asked every write its entry points require, and
+    # the fourteen spellings out of bounds are refused for their length.
+    spelt = [case for case in accepted if spelt_out_of_bounds(case) is not None]
+    assert sorted(case.id for case in spelt) == sorted(readme_spelt_out_of_bounds())
+    assert len(spelt) == SPELT_OUT_OF_BOUNDS
+
+
+def test_every_count_a_case_states_is_compared_and_is_the_text_s() -> None:
+    # A count is held by key, and each read and write of a case that states one is held to it.
+    stated = [c for c in _cases() if isinstance(c.outcome, Broken) and c.outcome.count is not None]
+    assert len(stated) == CAPABILITIES["count"]
+    for case in stated:
+        tally = Tally(case.id)
+        _TALLIES.append(tally)
+        try:
+            assert _judge(case) == [], case.id
+        finally:
+            _TALLIES.pop()
+        assert tally.counts, case.id
+        # The count of a text read is its code points, each ill-formed subpart of octets one.
+        if case.value is None:
+            assert isinstance(case.outcome, Broken)
+            assert case.outcome.count == code_points_of(case), case.id
+
+
+def readme_table(heading: str) -> dict[str, int]:
+    """The rows of a table of the suite's README under ``heading``: a name and a number."""
+    lines = _readme().splitlines()
+    start = lines.index(heading)
+    rows: dict[str, int] = {}
+    for line in lines[start + 1 :]:
+        if line.startswith("## "):
+            break
+        found = re.match(r"\| `([A-Za-z_]+)` \| ([0-9,]+) \|", line)
+        if found:
+            rows[found[1]] = int(found[2].replace(",", ""))
+    return rows
+
+
+def readme_spelt_out_of_bounds() -> list[str]:
+    """
+    The ids the README lists as spellings out of bounds, under The length of a text. An id that
+    begins with a dot is the one before it with its last two names in place of the last two.
+    """
+    text = _readme()
+    start = text.index("\n## The length of a text\n")
+    section = text[start : text.index("\n## ", start + 1)]
+    listed = section.split("spelling out of bounds:", 1)[1].split("A reader expects", 1)[0]
+    ids: list[str] = []
+    for name in re.findall(r"`([a-z0-9.-]+)`", listed):
+        ids.append(ids[-1].rsplit(".", 2)[0] + name if name.startswith(".") else name)
+    return ids
+
+
+def _readme() -> str:
+    other = os.environ.get("LTR8_HUB_DATETIME")
+    cases = (
+        Path(other) / "conformance" / "cases" if other is not None else ROOT / ".suite" / "cases"
+    )
+    return (cases / "README.md").read_text(encoding="utf-8")
+
+
+def test_the_writer_s_reasons_and_options_are_the_readme_s() -> None:
+    text = _readme()
+    for heading, table in (
+        ("## The writer's reasons", WRITER_REASONS),
+        ("## The writer's options", WRITER_OPTIONS),
+    ):
+        start = text.index(f"\n{heading}\n")
+        section = text[start : text.index("\n## ", start + 1)]
+        rows = re.findall(r"^\| `([A-Za-z_]+)` \| ((?:`[a-z-]+`(?:, )?)+) \|", section, re.M)
+        assert rows, heading
+        stated: dict[str, set[str]] = {}
+        for name, formats in rows:
+            for fmt in re.findall(r"`([a-z-]+)`", formats):
+                stated.setdefault(fmt, set()).add(name)
+        assert stated == {fmt: set(names) for fmt, names in table.items()}, heading
 
 
 def test_the_pin_is_one_commit_and_the_suite_is_that_commit() -> None:
@@ -1366,6 +1681,9 @@ def test_finds_a_wrong_text_written_of_a_value() -> None:
             assert isinstance(case.outcome, Written)
             wrong = replace(case, outcome=Written(case.outcome.text + "0"))
             _fails(case, wrong, frozenset({"value"}))
+            # And refused, so that each write and each check of it fails.
+            wrong = replace(case, outcome=Refused("DIGIT", None))
+            _fails(case, wrong, frozenset({"value", "check"}))
     # A value changed to another that exists is written as another text.
     for fmt in FORMATS_OF_THE_SUITE:
         chosen = [
@@ -1380,7 +1698,9 @@ def test_finds_a_wrong_text_written_of_a_value() -> None:
                     continue
                 other = _another_value(case.format, case.value, name)
                 if other is not None:
-                    _fails(case, replace(case, value=other), frozenset({"value"}))
+                    # A fraction of a second is no count's, and its write and check refuse it.
+                    checks = (frozenset({"value"}), frozenset({"value", "check"}))
+                    _fails(case, replace(case, value=other), checks)
 
 
 def _another_value(fmt: str, value: dict[str, Any], name: str) -> dict[str, Any] | None:
@@ -1396,13 +1716,26 @@ def _another_value(fmt: str, value: dict[str, Any], name: str) -> dict[str, Any]
     return None
 
 
+def _broken_as(case: Case, name: str) -> Broken:
+    """
+    A refusal of the case for the constraint named: of a length, with the case's own count, the
+    code points of its text, or 0 of a value whose text the case does not state.
+    """
+    if name.lower() not in _LENGTH_DEFAULTS:
+        return Broken(name.lower())
+    count = case.outcome.count if isinstance(case.outcome, Broken) else None
+    if count is None:
+        count = 0 if case.value is not None else code_points_of(case)
+    return Broken(name.lower(), count)
+
+
 def test_finds_a_wrong_constraint() -> None:
     names = [name.upper() for name in (*VALUE_OPTIONS, "min_length", "max_length")]
     for fmt in FORMATS_OF_THE_SUITE:
         for case in _first_and_last(_is(Broken, fmt)):
             assert isinstance(case.outcome, Broken)
             other = names[(names.index(case.outcome.constraint.upper()) + 1) % len(names)]
-            wrong = replace(case, outcome=Broken(other.lower()))
+            wrong = replace(case, outcome=_broken_as(case, other))
             _fails(case, wrong, (READ, READ | {"violation"}))
             wrong = replace(case, outcome=Accepted(_a_value(fmt), "x"))
             # A count past the widest bounds has no value to judge, and no judgement fails.
@@ -1410,11 +1743,12 @@ def test_finds_a_wrong_constraint() -> None:
     for constraint in names:
         for case in _first_and_last(_broken_for(constraint.lower())):
             other = names[(names.index(constraint) + 1) % len(names)]
-            wrong = replace(case, outcome=Broken(other.lower()))
-            _fails(case, wrong, (READ, READ | {"violation"}))
+            wrong = replace(case, outcome=_broken_as(case, other))
+            # A value's write is no read: each of its writes fails, and its checks hold.
+            _fails(case, wrong, (READ, READ | {"violation"}, frozenset({"value"})))
     # A read that is a refusal of the options, in place of one that is read.
     for case in _first_and_last(_is(Accepted, options=True)):
-        _fails(case, replace(case, outcome=Broken("max_length")), FLIPPED)
+        _fails(case, replace(case, outcome=_broken_as(case, "max_length")), FLIPPED)
 
 
 def _plant_length(
@@ -1451,21 +1785,15 @@ def _length_of(case: Case) -> str | None:
     return None
 
 
-def _spelt_out_of_bounds(case: Case) -> bool:
-    """A case whose text is read and whose ``written`` breaks a length, so its write is refused."""
-    if not isinstance(case.outcome, Accepted) or case.format not in _COUNTED:
-        return False
-    size = len(case.outcome.written or "")
-    return not length_bound(case, "MIN_LENGTH") <= size <= length_bound(case, "MAX_LENGTH")
-
-
 @pytest.mark.parametrize("wrong", _WRONG_FIGURES)
 def test_finds_a_wrong_count_and_a_wrong_bound_of_a_length_read_and_written(
     wrong: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Each true case passes before the plant, and the report is made before it.
     report = _report()
-    refused = [c for c in _cases() if _length_of(c) is not None]
+    refused = [c for c in _cases() if _length_of(c) is not None and c.value is None]
+    values = [c for c in _cases() if _length_of(c) is not None and c.value is not None]
+    assert {c.format for c in values} == set(_COUNTED)
     reads: list[Case] = []
     for fmt in _COUNTED:
         for name in _LENGTH_DEFAULTS:
@@ -1475,20 +1803,26 @@ def test_finds_a_wrong_count_and_a_wrong_bound_of_a_length_read_and_written(
     octets = [c for c in refused if c.octets is not None]
     assert octets
     reads += [octets[0], octets[-1]]
-    writes = [c for c in _cases() if _spelt_out_of_bounds(c)]
+    writes = [c for c in _cases() if spelt_out_of_bounds(c) is not None]
     assert {c.format for c in writes} == set(_COUNTED)
-    assert all(report.failed.get(c.id) is None for c in reads + writes)
+    assert all(report.failed.get(c.id) is None for c in reads + writes + values)
 
     with monkeypatch.context() as planted:
         _plant_length(planted, "READ", _WRONG_FIGURES[wrong])
         for case in reads:
             failed = run_suite({"planted.json": Family(cases=[case])}).failed
             assert _prefixes(failed.get(case.id, [])) == READ, (wrong, case.id, failed)
+        # A value's write is no read, and a plant in the read's refusal changes none of it.
+        for case in values:
+            assert run_suite({"planted.json": Family(cases=[case])}).failed == {}, case.id
     with monkeypatch.context() as planted:
         _plant_length(planted, "WRITE", _WRONG_FIGURES[wrong])
         for case in writes:
             failed = run_suite({"planted.json": Family(cases=[case])}).failed
             assert _prefixes(failed.get(case.id, [])) == {"written"}, (wrong, case.id, failed)
+        for case in values:
+            failed = run_suite({"planted.json": Family(cases=[case])}).failed
+            assert _prefixes(failed.get(case.id, [])) == {"value"}, (wrong, case.id, failed)
         # A text refused for its length is refused so by its write as given, with the same figures.
         for case in reads:
             if case.text is None:
@@ -1497,6 +1831,208 @@ def test_finds_a_wrong_count_and_a_wrong_bound_of_a_length_read_and_written(
             lines = failed.get(case.id, [])
             assert lines, (wrong, case.id)
             assert all("write_str" in line for line in lines), (wrong, case.id, failed)
+
+
+def _of_format(fmt: str, also: Callable[[Case], bool] = bool) -> Callable[[Case], bool]:
+    return lambda case: case.format == fmt and also(case)
+
+
+def _ran(case: Case) -> dict[str, list[str]]:
+    return run_suite({"planted.json": Family(cases=[case])}).failed
+
+
+def _counted_reads() -> list[Case]:
+    """The first and last case of a text refused for each length of each format, and of octets."""
+    refused = [c for c in _cases() if _length_of(c) is not None and c.value is None]
+    chosen: list[Case] = []
+    for fmt in _COUNTED:
+        for name in _LENGTH_DEFAULTS:
+            of = [c for c in refused if c.format == fmt and _length_of(c) == name]
+            assert of, (fmt, name)
+            chosen += [of[0], of[-1]]
+    octets = [c for c in refused if c.octets is not None]
+    return [*chosen, octets[0], octets[-1]]
+
+
+def test_finds_a_wrong_count_that_a_case_states() -> None:
+    # The count is the case's, compared exactly: one more or one less fails every read and the
+    # write of the text as given, and a write of a value as well, which the test of a value holds.
+    for case in _counted_reads():
+        assert isinstance(case.outcome, Broken)
+        count = case.outcome.count
+        assert count is not None
+        for wrong in (count + 1, count - 1):
+            _fails(case, replace(case, outcome=Broken(case.outcome.constraint, wrong)), READ)
+
+
+def _plant(monkeypatch: pytest.MonkeyPatch, kind: Any, side: str, method: str, made: Any) -> None:
+    """The library's default refusal of a read or a write, whose ``method`` answers ``made``."""
+    monkeypatch.setattr(type(getattr(kind, f"DEFAULT_{side}_REFUSAL")), method, made)
+
+
+def test_finds_a_refusal_of_another_kind(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A refusal of the right reason or constraint and of another kind fails: a syntax refusal made a
+    # limit, a writer's reason made a syntax refusal, and a constraint made a limit.
+    syntax = [c for c in _cases() if _refused_for("DIGIT")(c) and c.format == "duration"]
+    fraction = [c for c in _cases() if _is(Refused, _EPOCH, text=False)(c) and c.value]
+    bounded = [
+        c for c in _cases() if c.value is not None and c.format == _EPOCH and _broken_for("max")(c)
+    ]
+    assert syntax
+    assert fraction
+    assert bounded
+    with monkeypatch.context() as planted:
+        _plant(
+            planted,
+            DurationFormat,
+            "READ",
+            "syntax",
+            lambda self, text, pos, endpos, fmt, reason, index: SpanLimitError(
+                "planted", reason, 0, index
+            ),
+        )
+        for case in (syntax[0], syntax[-1]):
+            failed = _ran(case)
+            assert _prefixes(failed[case.id]) == READ, failed
+            assert all("('limit', 'DIGIT'" in line for line in failed[case.id]), failed
+    with monkeypatch.context() as planted:
+        _plant(
+            planted,
+            EpochSecondsFormat,
+            "WRITE",
+            "unwritable",
+            lambda self, fmt, reason: DateTimeSyntaxError("planted", reason, 0),
+        )
+        for case in (fraction[0], fraction[-1]):
+            failed = _ran(case)
+            assert _prefixes(failed[case.id]) == {"value"}, failed
+            assert all("('refused', 'FRACTION')" in line for line in failed[case.id]), failed
+    with monkeypatch.context() as planted:
+        _plant(
+            planted,
+            EpochSecondsFormat,
+            "WRITE",
+            "bound",
+            lambda self, *handed: DateTimeLimitError("planted", "MAGNITUDE", 0, 0),
+        )
+        for case in (bounded[0], bounded[-1]):
+            assert _prefixes(_ran(case)[case.id]) == {"value"}
+
+
+def test_finds_a_check_of_a_write_that_is_wrong(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The check of a write answers whether it writes: one that answers the other way fails, of a
+    # value written, of a value refused, and of a value read and written again.
+    written = [c for c in _cases() if c.format == "date" and isinstance(c.outcome, Written)]
+    refused = [c for c in _cases() if c.format == "date" and _broken_for("max")(c) and c.value]
+    accepted = [c for c in _cases() if _is(Accepted, "date")(c)]
+    right = DateFormat.is_writable_value
+    monkeypatch.setattr(DateFormat, "is_writable_value", lambda self, *f: not right(self, *f))
+    for case in (written[0], written[-1], refused[0], refused[-1], accepted[0], accepted[-1]):
+        failed = _ran(case)
+        assert _prefixes(failed[case.id]) == {"check"}, failed
+        assert all("is_writable_value" in line for line in failed[case.id]), failed
+
+
+def test_finds_a_refused_write_that_still_answers_a_text(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A write answers its text or raises; one that answers a text where it refuses fails. A check
+    # that still answers false is held to the write, which writes nothing where it refuses.
+    refused = [c for c in _cases() if c.value is not None and c.format == "period"]
+    refused = [c for c in refused if not isinstance(c.outcome, Written)]
+    right = PeriodFormat.write_int
+
+    def write_int(self: Any, *fields: Any) -> str:
+        try:
+            return right(self, *fields)
+        except ValueError:
+            return "P0M"
+
+    monkeypatch.setattr(PeriodFormat, "write_int", write_int)
+    for case in (refused[0], refused[-1]):
+        failed = _ran(case)
+        assert _prefixes(failed[case.id]) == {"value"}, failed
+        assert all("('written', 'P0M')" in line for line in failed[case.id]), failed
+
+
+def test_a_length_expected_with_no_bound_is_a_fault_of_the_runner(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The bound of every length is compared: an expected length built with none fails the case as a
+    # fault of the runner, and never passes it, of a read and of a write.
+    values = [c for c in _cases() if _length_of(c) is not None and c.value is not None]
+    spelt = [c for c in _cases() if spelt_out_of_bounds(c) is not None]
+    monkeypatch.setattr(
+        "tests.test_conformance_suite.length_refused", lambda case, name, count: ("broken", name)
+    )
+    for case in [*_counted_reads(), values[0], values[-1], spelt[0], spelt[-1]]:
+        failed = _ran(case)
+        assert failed, case.id
+        assert any("fault of the runner: a length expected" in line for line in failed[case.id])
+
+
+def test_a_judgement_that_compares_nothing_fails_every_case(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The tallies are fed by ``compare`` alone: a judgement whose comparisons answer nothing asks
+    # no entry point and holds no count, and every case fails for it, of every kind.
+    report = _report()
+    monkeypatch.setattr("tests.test_conformance_suite.compare", lambda *given: [])
+    chosen = [c for fmt in FORMATS_OF_THE_SUITE for c in _first_and_last(_of_format(fmt))]
+    kinds = (Accepted, Broken, NoFormat, Refused, Written)
+    chosen += [c for kind in kinds for c in _first_and_last(_is(kind, text=False))]
+    chosen += _counted_reads()
+    for case in chosen:
+        assert report.failed.get(case.id) is None
+        failed = _ran(case)[case.id]
+        assert failed, case.id
+        assert _prefixes(failed) <= {"asked", "count"}, (case.id, failed)
+        stated = isinstance(case.outcome, Broken) and case.outcome.count is not None
+        assert ("count" in _prefixes(failed)) is stated, (case.id, failed)
+
+
+@pytest.mark.parametrize(
+    "helper", ["_reads", "_writes", "_value_writes_of", "_formats_of", "_judges_the_value"]
+)
+def test_a_judgement_that_leaves_out_an_entry_point_fails(
+    helper: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Each helper that gives the judgement its entry points, made to give none: the cases it serves
+    # fail, for what was not asked, since ``required`` states the entry points apart from it.
+    empty: dict[str, Any] = {
+        "_reads": lambda case: iter(()),
+        "_writes": lambda case, writer, value: [],
+        "_value_writes_of": lambda case: [],
+        "_formats_of": lambda case: [],
+        "_judges_the_value": lambda case: False,
+    }
+    served: dict[str, Callable[[Case], bool]] = {
+        "_reads": lambda c: c.value is None and not isinstance(c.outcome, NoFormat),
+        "_writes": lambda c: isinstance(c.outcome, Accepted),
+        "_value_writes_of": lambda c: c.value is not None,
+        "_formats_of": lambda c: c.value is not None or isinstance(c.outcome, Accepted),
+        "_judges_the_value": lambda c: c.value is None and _judges_the_value(c),
+    }
+    report = _report()
+    chosen = [
+        c for fmt in FORMATS_OF_THE_SUITE for c in _first_and_last(_of_format(fmt, served[helper]))
+    ]
+    monkeypatch.setattr(f"tests.test_conformance_suite.{helper}", empty[helper])
+    for case in chosen:
+        assert report.failed.get(case.id) is None
+        failed = _ran(case)[case.id]
+        assert "asked" in _prefixes(failed), (case.id, failed)
+
+
+def test_finds_a_spelling_out_of_bounds_written_as_any_other(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The fourteen whose ``written`` breaks a length: a runner that expects their write to write
+    # fails each, since the library refuses it, and the format without the length set writes it.
+    spelt = [c for c in _cases() if spelt_out_of_bounds(c) is not None]
+    assert len(spelt) == SPELT_OUT_OF_BOUNDS
+    monkeypatch.setattr("tests.test_conformance_suite.spelt_out_of_bounds", lambda case: None)
+    for case in spelt:
+        failed = _ran(case)[case.id]
+        assert _prefixes(failed) == {"written", "check"}, (case.id, failed)
 
 
 def _makes_a_format(fmt: str, options: dict[str, Any]) -> bool:
@@ -1646,9 +2182,8 @@ def _wrong(case: Case) -> Case:
         case Refused(reason, index):
             return replace(case, outcome=Refused(reason, 0 if index is None else index + 1))
         case Broken(constraint):
-            return replace(
-                case, outcome=Broken("min_length" if constraint == "max_length" else "max_length")
-            )
+            other = "min_length" if constraint == "max_length" else "max_length"
+            return replace(case, outcome=_broken_as(case, other))
         case NoFormat():
             return replace(case, options={})
         case Accepted(value, written):
@@ -1659,15 +2194,30 @@ def _wrong(case: Case) -> Case:
     raise AssertionError("an outcome")
 
 
-def test_finds_a_wrong_refusal_of_fields_and_fields_written_that_are_refused() -> None:
-    refused = [c for c in _cases() if c.value is not None and isinstance(c.outcome, Refused)]
+def test_finds_a_wrong_refusal_of_a_value_and_a_value_written_that_is_refused() -> None:
+    refused = [c for c in _cases() if c.value is not None and not isinstance(c.outcome, Written)]
     assert len(refused) == VALUES_REFUSED
-    reasons = ["YEAR", "MAGNITUDE", "MONTHS_RANGE", "FRACTION"]
+    reasons = ["YEAR", "MAGNITUDE", "MONTHS_RANGE", "FRACTION", "DIGIT"]
+    names = [name.upper() for name in (*VALUE_OPTIONS, "min_length", "max_length")]
+    value = frozenset({"value"})
     for case in refused:
-        assert isinstance(case.outcome, Refused)
-        other = reasons[(reasons.index(case.outcome.reason) + 1) % len(reasons)]
-        _fails(case, replace(case, outcome=Refused(other, None)), frozenset({"value"}))
-        _fails(case, replace(case, outcome=Written("x")), frozenset({"value"}))
+        match case.outcome:
+            case Refused(reason, _):
+                other = reasons[(reasons.index(reason) + 1) % len(reasons)]
+                _fails(case, replace(case, outcome=Refused(other, None)), value)
+                # A reason of a read where a writer's is given, or the other way: another kind.
+                _fails(case, replace(case, outcome=_broken_as(case, "max")), value)
+            case Broken(constraint, count):
+                other = names[(names.index(constraint.upper()) + 1) % len(names)]
+                _fails(case, replace(case, outcome=_broken_as(case, other)), value)
+                _fails(case, replace(case, outcome=Refused("DIGIT", None)), value)
+                if count is not None:
+                    for wrong in (count + 1, count - 1):
+                        _fails(case, replace(case, outcome=Broken(constraint, wrong)), value)
+        # A refused write said to write: each write fails, and each check of it; fields that no
+        # value of the library holds make none to write.
+        checks = (frozenset({"value", "check"}), value)
+        _fails(case, replace(case, outcome=Written("x")), checks)
     # And fields that are written, said to be refused.
     for fmt in FORMATS_OF_THE_SUITE:
         chosen = [c for c in _cases() if c.format == fmt and isinstance(c.outcome, Written)]
@@ -1675,7 +2225,9 @@ def test_finds_a_wrong_refusal_of_fields_and_fields_written_that_are_refused() -
             reason = {"duration": "MAGNITUDE", "period": "MONTHS_RANGE", _EPOCH: "FRACTION"}.get(
                 fmt, "YEAR"
             )
-            _fails(case, replace(case, outcome=Refused(reason, None)), frozenset({"value"}))
+            _fails(
+                case, replace(case, outcome=Refused(reason, None)), frozenset({"value", "check"})
+            )
 
 
 def test_finds_a_wrong_index_of_octets() -> None:

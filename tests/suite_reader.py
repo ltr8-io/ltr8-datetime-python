@@ -1,7 +1,7 @@
 """
-Reads the cases of a hub's conformance suite, by version 2 of the case format, the contract that the
-hub's ``conformance/cases/README.md`` states. It knows nothing of media types: a ``Format`` says
-what a hub's README does of each of its formats. ``test_conformance_suite.py`` states those and
+Reads the cases of a hub's conformance suite, by version 3 of the case format, the contract that the
+hub's ``conformance/cases/README.md`` states. It knows nothing of dates: a ``Format`` says what a
+hub's README does of each of its formats. ``test_conformance_suite.py`` states those and
 asks the library each case.
 
 What the contract does not describe is a fault, reported with its file and never passed over: a
@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, TypeAlias
 
-VERSIONS = frozenset({2})
+VERSIONS = frozenset({3})
 
 _VERSION = re.compile(r"The cases are written to version ([0-9]+) of the case format\.")
 _NAME = re.compile(r"[a-z0-9-]+(?:\.[a-z0-9-]+)*")
@@ -29,6 +29,10 @@ _FILE_KEYS = frozenset({"family", "about", "cases"})
 _CASE_KEYS = frozenset(
     {"id", "format", "options", "input", "octets", "value", "refused", "accepted", "written"}
 )
+# The constraints that bound a length, beside which, and beside no other, a refusal holds a count.
+LENGTHS = frozenset({"min_length", "max_length", "length"})
+# The capabilities of an answer, which a case marks and which skip no case.
+ANSWERS = frozenset({"write_reasons", "count"})
 
 Shape: TypeAlias = Callable[[Any], bool]
 """Whether a value of JSON is one that the hub's README describes."""
@@ -48,6 +52,10 @@ class Format:
     # Whether a text of it is read, and whether a value of it is written.
     reads: bool = True
     writes: bool = False
+    # The README's writer's reasons of the format, and the options every port's write takes, which
+    # a value may hold and mark no capability.
+    writer_reasons: frozenset[str] = frozenset()
+    writer_options: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -60,9 +68,10 @@ class Refused:
 
 @dataclass(frozen=True)
 class Broken:
-    """The text or its value breaks an option."""
+    """The text or its value breaks an option; a length with the count that was held to it."""
 
     constraint: str
+    count: int | None = None
 
 
 @dataclass(frozen=True)
@@ -234,8 +243,6 @@ def _case(value: Any, family: str, formats: Mapping[str, Format]) -> Case:
         _check(outcomes == {"refused"}, "it asks nothing, and does not refuse its options")
     elif source == "value":
         _check(form.writes, "its format writes no value")
-        # The writer of a time and a date-time takes the reading of Z, and no other option.
-        _check(options.keys() <= {"z_reading"}, "a case that writes a value holds an option")
         _check(outcomes in ({"refused"}, {"written"}), f"a value has {sorted(outcomes)}")
         _check(form.value(value["value"]), f"the value is {value['value']!a}")
     else:
@@ -269,7 +276,7 @@ def _case(value: Any, family: str, formats: Mapping[str, Format]) -> Case:
         octets=None if octets is None else bytes.fromhex(octets),
         value=value.get("value"),
         outcome=outcome,
-        capabilities=frozenset(_capabilities(value)),
+        capabilities=frozenset(_capabilities(value, form)),
     )
 
 
@@ -280,15 +287,23 @@ def _refusal(value: Any, form: Format, source: str | None, options: Mapping[str,
         _check(value["options"] is True, "options is not true")
         return NoFormat()
     _check(source is not None, "it asks nothing, and does not refuse its options")
-    if value.keys() == {"constraint"}:
+    if "constraint" in value:
         constraint = value["constraint"]
         _check(constraint in form.constraints, f"the format has no constraint {constraint!a}")
         _check(
             constraint in options or constraint in form.defaults, f"{constraint} is not in force"
         )
-        return Broken(constraint)
+        if constraint not in LENGTHS:
+            _check(value.keys() == {"constraint"}, f"refused has {sorted(value)}")
+            return Broken(constraint)
+        # Every library's refusal for a length carries its count, and every case of one states it.
+        _check(value.keys() == {"constraint", "count"}, f"a length refused has {sorted(value)}")
+        count = value["count"]
+        _check(type(count) is int and count >= 0, f"the count is {count!a}")
+        return Broken(constraint, count)
     _check({"reason"} <= value.keys() <= {"reason", "index"}, f"refused has {sorted(value)}")
-    _check(value["reason"] in form.reasons, f"the format has no reason {value['reason']!a}")
+    reasons = form.reasons.keys() | (form.writer_reasons if source == "value" else set())
+    _check(value["reason"] in reasons, f"the format has no reason {value['reason']!a}")
     index = value.get("index")
     _check(index is None or (type(index) is int and index >= 0), f"the index is {index!a}")
     positioned = source != "value" and form.reasons[value["reason"]]
@@ -317,15 +332,24 @@ def _is_surrogate(code_point: Any) -> bool:
     return type(code_point) is int and 0xD800 <= code_point < 0xE000
 
 
-def _capabilities(case: dict[str, Any]) -> list[str]:
-    """What the case asks that a port may be unable to."""
+def _capabilities(case: dict[str, Any], form: Format) -> list[str]:
+    """What the case asks, or states of an answer, that a port may be unable to give."""
     marks = []
     if "octets" in case:
         marks.append("octets")
     if _holds_code_points(case):
         marks.append("lone_surrogates")
-    if "value" in case and "refused" in case:
-        marks.append(case["refused"]["reason"])
+    refused = case.get("refused", {})
+    if "value" in case:
+        # A writer's reason, as named; a reason of a read that is no writer's reason marks none.
+        if refused.get("reason") in form.writer_reasons:
+            marks.append(refused["reason"])
+        if case.get("options", {}).keys() - form.writer_options:
+            marks.append("write_options")
+        if "refused" in case:
+            marks.append("write_reasons")
+    if "count" in refused:
+        marks.append("count")
     return marks
 
 

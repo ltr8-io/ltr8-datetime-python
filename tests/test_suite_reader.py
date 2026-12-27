@@ -21,15 +21,18 @@ from tests.suite_reader import (
     read_suite,
 )
 
-VERSION = "The cases are written to version 2 of the case format.\n"
+VERSION = "The cases are written to version 3 of the case format.\n"
+_INT = lambda value: type(value) is int  # noqa: E731
 FORMATS = {
     "word": Format(
         value=lambda value: isinstance(value, str),
-        options={"max": lambda value: type(value) is int, "min": lambda value: type(value) is int},
+        options={"max": _INT, "min": _INT, "max_length": _INT, "case": _INT},
         reasons={"BAD": True, "ODD": False},
-        constraints=frozenset({"max", "min"}),
+        constraints=frozenset({"max", "min", "max_length"}),
         defaults=frozenset({"max"}),
         writes=True,
+        writer_reasons=frozenset({"WIDE", "ODD"}),
+        writer_options=frozenset({"case"}),
     ),
     "test": Format(value=lambda value: isinstance(value, bool), reasons={"BAD": True}),
 }
@@ -63,6 +66,31 @@ def test_reads_each_kind_of_case(tmp_path: Path) -> None:
         {"id": "f.6", "format": "word", "value": "a", "written": "b"},
         {"id": "f.7.a-b", "format": "word", "value": "a", "refused": {"reason": "ODD"}},
         {"id": "f.8", "format": "test", "input": "a", "accepted": False},
+        {"id": "f.9", "format": "word", "value": "a", "refused": {"reason": "BAD"}},
+        {"id": "f.10", "format": "word", "value": "a", "refused": {"reason": "WIDE"}},
+        {"id": "f.11", "format": "word", "options": {"min": 2}, "value": "a", "written": "a"},
+        {"id": "f.12", "format": "word", "options": {"case": 1}, "value": "a", "written": "a"},
+        {
+            "id": "f.13",
+            "format": "word",
+            "options": {"max_length": 1},
+            "input": "abc",
+            "refused": {"constraint": "max_length", "count": 3},
+        },
+        {
+            "id": "f.14",
+            "format": "word",
+            "options": {"max_length": 1, "min": 0},
+            "value": "ab",
+            "refused": {"constraint": "max_length", "count": 2},
+        },
+        {
+            "id": "f.15",
+            "format": "word",
+            "options": {"min": 2},
+            "value": "a",
+            "refused": {"constraint": "min"},
+        },
     )
     assert _faults(tmp_path) == []
     cases = _cases(tmp_path)
@@ -75,6 +103,13 @@ def test_reads_each_kind_of_case(tmp_path: Path) -> None:
         Written("b"),
         Refused("ODD", None),
         Accepted(False, None),
+        Refused("BAD", None),
+        Refused("WIDE", None),
+        Written("a"),
+        Written("a"),
+        Broken("max_length", 3),
+        Broken("max_length", 2),
+        Broken("min"),
     ]
     assert [case.text for case in cases[:3]] == ["a", f"{LONE}a", None]
     assert cases[2].octets == b"\xff\x00"
@@ -85,8 +120,17 @@ def test_reads_each_kind_of_case(tmp_path: Path) -> None:
         [],
         [],
         [],
-        ["ODD"],
+        ["ODD", "write_reasons"],
         [],
+        # A reason of a read that is no writer's reason marks none of its own.
+        ["write_reasons"],
+        ["WIDE", "write_reasons"],
+        ["write_options"],
+        # An option that every port's write takes marks nothing.
+        [],
+        ["count"],
+        ["count", "write_options", "write_reasons"],
+        ["write_options", "write_reasons"],
     ]
 
 
@@ -144,8 +188,19 @@ GOOD: dict[str, Any] = {
         {"refused": {"reason": "BAD", "index": 0, "value": [0xD800]}},
         {"format": "test", "refused": ..., "accepted": True, "written": "a"},
         {"format": "test", "input": ..., "value": True, "refused": ..., "written": "a"},
-        # A case that writes a value holds no options: a write is asked of no format.
-        {"input": ..., "value": "a", "options": {"max": 1}, "refused": ..., "written": "a"},
+        # A count beside a constraint that bounds no length, or none beside one that does.
+        {"refused": {"constraint": "max", "count": 1}},
+        {"options": {"max_length": 1}, "refused": {"constraint": "max_length"}},
+        {"options": {"max_length": 1}, "refused": {"constraint": "max_length", "count": -1}},
+        {"options": {"max_length": 1}, "refused": {"constraint": "max_length", "count": "3"}},
+        {"options": {"max_length": 1}, "refused": {"constraint": "max_length", "count": True}},
+        {"refused": {"reason": "BAD", "index": 0, "count": 1}},
+        # A writer's reason that is no reason of a read refuses no text.
+        {"refused": {"reason": "WIDE", "index": 0}},
+        {"refused": {"reason": "WIDE"}},
+        # A value is refused with no index.
+        {"input": ..., "value": "a", "refused": {"reason": "WIDE", "index": 0}},
+        {"input": ..., "value": "a", "refused": {"reason": "BAD", "index": 0}},
     ],
 )
 def test_finds_a_case_the_contract_does_not_describe(
@@ -157,21 +212,23 @@ def test_finds_a_case_the_contract_does_not_describe(
     assert _cases(tmp_path) == []
 
 
-def test_a_value_is_read_with_no_options_and_a_text_with_them(tmp_path: Path) -> None:
+def test_a_value_is_written_under_its_options(tmp_path: Path) -> None:
     value = {"input": ..., "value": "a", "refused": ..., "written": "a"}
     case = {key: v for key, v in (GOOD | value).items() if v is not ...}
-    _write(tmp_path, case)
+    _write(tmp_path, case | {"options": {"max": 1}})
     assert _faults(tmp_path) == []
-    assert len(_cases(tmp_path)) == 1
-    with_options = case | {"options": {"max": 1}}
-    _write(tmp_path, with_options)
+    (read,) = _cases(tmp_path)
+    assert read.options == {"max": 1}
+    assert read.capabilities == {"write_options"}
+    # An option the format does not take is a fault of a value as of a text.
+    _write(tmp_path, case | {"options": {"most": 1}})
     assert _faults(tmp_path) != []
 
 
 def test_reads_the_version_first(tmp_path: Path) -> None:
     for readme, fault in (
-        (VERSION.replace("2", "3"), "the suite is of version 3, and this reader reads 2"),
-        ("No version.\n", "the suite's README states no version, and this reader reads 2"),
+        (VERSION.replace("3", "2"), "the suite is of version 2, and this reader reads 3"),
+        ("No version.\n", "the suite's README states no version, and this reader reads 3"),
         # The contract names the line too, after the hub's own, and does not state a version by it.
         (f"<!-- common: begin -->\n{VERSION}", "the suite's README states no version, and this"),
     ):
