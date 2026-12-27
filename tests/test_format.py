@@ -289,6 +289,86 @@ def test_a_quiet_read_and_the_check_call_no_refusal_and_make_no_exception() -> N
     assert refusal.calls == 0
 
 
+# Fields of a date that no calendar holds, within every bound of a format of no option, and those
+# about them that it holds: year 0000 is a leap year, and so is 2000, and 1900 is not.
+_NO_DATE: list[tuple[Any, ...]] = [
+    (2023, 2, 29),
+    (2023, 2, 30),
+    (2024, 2, 30),
+    (1900, 2, 29),
+    (2023, 4, 31),
+    (2023, 6, 31),
+    (2023, 9, 31),
+    (2023, 11, 31),
+    (2023, 1, 32),
+    (2023, 12, 32),
+    (2023, 1, 0),
+    (2023, 0, 1),
+    (2023, 13, 1),
+    (2023, -1, 1),
+    (2023, 1, -1),
+]
+_DATES: list[tuple[Any, ...]] = [
+    (2024, 2, 29),
+    (2000, 2, 29),
+    (0, 2, 29),
+    (2023, 4, 30),
+    (2023, 1, 31),
+    (2023, 12, 31),
+]
+# Fields of a clock that make no time, and the edges of each that make one.
+_NO_CLOCK: list[tuple[Any, ...]] = [
+    (24, 0, 0, 0, 0, False),
+    (-1, 0, 0, 0, 0, False),
+    (0, 60, 0, 0, 0, False),
+    (0, 0, 60, 0, 0, False),
+    (0, 0, -1, 0, 0, False),
+    (0, 0, 0, 10**9, 0, False),
+    (0, 0, 0, -1, 0, False),
+    (0, 0, 0, 0, 1440, False),
+    (0, 0, 0, 0, -1440, False),
+    (0, 0, 0, 0, 60, True),
+]
+_CLOCKS: list[tuple[Any, ...]] = [
+    (23, 59, 59, 999_999_999, 1439, False),
+    (0, 0, 0, 0, -1439, False),
+    (0, 0, 0, 0, 0, True),
+]
+
+
+def test_a_check_of_fields_is_false_of_fields_the_calendar_or_the_clock_holds_no_value_of() -> None:
+    # Each format of no option holds every date of the years 0000 to 9999 and every time, so a
+    # check that is false of these is false by the calendar or the clock alone, and the write raises
+    # the ``ValueError`` of its own that the check stands for.
+    for fields in _NO_DATE:
+        assert DateFormat.STANDARD.is_writable_value(*fields) is False, fields
+        with pytest.raises(ValueError, match="month"):
+            DateFormat.STANDARD.write_value(*fields)
+        for clock in _CLOCKS[:1]:
+            assert DateTimeFormat.STANDARD.is_writable_value(*fields, *clock) is False, fields
+            with pytest.raises(ValueError, match="month"):
+                DateTimeFormat.STANDARD.write_value(*fields, *clock)
+    for clock in _NO_CLOCK:
+        assert TimeFormat.STANDARD.is_writable_value(*clock) is False, clock
+        with pytest.raises(ValueError, match=" is "):
+            TimeFormat.STANDARD.write_value(*clock)
+        assert DateTimeFormat.STANDARD.is_writable_value(2024, 2, 29, *clock) is False, clock
+        with pytest.raises(ValueError, match=" is "):
+            DateTimeFormat.STANDARD.write_value(2024, 2, 29, *clock)
+    # And true of the fields about them, which each write writes.
+    for fields in _DATES:
+        assert DateFormat.STANDARD.is_writable_value(*fields) is True, fields
+        year, month, day = fields
+        written = f"{year:04d}-{month:02d}-{day:02d}"
+        assert DateFormat.STANDARD.write_value(*fields) == written
+        for clock in _CLOCKS:
+            assert DateTimeFormat.STANDARD.is_writable_value(*fields, *clock) is True
+            assert DateTimeFormat.STANDARD.write_value(*fields, *clock).startswith(f"{written}T")
+    for clock in _CLOCKS:
+        assert TimeFormat.STANDARD.is_writable_value(*clock) is True, clock
+        TimeFormat.STANDARD.write_value(*clock)
+
+
 @contextmanager
 def _no_exception_raised() -> Iterator[None]:
     # Every exception raised in a frame of Python is an event of the tracer, caught or not. The

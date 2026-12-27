@@ -817,14 +817,15 @@ def _judge_accepted(case: Case, accepted: Accepted) -> list[str]:
     if written != accepted.written:
         failures.append(f"written: {written!a}, and not {accepted.written!a}")
     # The format writes the value under the case's options. A write is held to the lengths, which
-    # judge the text it writes: one that they refuse is refused for its length.
+    # judge the text it writes: one that they refuse is refused for its length, the code points of
+    # that text its count, and the case's figure, or the default, its bound.
     wanted: tuple[object, ...] = ("written", accepted.written)
     if case.format in _COUNTED and accepted.written is not None:
         size = len(accepted.written)
-        if size > fmt.max_length:
-            wanted = ("broken", "MAX_LENGTH")
-        elif size < fmt.min_length:
-            wanted = ("broken", "MIN_LENGTH")
+        if size > length_bound(case, "MAX_LENGTH"):
+            wanted = length_refused(case, "MAX_LENGTH", size)
+        elif size < length_bound(case, "MIN_LENGTH"):
+            wanted = length_refused(case, "MIN_LENGTH", size)
     for name, write in _writes(case, fmt, value):
         answer = _answer(case.format, write)
         if answer != wanted:
@@ -897,6 +898,9 @@ def _expected(case: Case, start: int) -> tuple[object, ...]:
             return (kind, reason, None if index is None else index + start)
         case Broken(constraint):
             # The suite names the option as the port takes it, and the port names it as a reason is.
+            # A length's count is the text's code points, and its bound the case's or the default.
+            if constraint.upper() in _LENGTHS:
+                return length_refused(case, constraint.upper(), code_points_of(case))
             return ("broken", constraint.upper())
         case Accepted(value):
             # The conversion of a count to a date-time is asked of the writer's judgement alone.
@@ -908,19 +912,54 @@ def _frozen(value: Mapping[str, Any]) -> tuple[object, ...]:
     return tuple(sorted(value.items()))
 
 
+_LENGTHS = ("MIN_LENGTH", "MAX_LENGTH")
+# The bound of a length where a case sets none: the contract's default of each.
+_LENGTH_DEFAULTS = {"min_length": 0, "max_length": 64}
+
+
+def code_points_of(case: Case) -> int:
+    """
+    The code points of the case's text, which a read's refusal for a length counts: those of the
+    ``str``, or of what the octets decode to, each maximal subpart of an ill-formed sequence one, as
+    the decoder's U+FFFD stands for it. A range of a larger text counts the range alone, which is
+    the case's text, so the count is the same however the text is asked.
+    """
+    if case.text is not None:
+        return len(case.text)
+    if case.octets is None:
+        raise AssertionError(f"{case.id} has no text to count")
+    return len(case.octets.decode("utf-8", "replace"))
+
+
+def length_bound(case: Case, constraint: str) -> int:
+    """The figure a length refusal is held to: the case's option, or the contract's default."""
+    name = constraint.lower()
+    figure = case.options.get(name, _LENGTH_DEFAULTS[name])
+    if type(figure) is not int:
+        raise AssertionError(f"{case.id}: {name} is no integer")
+    return figure
+
+
+def length_refused(case: Case, constraint: str, count: int) -> tuple[object, ...]:
+    """The answer of a refusal for a length: the constraint, the count, and the bound in force."""
+    if constraint not in _LENGTHS:
+        raise AssertionError(f"{constraint} is no length")
+    return ("broken", constraint, count, length_bound(case, constraint))
+
+
 def _broken(error: DateTimeConstraintError | SpanConstraintError) -> tuple[object, ...]:
-    """A constraint, whose count is on the side of the bound that a length names, and None on any
-    other constraint: the suite states no count yet, so the runner asks that much."""
+    """
+    A constraint as the runner compares it: a length's with its count and its bound, each compared
+    exactly with the case's, and any other with neither, whose count and bound are None.
+    """
     count, bound = error.count, error.bound
-    if error.constraint not in ("MIN_LENGTH", "MAX_LENGTH"):
+    if error.constraint not in _LENGTHS:
         if (count, bound) != (None, None):
             return ("raised", f"a count of {count!r} and a bound of {bound!r} on no length")
         return ("broken", error.constraint)
     if type(count) is not int or type(bound) is not int:
         return ("raised", f"a length refusal of count {count!r} and bound {bound!r}")
-    if not (count < bound if error.constraint == "MIN_LENGTH" else count > bound):
-        return ("raised", f"a count of {count}, which {error.constraint} {bound} admits")
-    return ("broken", error.constraint)
+    return ("broken", error.constraint, count, bound)
 
 
 def _answer(fmt: str, call: Read, *given: Any, raising: bool = True) -> tuple[object, ...]:
@@ -1376,6 +1415,88 @@ def test_finds_a_wrong_constraint() -> None:
     # A read that is a refusal of the options, in place of one that is read.
     for case in _first_and_last(_is(Accepted, options=True)):
         _fails(case, replace(case, outcome=Broken("max_length")), FLIPPED)
+
+
+def _plant_length(
+    monkeypatch: pytest.MonkeyPatch, side: str, change: Callable[[int, int], tuple[int, int]]
+) -> None:
+    """
+    The library's own refusal of a length, of a read or of a write of each format that has one,
+    handed the count and the bound that ``change`` makes of the right ones: a wrong answer planted
+    in the library, which the runner must see.
+    """
+    for kind in (DurationFormat, PeriodFormat, EpochSecondsFormat):
+        refusal = type(getattr(kind, f"DEFAULT_{side}_REFUSAL"))
+        right = refusal.length
+
+        def length(self: Any, *handed: Any, right: Any = right) -> Exception:
+            *before, count, bound = handed
+            return right(self, *before, *change(count, bound))  # type: ignore[no-any-return]
+
+        monkeypatch.setattr(refusal, "length", length)
+
+
+_WRONG_FIGURES: dict[str, Callable[[int, int], tuple[int, int]]] = {
+    "a count one more": lambda count, bound: (count + 1, bound),
+    "a count one less": lambda count, bound: (count - 1, bound),
+    "a bound one more": lambda count, bound: (count, bound + 1),
+    "a bound one less": lambda count, bound: (count, bound - 1),
+}
+
+
+def _length_of(case: Case) -> str | None:
+    """The length a case's text is refused for, or None."""
+    if isinstance(case.outcome, Broken) and case.outcome.constraint in _LENGTH_DEFAULTS:
+        return case.outcome.constraint
+    return None
+
+
+def _spelt_out_of_bounds(case: Case) -> bool:
+    """A case whose text is read and whose ``written`` breaks a length, so its write is refused."""
+    if not isinstance(case.outcome, Accepted) or case.format not in _COUNTED:
+        return False
+    size = len(case.outcome.written or "")
+    return not length_bound(case, "MIN_LENGTH") <= size <= length_bound(case, "MAX_LENGTH")
+
+
+@pytest.mark.parametrize("wrong", _WRONG_FIGURES)
+def test_finds_a_wrong_count_and_a_wrong_bound_of_a_length_read_and_written(
+    wrong: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Each true case passes before the plant, and the report is made before it.
+    report = _report()
+    refused = [c for c in _cases() if _length_of(c) is not None]
+    reads: list[Case] = []
+    for fmt in _COUNTED:
+        for name in _LENGTH_DEFAULTS:
+            of = [c for c in refused if c.format == fmt and _length_of(c) == name]
+            assert of, (fmt, name)
+            reads += [of[0], of[-1]]
+    octets = [c for c in refused if c.octets is not None]
+    assert octets
+    reads += [octets[0], octets[-1]]
+    writes = [c for c in _cases() if _spelt_out_of_bounds(c)]
+    assert {c.format for c in writes} == set(_COUNTED)
+    assert all(report.failed.get(c.id) is None for c in reads + writes)
+
+    with monkeypatch.context() as planted:
+        _plant_length(planted, "READ", _WRONG_FIGURES[wrong])
+        for case in reads:
+            failed = run_suite({"planted.json": Family(cases=[case])}).failed
+            assert _prefixes(failed.get(case.id, [])) == READ, (wrong, case.id, failed)
+    with monkeypatch.context() as planted:
+        _plant_length(planted, "WRITE", _WRONG_FIGURES[wrong])
+        for case in writes:
+            failed = run_suite({"planted.json": Family(cases=[case])}).failed
+            assert _prefixes(failed.get(case.id, [])) == {"written"}, (wrong, case.id, failed)
+        # A text refused for its length is refused so by its write as given, with the same figures.
+        for case in reads:
+            if case.text is None:
+                continue
+            failed = run_suite({"planted.json": Family(cases=[case])}).failed
+            lines = failed.get(case.id, [])
+            assert lines, (wrong, case.id)
+            assert all("write_str" in line for line in lines), (wrong, case.id, failed)
 
 
 def _makes_a_format(fmt: str, options: dict[str, Any]) -> bool:
