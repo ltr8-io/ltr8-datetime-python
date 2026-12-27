@@ -30,6 +30,10 @@ SpanReason: TypeAlias = Literal[
 ]
 # A minor version may add a limit; a caller that matches every limit keeps a default arm.
 Limit: TypeAlias = Literal["FRACTION_LENGTH", "MAGNITUDE", "MONTHS_RANGE"]
+# A minor version may add a reason; a caller that matches every reason keeps a default arm.
+DateTimeTextReason: TypeAlias = Literal["YEAR"]
+# A minor version may add a reason; a caller that matches every reason keeps a default arm.
+SpanTextReason: TypeAlias = Literal["MAGNITUDE", "MONTHS_RANGE"]
 # A minor version may add a constraint; a caller that matches every constraint keeps a default arm.
 Constraint: TypeAlias = Literal[
     "MIN_LENGTH",
@@ -45,18 +49,21 @@ Constraint: TypeAlias = Literal[
 
 class DateTimeParserError(ValueError):
     """
-    Raised by every read of a date, a time or a date-time that refuses, and by a parser that
-    refuses a value. It is always a ``DateTimeSyntaxError``, a ``DateTimeConstraintError`` or a
-    ``DateTimeLimitError``, and no other. A later version may add a kind, so a caller keeps a
-    default arm.
+    Raised by the library's refusal of every read of a date, a time or a date-time that refuses,
+    and of every write that its options refuse. It is always a ``DateTimeSyntaxError``, a
+    ``DateTimeConstraintError`` or a ``DateTimeLimitError``, and no other. A later version may add
+    a kind, so a caller keeps a default arm. Its name is the one released with the parsers, which
+    the formats replace; it is kept, so that a caller's ``except`` still holds.
     """
 
 
 class SpanParserError(ValueError):
     """
-    Raised by every read of a duration or a period that refuses, and by a parser that refuses a
-    value. It is always a ``SpanSyntaxError``, a ``SpanConstraintError`` or a ``SpanLimitError``,
-    and no other. A later version may add a kind, so a caller keeps a default arm.
+    Raised by the library's refusal of every read of a duration or a period that refuses, and of
+    every write that its options refuse. It is always a ``SpanSyntaxError``, a
+    ``SpanConstraintError`` or a ``SpanLimitError``, and no other. A later version may add a kind,
+    so a caller keeps a default arm. Its name is the one released with the parsers, which the
+    formats replace; it is kept, so that a caller's ``except`` still holds.
     """
 
 
@@ -138,14 +145,15 @@ class SpanSyntaxError(SpanParserError):
 
 class DateTimeConstraintError(DateTimeParserError):
     """
-    Raised when a parser reads a date, a time or a date-time that its options refuse. The refusal
-    holds nothing of the text and no value: a caller who wants the value reads the text with no
-    option on it and asks ``violation`` of the parser.
+    Raised when a format reads or writes a date, a time or a date-time that its options refuse.
+    The refusal holds nothing of the text and no value: a caller who wants the value reads the text
+    with a format of no option on it, and asks ``is_writable_`` of the value of the format that has
+    the options, or makes the format with a refusal of their own, which is handed the text.
 
     Attributes:
         constraint: The option broken, one of ``'FRACTION_DIGITS'``, ``'MIN'``,
             ``'EXCLUSIVE_MIN'``, ``'MAX'`` and ``'EXCLUSIVE_MAX'``.
-        bound: The figure a length was held to. A parser of a date, a time or a date-time has no
+        bound: The figure a length was held to. A format of a date, a time or a date-time has no
             length option, so it is ``None``.
     """
 
@@ -163,11 +171,12 @@ class DateTimeConstraintError(DateTimeParserError):
 
 class SpanConstraintError(SpanParserError):
     """
-    Raised when a text is of fewer code points than the ``min_length`` of a parser or of more
-    than its ``max_length``, or than the default maximum where none is set, and when a duration or
-    a period that a parser reads is one that its other options refuse. The refusal holds nothing of
-    the text and no value: a caller who wants the value reads the text with no option on it and
-    asks ``violation`` of the parser.
+    Raised when a text, read or written, is of fewer code points than the ``min_length`` of a
+    format or of more than its ``max_length``, or than the default maximum where none is set, and
+    when a duration or a period that a format reads or writes is one that its other options refuse.
+    The refusal holds nothing of the text and no value: a caller who wants the value reads the text
+    with a format of no option on it, and asks ``is_writable_`` of the value of the format that has
+    the options, or makes the format with a refusal of their own, which is handed the text.
 
     Attributes:
         constraint: The option broken. ``'MAX_LENGTH'`` is also the default maximum, where no
@@ -249,6 +258,72 @@ class SpanLimitError(SpanParserError):
 
     def __str__(self) -> str:
         return str(self.args[0])
+
+
+class DateTimeTextError(ValueError):
+    """
+    Raised by a format's write, by default, where the fields given to ``write_value`` make a date
+    or a date-time that the form has no text for. It is no ``DateTimeParserError``: no text was
+    read. It holds nothing of the value, and ``str(error)`` is safe to log.
+
+    Attributes:
+        reason: Why: ``'YEAR'``, a year outside 0000 to 9999, which the form's four digits cannot
+            write.
+    """
+
+    reason: DateTimeTextReason
+
+    def __init__(self, message: str, reason: DateTimeTextReason) -> None:
+        super().__init__(message, reason)
+        self.reason = reason
+
+    def __str__(self) -> str:
+        return str(self.args[0])
+
+
+class SpanTextError(ValueError):
+    """
+    Raised by a format's write, by default, where the count given to ``write_int`` or
+    ``write_value`` is a duration or a period that the library has no text for. It is no
+    ``SpanParserError``: no text was read. It holds nothing of the value, and ``str(error)`` is
+    safe to log.
+
+    Attributes:
+        reason: Why.
+
+            - ``'MAGNITUDE'``: a duration past 2^63 - 1 nanoseconds either side of zero.
+            - ``'MONTHS_RANGE'``: a period outside -2147483648 to 2147483647 months.
+    """
+
+    reason: SpanTextReason
+
+    def __init__(self, message: str, reason: SpanTextReason) -> None:
+        super().__init__(message, reason)
+        self.reason = reason
+
+    def __str__(self) -> str:
+        return str(self.args[0])
+
+
+def date_time_unwritable(reason: DateTimeTextReason) -> DateTimeTextError:
+    """The refusal of a value that the form has no text for."""
+    return DateTimeTextError(_DATE_TIME_TEXT_MESSAGES[reason], reason)
+
+
+def span_unwritable(reason: SpanTextReason) -> SpanTextError:
+    """The refusal of a count that the library has no text for."""
+    return SpanTextError(_SPAN_TEXT_MESSAGES[reason], reason)
+
+
+_DATE_TIME_TEXT_MESSAGES: dict[DateTimeTextReason, str] = {
+    "YEAR": "the value has no RFC 3339 text: its year is outside 0000 to 9999",
+}
+_SPAN_TEXT_MESSAGES: dict[SpanTextReason, str] = {
+    "MAGNITUDE": "the value has no text of the form: its magnitude is past 2^63 - 1 nanoseconds",
+    "MONTHS_RANGE": (
+        "the value has no text of the form: its months are outside -2147483648 to 2147483647"
+    ),
+}
 
 
 def syntax(reason: DateTimeReason, at: int) -> DateTimeSyntaxError:

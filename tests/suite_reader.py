@@ -66,8 +66,8 @@ class Broken:
 
 
 @dataclass(frozen=True)
-class NoParser:
-    """The options make no parser."""
+class NoFormat:
+    """The options make no format."""
 
 
 @dataclass(frozen=True)
@@ -85,7 +85,7 @@ class Written:
     text: str
 
 
-Outcome: TypeAlias = Refused | Broken | NoParser | Accepted | Written
+Outcome: TypeAlias = Refused | Broken | NoFormat | Accepted | Written
 
 
 @dataclass(frozen=True)
@@ -278,7 +278,7 @@ def _refusal(value: Any, form: Format, source: str | None, options: Mapping[str,
     if value.keys() == {"options"}:
         _check(source is None, "it refuses its options, and asks something")
         _check(value["options"] is True, "options is not true")
-        return NoParser()
+        return NoFormat()
     _check(source is not None, "it asks nothing, and does not refuse its options")
     if value.keys() == {"constraint"}:
         constraint = value["constraint"]

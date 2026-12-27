@@ -43,13 +43,12 @@ import sys
 
 import ltr8.datetime
 from ltr8.datetime import (
-    Date,
+    DateFormat,
+    DateTimeFormat,
     DateTimeParserError,
     DateTimeSyntaxError,
-    Duration,
-    DurationParser,
-    OffsetDateTime,
-    Period,
+    DurationFormat,
+    PeriodFormat,
     SpanSyntaxError,
 )
 
@@ -57,27 +56,31 @@ installed = pathlib.Path(ltr8.datetime.__file__).resolve()
 if not installed.is_relative_to(pathlib.Path(sys.prefix).resolve()):
     sys.exit(f"imported from {installed}, not from the environment")
 
-moment = OffsetDateTime.parse("2026-01-31T23:59:59Z")
+moment = DateTimeFormat.STANDARD.read_offset_date_time("2026-01-31T23:59:59Z")
 if str(moment) != "2026-01-31T23:59:59Z" or moment.year != 2026:
     sys.exit(f"wrong date-time {moment!r}")
-if str(Duration.parse("P3W")) != "PT504H" or str(Period.parse("P12M")) != "P1Y":
-    sys.exit("wrong span text")
-if str(Date.parse("0000-02-29")) != "0000-02-29":
-    sys.exit("year 0 was not read")
-if DurationParser(max_length=3).is_valid("PT10S"):
+if DateTimeFormat.STANDARD.write_offset_date_time(moment) != "2026-01-31T23:59:59Z":
+    sys.exit("wrong date-time written")
+if DurationFormat.STANDARD.write_int(DurationFormat.STANDARD.read_int("P3W")) != "PT504H":
+    sys.exit("wrong duration text")
+if PeriodFormat.STANDARD.write_period(PeriodFormat.STANDARD.read_period("P12M")) != "P1Y":
+    sys.exit("wrong period text")
+if str(DateFormat.STANDARD.read_date(bytearray(b"0000-02-29"))) != "0000-02-29":
+    sys.exit("year 0 was not read from octets")
+if DurationFormat(max_length=3).is_valid("PT10S"):
     sys.exit("a text past max_length was read")
 try:
-    DurationParser(max_length=4).parse("PT\U0001f600S")
+    DurationFormat(max_length=4).read_duration("PT\U0001f600S")
 except DateTimeParserError:
     sys.exit("wrong error")
 except SpanSyntaxError:
     pass
 else:
     sys.exit("a character beyond ASCII was read")
-if DurationParser(max_length=3).is_valid("PT\U0001f600S") or not DurationParser(max_length=4).is_valid("PT0S"):
+if DurationFormat(max_length=3).is_valid("PT\U0001f600S") or not DurationFormat(max_length=4).is_valid("PT0S"):
     sys.exit("a length was not counted in code points")
 try:
-    Date.parse("2026-02-30")
+    DateFormat.STANDARD.read_date("2026-02-30")
 except DateTimeSyntaxError as error:
     if (error.reason, error.index) != ("DAY", 8):
         sys.exit(f"refused for {error.reason} at {error.index}")

@@ -5,18 +5,21 @@ code points. Every module but `__init__.py` is private:
 
 | File | What it holds |
 |---|---|
-| `_scan.py` | The reads: the range that `pos` and `endpos` give, the order the contract judges in, the form of a date, a time and a date-time, the state machine of a duration and a period, and the refusal of a text |
-| `_values.py` | `Date`, `OffsetTime`, `OffsetDateTime`, `Duration`, `Period`, the conversions to and from the host's types, and `compare_times` and `compare_date_times` |
-| `_parsers.py` | The five parsers, the options' validation and equality, and the judgement of a value by the options |
+| `_scan.py` | The reads of a `str` or a view of octets: the order the contract judges in, the form of a date, a time and a date-time, the state machine of a duration and a period, and the fault of a text, answered as a value and never raised |
+| `_values.py` | `Date`, `OffsetTime`, `OffsetDateTime`, `Duration`, `Period`, the conversions to and from the host's types, `compare_times` and `compare_date_times`, the canonical text of each, and the judging of a write's fields |
+| `_options.py` | The range that `pos` and `endpos` give, the octets taken and the view of them, the options' validation, and the bounds judged as a value |
+| `_formats.py` | The five formats: their reads, their writes, their refusals and the library's defaults of them, equality, `repr` and pickle |
 | `_calendar.py` | The days of a month, with year 0 a leap year, and the days from a civil date |
 | `_errors.py` | The refusals, the types of their values, and their messages, which hold numbers alone |
 
 **The values are the library's own.** The host's `datetime` begins at year 1, holds no digit past
 the microsecond, and has no duration of years and months, so no host type holds a value of the
 standards exactly. A conversion goes to and from the host's types and refuses what they cannot hold
-(`test_conversions.py`). The text is a `str`, and no read takes `bytes`. The port reads the grammar
-itself and uses the host for nothing that judges a character: its one pattern is `[0-9]*`, run along
-the text, and an `int` is made only of a run already found to be ASCII's digits.
+(`test_conversions.py`). The text is a `str` or octets, `bytes`, a `bytearray` or a `memoryview`,
+which is read in place through a view released before the read answers. The port reads the grammar
+itself and uses the host for nothing that judges a character: its patterns are `[0-9]*` and `0*`,
+of a `str` and of octets, run along the text, and an `int` is made only of a run already found to
+be ASCII's digits.
 
 `README.md` is the account a consumer reads. Outstanding work is the hub's issues, and this
 repository keeps no list of its own.
@@ -31,8 +34,7 @@ the flow across repositories. The hub holds what every port shares:
   answers. The tests here read it at the hub commit `SUITE_PIN` names;
 - `docs/surface.md`, each public name in each language;
 - `docs/differences.md`, the differences between ports that are deliberate, and the capabilities a
-  port lacks. This port lacks `octets`, `YEAR`, `MAGNITUDE` and `MONTHS_RANGE`, and 502 cases are
-  skipped;
+  port lacks. This port lacks none, and no case is skipped;
 - `docs/releasing.md`, the rules every release keeps.
 
 Three of the project's rules bear on every change here:
@@ -151,9 +153,11 @@ author, by the owner's word.
   `chr(0xD800)`.
 - An internal contradiction is an explicit `raise AssertionError(...)`, never an `assert` statement
   in `src/`, which `python -O` strips.
-- A refusal is raised where it is made, and never held by a name of the frame that raises it: the
-  error, its traceback and the frame would be a cycle that waits for the collector. It is raised
-  outside any `except` block, so that no `__context__` holds the text.
+- A fault is found by the scan as a value, and the refusal is made of it by the format's refusal
+  object and raised where it is made, never held by a name of the frame that raises it: the error,
+  its traceback and the frame would be a cycle that waits for the collector. It is raised outside
+  any `except` block, so that no `__context__` holds the text. A quiet read and a check make no
+  exception at all.
 - No pattern has a group, a look, a branch, a possessive or atomic run or a class of the host's
   (`\d`, `\s`, `\w`, `$`, `re.IGNORECASE`).
 - 100 columns, prose and code, tables and URLs excepted. `ruff format` wraps no comment.
@@ -165,13 +169,14 @@ author, by the owner's word.
 Each is easy to break silently; the test that holds it is named, and was seen to fail with the rule
 broken.
 
-- **Every case of the suite is asked, and passes**: 5,364 at the pin, of which 4,862 are run and
-  502 skipped: the 488 of `octets` and the 14 that state a value of `YEAR`, `MAGNITUDE` or
-  `MONTHS_RANGE` for a writer to refuse. The count of each file is asserted
+- **Every case of the suite is asked, and passes**: 5,364 at the pin, every one run and none
+  skipped: the 488 of `octets` as a `bytearray`, and the 14 that state fields of `YEAR`,
+  `MAGNITUDE` or `MONTHS_RANGE` for `write_value` to refuse. The count of each file is asserted
   (`test_conformance_suite.py::test_answers_every_case` and `::test_asks_every_case_there_is`).
-  Each is asked of the plain read, of a parser made with its options or with none, of the read that
-  answers None, of the one that answers whether, of a range of a larger text, of the judgement of
-  the value by the options, and of the writer
+  Each is asked of every read of the format of no option and of one made with the case's options,
+  to the value, to the fields, to a span's count and of the text as given, of the read that answers
+  None, of the one that answers whether, of a range of a larger text, of the UTF-8 of a `str` as
+  octets, of the judgement of the value by the options through the write, and of every write
   (`::test_asks_the_writer_of_every_accepted_case_and_every_value`). A case is never changed to fit
   the port. The seven cases of an option below 0 are run, and each is refused.
 - **A suite that is not fetched, or is of another commit, fails** and never skips
@@ -206,8 +211,8 @@ broken.
   test_a_time_or_date_time_has_no_limit_of_length_but_its_fraction_is_refused_by_length`,
   `test_costs.py::test_the_memory_of_a_read_does_not_follow_the_length_of_the_text`).
 - **A read holds the memory its README row states**, the same for a text of 12 octets as one of 10
-  million, and nothing that `scripts/measure.py` searches for peaks higher than its dearest text
-  (`test_costs.py`, each test). Each figure of the README's tables is held within 5% or 0.4 KB.
+  million, and nothing that `scripts/measure.py` searches for peaks more than 64 bytes higher than
+  its dearest text (`test_costs.py`, each test). Each figure of the README's tables is held within 5% or 0.4 KB.
 - **No pattern has a group, a look, a possessive run or a class of the host's, and none names a
   character beyond `~`** (`test_host.py::
   test_the_patterns_of_the_library_have_no_group_look_or_possessive_run`), and the guard finds each
@@ -249,25 +254,31 @@ broken.
 - **`Z` is the unknown offset by default, and `z_reading` moves it** (ltr8-datetime#24). Under
   `"rfc9557"`, the default, `Z`, `z` and `-00:00` are the unknown offset and `+00:00` a known 0;
   under `"rfc3339"`, `Z`, `z` and `+00:00` are a known 0 and `-00:00` the unknown offset. The
-  reading is an option of the time's and the date-time's parser and an argument of `text`, and
+  reading is an option of the time's and the date-time's format and an argument of `text`, and
   `str()` is `text()`. A value keeps no reading. It moves no refusal and no order. A host's `time`
   or `datetime` holds no mark, so `from_time` and `from_datetime` take `zero_offset` as a required
   keyword and decide a zero offset neither way (`test_z_reading.py`, the suite's
   `choice-z-reading`).
 - **A conversion refuses a value that would lose a digit or a year**
   (`test_conversions.py`, each test).
-- **Two parsers made of the same options, once resolved, are equal**, and equal parsers answer
-  every text alike, with one hash, one `repr` and one pickle, and an option given what unset is is
-  no option (`test_options.py::test_an_option_at_its_default_is_the_same_as_unset`,
-  `::test_equal_parsers_answer_alike`,
-  `::test_a_parser_is_immutable_final_and_pickles_whole`). Options that make no parser are refused
-  (`::test_options_that_make_no_parser`, `::test_options_that_make_no_parser_of_a_length`).
+- **Two formats made of the same options and refusals, once resolved, are equal**, and equal
+  formats answer every text alike, with one hash, one `repr` and one pickle, and an option given
+  what unset is is no option (`test_options.py::test_an_option_at_its_default_is_the_same_as_unset`,
+  `::test_equal_formats_answer_alike`,
+  `::test_a_format_is_immutable_final_and_pickles_whole`). Options that make no format are refused
+  (`::test_options_that_make_no_format`, `::test_options_that_make_no_format_of_a_length`).
+- **A refusal of the caller's is handed what its protocol names**, the very text given and the range
+  of a read, and text and never the value of a write; a quiet read and a check call none and make
+  no exception; what a format writes it reads back to the same fields, and a write refuses where a
+  read would; a value function is called once, and None from it is a `TypeError`; octets are read
+  in place and let go (`test_format.py`, each test).
 - **The bounds of a time are the time of day at UTC and of a date-time the instant**, and the
   options are judged in the contract's order (`test_options.py::
   test_a_time_bound_is_the_time_of_day_at_utc_and_a_date_time_bound_is_the_instant`,
   `::test_the_judgement_names_the_first_option_broken_in_the_order_of_the_contract`).
-- **A text is a `str`**, and `bytes` is a `TypeError`, also from a read whose name begins `try_`
-  (`test_ranges.py::test_a_text_that_is_no_str_is_a_type_error`). The text is positional only and a
+- **A text is a `str` or octets**, and any other type, a view of items wider than an octet or a
+  view that is not contiguous is a `TypeError`, also from a read whose name begins `try_`
+  (`test_ranges.py::test_octets_are_read_as_the_text_and_another_type_is_a_type_error`). The text is positional only and a
   position is an integer (`test_surface.py::
   test_the_reads_take_the_text_by_place_and_the_range_by_either`,
   `test_ranges.py::test_a_position_that_is_no_int_is_a_type_error`).
@@ -282,8 +293,8 @@ broken.
   `from __future__ import annotations` (`::test_no_module_postpones_its_annotations`).
 - **The wheel holds nothing outside `ltr8/datetime/`** (`scripts/smoke.sh`), and `ltr8` is a
   namespace package (`test_surface.py::test_is_published_in_a_namespace_package`).
-- **The public surface is exactly what `test_surface.py` lists** (`::test_publishes_these_names`
-  and `::test_publishes_these_members`).
+- **The public surface is exactly what `test_surface.py` lists** (`::test_publishes_these_names`,
+  `::test_a_value_publishes_these_members` and `::test_a_format_publishes_these_members`).
 - **The README's examples answer as they are written, and its figures of the limits and of the suite
   are held** (`test_readme.py`).
 
@@ -296,25 +307,31 @@ These are this port's own choices, in Python's idiom.
   the fields and makes the value again by its constructor, so it cannot make one that a read could
   not.
 - A value is made by its constructor as well as by a read, which raises `ValueError` where a field
-  is out of range (so the writer cannot be asked to write a year past 9999, a duration past
-  2^63 - 1 nanoseconds or a period past 32 bits of months, and the port lacks the capabilities
-  `YEAR`, `MAGNITUDE` and `MONTHS_RANGE`) and `TypeError` where a field is not an `int`.
+  is out of range and `TypeError` where a field is not an `int`. `write_value` and a span's
+  `write_int` take fields that no value holds, a year past 9999, a duration past 2^63 - 1
+  nanoseconds or a period past 32 bits of months, and refuse them through the write refusal's
+  `unwritable`, as `DateTimeTextError` or `SpanTextError` by default, so the port has the
+  capabilities `YEAR`, `MAGNITUDE` and `MONTHS_RANGE`. A field that is of no date or time at all, a
+  month 13, is a `ValueError` of the caller's, raised before any refusal.
 - `==` compares the fields. `<` is defined for `Date`, `Duration` and `Period`; the order of two
   times or two date-times is `compare_times` and `compare_date_times`, and `epoch_nanoseconds()`
   gives the instant of a date-time.
-- A bound of a parser is a value, and not a text. A parser holds its options resolved, with
-  `max_length` 64, `min_length` 0 and `fraction_digits` 9 where unset, so that equality, hash,
-  `repr` and pickle follow, and two parsers made of the same options, once resolved, are equal.
-  `repr` shows only what differs from the default.
+- A format is one of five final classes, the constructor its builder, every option by keyword, and
+  `STANDARD` the one of none. A bound is a value, and not a text. A format holds its options
+  resolved, with `max_length` 64, `min_length` 0 and `fraction_digits` 9 where unset, so that
+  equality, hash, `repr` and pickle follow. `repr` shows only what differs from the default.
+- A read is named for the library's type it answers, and there is no read to a host type: the
+  host's `date`, `time`, `datetime` and `timedelta` would each refuse a text the format reads, and
+  the conversion beside the value is the caller's.
 - A refusal holds no value, as the project's rule has it: where the hub's `surface.md` lists
   `error.value`, this port gives none, and the caller reads the text with no option on the value and
-  asks `parser.violation(value)`.
+  asks `is_writable_` of the value, or makes a refusal of their own, which is handed the text.
 - `index` is an `int` for every reason: a position in the text, or the end of the range. -1 would be
   an index in Python, where `text[-1]` is the last character, and no reason has none.
-- `try_parse` answers None for every refusal, and only for a refusal: a wrong type still raises.
-  `is_valid` is `try_parse(...) is not None`.
+- A `try_` read answers None for every refusal, and only for a refusal: a wrong type still raises.
+  `is_valid` is true exactly where the read reads. Neither makes an exception.
 - A text of a duration or a period is cut once, to the range that is read, and no cut is of more
   than 512 characters. A date, a time and a date-time are read where they stand, and a run of digits
   longer than the form holds is run past, once, by `[0-9]*`, and never made an `int`.
-- The port has no read of octets as a text, and no read that answers why a text is refused without
-  raising it, for the surface asks neither of Python.
+- The port has no read that answers why a text is refused without raising it, for the surface asks
+  none of Python.

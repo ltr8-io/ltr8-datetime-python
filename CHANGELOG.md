@@ -5,6 +5,58 @@ port; its patch is this port's own.
 
 ## Unreleased
 
+The parsers become five formats, each of which reads its type and writes it, as the Java port's
+`main` has it for ltr8-io/ltr8-io-standards#99. Against 1.0.0 it removes released names.
+
+What a caller of 1.0.0 loses:
+
+- `DateParser`, `OffsetTimeParser`, `OffsetDateTimeParser`, `DurationParser` and `PeriodParser`,
+  with their `parse`, `try_parse`, `is_valid` and `violation`.
+- The class methods `parse`, `try_parse` and `is_valid` of `Date`, `OffsetTime`,
+  `OffsetDateTime`, `Duration` and `Period`.
+
+What it gains:
+
+- `DateFormat`, `TimeFormat`, `DateTimeFormat`, `DurationFormat` and `PeriodFormat`: each one
+  immutable object that reads its type and writes it, made by its constructor with the options of
+  the parser it replaces, every one by keyword, and `read_refusal` and `write_refusal`. `STANDARD`
+  is each of no option, and each option answers what holds, the default included. The reads are
+  `read_date`, `read_offset_time`, `read_offset_date_time`, `read_duration` and `read_period`; a
+  span's `read_int`, its count of nanoseconds or months; `read_str`, the text as given; and
+  `read_value`, which hands a function of the caller's the fields the hub names, by position, once
+  the whole text is judged. Each has a `try_` beside it, and `is_valid`, each of a text and of a
+  range of one by `pos` and `endpos`. The writes are `write_` of each type and of a span's count,
+  `write_value`, of the same fields, and `write_str`, each answering a `str`, with an
+  `is_writable_` of each, true exactly where the write would write.
+- A read takes octets as well as a `str`: `bytes`, a `bytearray` or a `memoryview` of bytes, read
+  in place, its index counting octets. The suite's 488 cases of `octets` are now run.
+- `ReadRefusal` and `WriteRefusal` of each format, the methods a refusal of the caller's has, which
+  answer the exception a refused read or write raises. A read refusal is handed the very object the
+  read was given, its range, the format and why. A write refusal is handed the text the write would
+  answer, or the caller's text to `write_str`; its `length` and `unwritable` are handed no text, and
+  none is handed the value. `DEFAULT_READ_REFUSAL` and `DEFAULT_WRITE_REFUSAL` are the library's
+  own.
+- `DateTimeTextError` and `SpanTextError`, each a `ValueError` and no refusal of a text, with a
+  `reason`, a `DateTimeTextReason` (`'YEAR'`) or a `SpanTextReason` (`'MAGNITUDE'`,
+  `'MONTHS_RANGE'`): what `write_value` and a span's `write_int` raise by default for fields that
+  no text holds, a year outside 0000 to 9999, a duration past 2^63 - 1 nanoseconds either way, or a
+  period past 32 bits of months. The suite's 14 cases of `YEAR`, `MAGNITUDE` and `MONTHS_RANGE` are
+  now run, and the port lacks no capability.
+- The type `Octets`.
+
+What it must change:
+
+- Each removed call becomes a call on a format, and the README's table gives the one for each.
+- `violation(value)` becomes `is_writable_` of the value, or the `constraint` of the error that its
+  write raises. A span's write is held to the format's `max_length` and `min_length`, as a read is,
+  so `DurationFormat(max_length=3)` refuses to write the value it reads of `P1D`, whose one text is
+  `PT24H`, and `DurationFormat(min_length=4)` that of `PT1H`.
+  `str(value)` and `text(z_reading)` are not held, and write what they wrote.
+- A read of octets, a `TypeError` in 1.0.0, is read.
+
+The values' other members, `compare_times` and `compare_date_times`, the refusals, their reasons,
+constraints and limits are unchanged, and so is every answer of a read of a `str`.
+
 ## 1.0.0 - 2026-12-17
 
 The first release. It implements the project's contract at its first version, and passes the

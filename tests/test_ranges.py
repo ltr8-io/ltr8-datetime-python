@@ -1,5 +1,6 @@
 """A part of a larger text, read by ``pos`` and ``endpos`` as ``re`` takes them."""
 
+import array
 import sys
 from typing import Any
 
@@ -7,54 +8,59 @@ import pytest
 
 from ltr8.datetime import (
     Date,
-    DateParser,
+    DateFormat,
+    DateTimeFormat,
     DateTimeSyntaxError,
     Duration,
-    DurationParser,
+    DurationFormat,
     OffsetDateTime,
-    OffsetDateTimeParser,
     OffsetTime,
-    OffsetTimeParser,
     Period,
-    PeriodParser,
+    PeriodFormat,
     SpanSyntaxError,
+    TimeFormat,
 )
 from tests import LONE
+from tests.formats import read_of, try_read_of
 
 # A read of each kind, the text it reads and the value it answers.
 READS: list[tuple[Any, str, Any]] = [
-    (Date.parse, "2026-01-31", Date(2026, 1, 31)),
-    (DateParser().parse, "2026-01-31", Date(2026, 1, 31)),
+    (DateFormat.STANDARD.read_date, "2026-01-31", Date(2026, 1, 31)),
+    (DateFormat().read_date, "2026-01-31", Date(2026, 1, 31)),
     (
-        OffsetTime.parse,
+        TimeFormat.STANDARD.read_offset_time,
         "23:59:59.5Z",
         OffsetTime(23, 59, 59, 500_000_000, offset_minutes=0, unknown_offset=True),
     ),
     (
-        OffsetTimeParser(z_reading="rfc3339").parse,
+        TimeFormat(z_reading="rfc3339").read_offset_time,
         "23:59:59.5Z",
         OffsetTime(23, 59, 59, 500_000_000, offset_minutes=0),
     ),
-    (OffsetTimeParser().parse, "01:02:03+01:30", OffsetTime(1, 2, 3, offset_minutes=90)),
+    (TimeFormat().read_offset_time, "01:02:03+01:30", OffsetTime(1, 2, 3, offset_minutes=90)),
     (
-        OffsetDateTime.parse,
+        DateTimeFormat.STANDARD.read_offset_date_time,
         "2026-01-31T01:02:03Z",
         OffsetDateTime(2026, 1, 31, 1, 2, 3, offset_minutes=0, unknown_offset=True),
     ),
     (
-        OffsetDateTimeParser(z_reading="rfc3339").parse,
+        DateTimeFormat(z_reading="rfc3339").read_offset_date_time,
         "2026-01-31T01:02:03Z",
         OffsetDateTime(2026, 1, 31, 1, 2, 3, offset_minutes=0),
     ),
     (
-        OffsetDateTimeParser().parse,
+        DateTimeFormat().read_offset_date_time,
         "2026-01-31t01:02:03-00:00",
         OffsetDateTime(2026, 1, 31, 1, 2, 3, offset_minutes=0, unknown_offset=True),
     ),
-    (Duration.parse, "-P1DT2H3M4.5S", Duration(-(86_400 + 7_200 + 180 + 4) * 10**9 - 500_000_000)),
-    (DurationParser(max_length=512).parse, "P3W", Duration(1_814_400 * 10**9)),
-    (Period.parse, "-P1Y2M", Period(-14)),
-    (PeriodParser(max_length=512).parse, "P0M", Period(0)),
+    (
+        DurationFormat.STANDARD.read_duration,
+        "-P1DT2H3M4.5S",
+        Duration(-(86_400 + 7_200 + 180 + 4) * 10**9 - 500_000_000),
+    ),
+    (DurationFormat(max_length=512).read_duration, "P3W", Duration(1_814_400 * 10**9)),
+    (PeriodFormat.STANDARD.read_period, "-P1Y2M", Period(-14)),
+    (PeriodFormat(max_length=512).read_period, "P0M", Period(0)),
 ]
 IDS = [str(i) for i in range(len(READS))]
 
@@ -137,9 +143,19 @@ def test_a_position_that_is_no_int_is_a_type_error(read: Any, part: str, value: 
 
 
 @pytest.mark.parametrize(("read", "part", "value"), READS, ids=IDS)
-def test_a_text_that_is_no_str_is_a_type_error(read: Any, part: str, value: Any) -> None:
-    for text in (part.encode(), bytearray(part.encode()), memoryview(part.encode()), None, 1):
-        with pytest.raises(TypeError, match="must be a str"):
+def test_octets_are_read_as_the_text_and_another_type_is_a_type_error(
+    read: Any, part: str, value: Any
+) -> None:
+    octets = part.encode()
+    for given in (octets, bytearray(octets), memoryview(octets)):
+        assert read(given) == value
+        larger = b"\xff" + octets + b"\xc3"
+        assert read(type(given)(larger), 1, 1 + len(octets)) == value
+    # A view of items wider than an octet, or of octets that are not one run, is no text.
+    wide = memoryview(array.array("H", [0x32] * 4))
+    strided = memoryview(octets * 2)[::2]
+    for text in (wide, strided, None, 1, 1.5, [0x32]):
+        with pytest.raises(TypeError, match="must be"):
             read(text)
 
 
@@ -178,26 +194,30 @@ def test_a_wrong_type_raises_from_every_read_including_the_ones_that_answer_none
     None
 ):
     owners: list[Any] = [
-        Date,
-        OffsetTime,
-        OffsetDateTime,
-        Duration,
-        Period,
-        DateParser(),
-        OffsetTimeParser(),
-        OffsetDateTimeParser(),
-        DurationParser(),
-        PeriodParser(),
+        DateFormat(),
+        TimeFormat(),
+        DateTimeFormat(),
+        DurationFormat(),
+        PeriodFormat(),
+        DateFormat.STANDARD,
+        TimeFormat.STANDARD,
+        DateTimeFormat.STANDARD,
+        DurationFormat.STANDARD,
+        PeriodFormat.STANDARD,
     ]
     for owner in owners:
-        for bad in (b"2026-01-31", 1, None):
+        for bad in (1, None, [0x32], 1.5):
             with pytest.raises(TypeError):
-                owner.try_parse(bad)
+                try_read_of(owner, bad)
             with pytest.raises(TypeError):
                 owner.is_valid(bad)
             with pytest.raises(TypeError):
-                owner.parse(bad)
+                read_of(owner, bad)
+            with pytest.raises(TypeError):
+                owner.try_read_str(bad)
         with pytest.raises(TypeError):
-            owner.try_parse("x", "0")
+            try_read_of(owner, "x", "0")
         with pytest.raises(TypeError):
             owner.is_valid("x", 0, 1.5)
+        with pytest.raises(TypeError):
+            owner.is_valid(b"x", 0, 1.5)

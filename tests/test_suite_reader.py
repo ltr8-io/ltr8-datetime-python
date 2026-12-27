@@ -15,7 +15,7 @@ from tests.suite_reader import (
     Broken,
     Case,
     Format,
-    NoParser,
+    NoFormat,
     Refused,
     Written,
     read_suite,
@@ -71,7 +71,7 @@ def test_reads_each_kind_of_case(tmp_path: Path) -> None:
         Refused("BAD", 1),
         Refused("ODD", None),
         Broken("max"),
-        NoParser(),
+        NoFormat(),
         Written("b"),
         Refused("ODD", None),
         Accepted(False, None),
@@ -144,7 +144,7 @@ GOOD: dict[str, Any] = {
         {"refused": {"reason": "BAD", "index": 0, "value": [0xD800]}},
         {"format": "test", "refused": ..., "accepted": True, "written": "a"},
         {"format": "test", "input": ..., "value": True, "refused": ..., "written": "a"},
-        # A case that writes a value holds no options: a write is asked of no parser.
+        # A case that writes a value holds no options: a write is asked of no format.
         {"input": ..., "value": "a", "options": {"max": 1}, "refused": ..., "written": "a"},
     ],
 )

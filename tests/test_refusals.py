@@ -14,79 +14,111 @@ import pytest
 import ltr8.datetime as library
 from ltr8.datetime import (
     Date,
-    DateParser,
+    DateFormat,
     DateTimeConstraintError,
+    DateTimeFormat,
     DateTimeLimitError,
     DateTimeParserError,
     DateTimeSyntaxError,
     Duration,
-    DurationParser,
+    DurationFormat,
     OffsetDateTime,
-    OffsetDateTimeParser,
     OffsetTime,
-    OffsetTimeParser,
     Period,
-    PeriodParser,
+    PeriodFormat,
     SpanConstraintError,
     SpanLimitError,
     SpanParserError,
     SpanSyntaxError,
+    TimeFormat,
 )
+from tests.formats import read_of
 
 SECRET = "SECRETx"
 
 
 def _duration(text: str, pos: int = 0) -> Duration:
-    return DurationParser(max_length=512).parse(text, pos)
+    value: Duration = read_of(DurationFormat(max_length=512), text, pos)
+    return value
 
 
 # A reader of each family, a text that holds the secret where it can, the reason and the index, and
 # the message. A text that has no room for the secret is shorter, and the message still holds none.
 DATE_TIME: dict[str, tuple[Callable[[str], Any], str, int, str]] = {
     "DIGIT": (
-        Date.parse,
+        DateFormat.STANDARD.read_date,
         "2026-0x-01",
         6,
         "the character at index 6 is not a digit, and the form has one there",
     ),
     "SEPARATOR": (
-        Date.parse,
+        DateFormat.STANDARD.read_date,
         "2026-01x01",
         7,
         "the character at index 7 is not the separator that the form has there",
     ),
     "OFFSET": (
-        OffsetTime.parse,
+        TimeFormat.STANDARD.read_offset_time,
         "01:02:03x",
         8,
         "the character at index 8 is neither '.', 'Z', 'z', '+' nor '-'",
     ),
-    "END": (Date.parse, "2026-01-", 8, "the text ends at index 8, and the form goes on"),
+    "END": (
+        DateFormat.STANDARD.read_date,
+        "2026-01-",
+        8,
+        "the text ends at index 8, and the form goes on",
+    ),
     "TRAILING": (
-        Date.parse,
+        DateFormat.STANDARD.read_date,
         "2026-01-011",
         10,
         "the character at index 10 follows the end of the form",
     ),
-    "MONTH": (Date.parse, "2026-13-01", 5, "the month at index 5 is not 01 to 12"),
-    "DAY": (Date.parse, "2026-02-30", 8, "the day at index 8 is not 01 to the length of the month"),
-    "HOUR": (OffsetTime.parse, "24:00:00Z", 0, "the hour at index 0 is past 23"),
-    "MINUTE": (OffsetTime.parse, "00:60:00Z", 3, "the minute at index 3 is past 59"),
-    "SECOND": (OffsetTime.parse, "00:00:61Z", 6, "the second at index 6 is past 60"),
+    "MONTH": (
+        DateFormat.STANDARD.read_date,
+        "2026-13-01",
+        5,
+        "the month at index 5 is not 01 to 12",
+    ),
+    "DAY": (
+        DateFormat.STANDARD.read_date,
+        "2026-02-30",
+        8,
+        "the day at index 8 is not 01 to the length of the month",
+    ),
+    "HOUR": (
+        TimeFormat.STANDARD.read_offset_time,
+        "24:00:00Z",
+        0,
+        "the hour at index 0 is past 23",
+    ),
+    "MINUTE": (
+        TimeFormat.STANDARD.read_offset_time,
+        "00:60:00Z",
+        3,
+        "the minute at index 3 is past 59",
+    ),
+    "SECOND": (
+        TimeFormat.STANDARD.read_offset_time,
+        "00:00:61Z",
+        6,
+        "the second at index 6 is past 60",
+    ),
     "LEAP_SECOND": (
-        OffsetDateTime.parse,
+        DateTimeFormat.STANDARD.read_offset_date_time,
         "2026-12-31T23:59:60Z",
         17,
         "the second at index 17 is 60, a leap second, which the library refuses",
     ),
     "OFFSET_HOUR": (
-        OffsetTime.parse,
+        TimeFormat.STANDARD.read_offset_time,
         "00:00:00+24:00",
         9,
         "the offset hour at index 9 is past 23",
     ),
     "OFFSET_MINUTE": (
-        OffsetTime.parse,
+        TimeFormat.STANDARD.read_offset_time,
         "00:00:00+00:60",
         12,
         "the offset minute at index 12 is past 59",
@@ -129,7 +161,7 @@ SPAN: dict[str, tuple[Callable[[str], Any], str, int, str]] = {
 # A read of each limit, a text, the limit's figure, the index and the message.
 LIMITS: dict[tuple[str, str], tuple[Callable[[str], Any], str, int, int, str]] = {
     ("DT", "FRACTION_LENGTH"): (
-        OffsetTime.parse,
+        TimeFormat.STANDARD.read_offset_time,
         "01:02:03.0123456789Z",
         9,
         18,
@@ -150,14 +182,14 @@ LIMITS: dict[tuple[str, str], tuple[Callable[[str], Any], str, int, int, str]] =
         "the component that begins at index 2 takes the duration past 2^63 - 1 nanoseconds",
     ),
     ("SP", "MONTHS_RANGE"): (
-        Period.parse,
+        PeriodFormat.STANDARD.read_period,
         "P2147483648M",
         2**31 - 1,
         1,
         "the component that begins at index 1 takes the period past 32 bits of months",
     ),
     ("SP", "MONTHS_RANGE-"): (
-        Period.parse,
+        PeriodFormat.STANDARD.read_period,
         "-P2147483649M",
         -(2**31),
         2,
@@ -297,17 +329,17 @@ def test_a_refusal_for_length_or_for_a_character_beyond_ascii_holds_no_character
     # message, the arguments, every attribute and the repr hold the numbers and names, no character.
     wide = "\u00e9\u20ac\U0001f600\ud800" * 20
     reads: list[Callable[[], Any]] = [
-        lambda: Duration.parse(wide),
-        lambda: Period.parse(wide),
-        lambda: Duration.parse("PT" + wide[:3]),
-        lambda: Period.parse("P1" + wide[:2]),
-        lambda: DurationParser(max_length=3).parse("PT" + wide),
-        lambda: PeriodParser(min_length=500).parse("P1M" + wide[:4]),
-        lambda: DurationParser(max_length=512).parse(wide * 8),
-        lambda: Date.parse("2026-01-0" + wide[:3]),
-        lambda: OffsetTime.parse(wide),
-        lambda: OffsetDateTime.parse("2026-01-01T" + wide[:6]),
-        lambda: DateParser().parse("\U0001f600"),
+        lambda: DurationFormat.STANDARD.read_duration(wide),
+        lambda: PeriodFormat.STANDARD.read_period(wide),
+        lambda: DurationFormat.STANDARD.read_duration("PT" + wide[:3]),
+        lambda: PeriodFormat.STANDARD.read_period("P1" + wide[:2]),
+        lambda: read_of(DurationFormat(max_length=3), "PT" + wide),
+        lambda: read_of(PeriodFormat(min_length=500), "P1M" + wide[:4]),
+        lambda: read_of(DurationFormat(max_length=512), wide * 8),
+        lambda: DateFormat.STANDARD.read_date("2026-01-0" + wide[:3]),
+        lambda: TimeFormat.STANDARD.read_offset_time(wide),
+        lambda: DateTimeFormat.STANDARD.read_offset_date_time("2026-01-01T" + wide[:6]),
+        lambda: read_of(DateFormat(), "\U0001f600"),
     ]
     for read in reads:
         with pytest.raises(ValueError) as raised:  # noqa: PT011
@@ -345,50 +377,50 @@ def test_pickles_and_copies_whole(key: tuple[str, str]) -> None:
 
 CONSTRAINTS: dict[str, tuple[Any, Callable[[Any], Any], str, str]] = {
     "MIN_LENGTH": (
-        DurationParser(min_length=20),
-        lambda p: p.parse("PT1S"),
+        DurationFormat(min_length=20),
+        lambda p: read_of(p, "PT1S"),
         "SPAN",
         "the text is of fewer code points than min_length 20",
     ),
     "MAX_LENGTH": (
-        DurationParser(max_length=2),
-        lambda p: p.parse("PT1S"),
+        DurationFormat(max_length=2),
+        lambda p: read_of(p, "PT1S"),
         "SPAN",
         "the text is of more code points than max_length 2",
     ),
     "FRACTION_DIGITS": (
-        DurationParser(fraction_digits=1),
-        lambda p: p.parse("PT0.01S"),
+        DurationFormat(fraction_digits=1),
+        lambda p: read_of(p, "PT0.01S"),
         "SPAN",
         "the value has a fraction of more digits than fraction_digits",
     ),
     "MIN": (
-        DateParser(min=Date(2026, 1, 1)),
-        lambda p: p.parse("2025-12-31"),
+        DateFormat(min=Date(2026, 1, 1)),
+        lambda p: read_of(p, "2025-12-31"),
         "DT",
         "the value is before min",
     ),
     "EXCLUSIVE_MIN": (
-        DateParser(exclusive_min=Date(2026, 1, 1)),
-        lambda p: p.parse("2026-01-01"),
+        DateFormat(exclusive_min=Date(2026, 1, 1)),
+        lambda p: read_of(p, "2026-01-01"),
         "DT",
         "the value is not after exclusive_min",
     ),
     "MAX": (
-        OffsetTimeParser(max=OffsetTime(1, 0, 0, offset_minutes=0)),
-        lambda p: p.parse("01:00:01Z"),
+        TimeFormat(max=OffsetTime(1, 0, 0, offset_minutes=0)),
+        lambda p: read_of(p, "01:00:01Z"),
         "DT",
         "the value is after max",
     ),
     "EXCLUSIVE_MAX": (
-        OffsetDateTimeParser(exclusive_max=OffsetDateTime(2026, 1, 1, 0, 0, 0, offset_minutes=0)),
-        lambda p: p.parse("2026-01-01T00:00:00Z"),
+        DateTimeFormat(exclusive_max=OffsetDateTime(2026, 1, 1, 0, 0, 0, offset_minutes=0)),
+        lambda p: read_of(p, "2026-01-01T00:00:00Z"),
         "DT",
         "the value is not before exclusive_max",
     ),
     "MULTIPLE_OF": (
-        PeriodParser(multiple_of=Period(12)),
-        lambda p: p.parse("P13M"),
+        PeriodFormat(multiple_of=Period(12)),
+        lambda p: read_of(p, "P13M"),
         "SPAN",
         "the value is not a multiple of multiple_of",
     ),
@@ -401,10 +433,10 @@ def test_every_constraint_has_a_case() -> None:
 
 @pytest.mark.parametrize("constraint", CONSTRAINTS)
 def test_a_constraint_is_named_and_the_message_is_as_stated(constraint: str) -> None:
-    parser, read, family, message = CONSTRAINTS[constraint]
+    fmt, read, family, message = CONSTRAINTS[constraint]
     kind = SpanConstraintError if family == "SPAN" else DateTimeConstraintError
     with pytest.raises(kind) as raised:
-        read(parser)
+        read(fmt)
     error = raised.value
     assert type(error) is kind
     assert error.constraint == constraint
@@ -424,10 +456,10 @@ def test_a_constraint_is_named_and_the_message_is_as_stated(constraint: str) -> 
 
 def test_the_default_maximum_is_the_one_a_text_is_held_to_where_none_is_set() -> None:
     with pytest.raises(SpanConstraintError, match=r"^the text is of more code points than max"):
-        Duration.parse("PT" + "1" * 63 + "S")
-    assert str(Duration.parse("PT" + "0" * 61 + "S")) == "PT0S"
+        DurationFormat.STANDARD.read_duration("PT" + "1" * 63 + "S")
+    assert str(DurationFormat.STANDARD.read_duration("PT" + "0" * 61 + "S")) == "PT0S"
     with pytest.raises(SpanConstraintError, match=r"max_length 64$"):
-        Period.parse("P" + "0" * 64 + "M")
+        PeriodFormat.STANDARD.read_period("P" + "0" * 64 + "M")
 
 
 def test_the_error_types() -> None:
@@ -448,11 +480,16 @@ def test_says_the_same_where_the_digits_of_an_int_are_limited() -> None:
     try:
         for read, text, _, message in ALL.values():
             assert str(_refusal(read, text)) == message
-        assert Duration.parse("PT" + "0" * 50 + "S") == Duration(0)
-        assert DurationParser(max_length=512).parse("PT0." + "0" * 8 + "1S").nanoseconds == 1
+        assert DurationFormat.STANDARD.read_duration("PT" + "0" * 50 + "S") == Duration(0)
+        assert read_of(DurationFormat(max_length=512), "PT0." + "0" * 8 + "1S").nanoseconds == 1
         with pytest.raises(SpanConstraintError, match=r"max_length 2$"):
-            DurationParser(max_length=2).parse("PT1S")
-        assert OffsetDateTime.try_parse("2026-01-01T00:00:00." + "1" * 100_000 + "Z") is None
+            read_of(DurationFormat(max_length=2), "PT1S")
+        assert (
+            DateTimeFormat.STANDARD.try_read_offset_date_time(
+                "2026-01-01T00:00:00." + "1" * 100_000 + "Z"
+            )
+            is None
+        )
     finally:
         sys.set_int_max_str_digits(before)
 
@@ -477,7 +514,7 @@ def test_a_refusal_leaves_no_cycle_for_the_collector() -> None:
                 ) as error:
                     del error
             with contextlib.suppress(SpanConstraintError):
-                DurationParser(max_length=1).parse("PT1S")
+                read_of(DurationFormat(max_length=1), "PT1S")
         assert gc.collect() == 0
     finally:
         gc.enable()
@@ -486,7 +523,7 @@ def test_a_refusal_leaves_no_cycle_for_the_collector() -> None:
 def test_a_date_time_is_refused_for_its_form_before_its_fraction_before_its_fields() -> None:
     def _reason(text: str) -> tuple[str, int]:
         with pytest.raises((DateTimeSyntaxError, DateTimeLimitError)) as raised:
-            OffsetDateTime.parse(text)
+            DateTimeFormat.STANDARD.read_offset_date_time(text)
         error: Any = raised.value
         return (error.limit if isinstance(error, DateTimeLimitError) else error.reason), error.index
 
@@ -509,7 +546,7 @@ def test_a_date_time_is_refused_for_its_form_before_its_fraction_before_its_fiel
 def test_a_duration_is_judged_for_its_form_then_its_fraction_then_its_magnitude() -> None:
     def _reason(text: str) -> tuple[str, int]:
         with pytest.raises((SpanSyntaxError, SpanLimitError)) as raised:
-            DurationParser(max_length=512).parse(text)
+            read_of(DurationFormat(max_length=512), text)
         error: Any = raised.value
         return (error.limit if isinstance(error, SpanLimitError) else error.reason), error.index
 
@@ -520,4 +557,4 @@ def test_a_duration_is_judged_for_its_form_then_its_fraction_then_its_magnitude(
     assert _reason(f"P{big}DT{big}S") == ("MAGNITUDE", 1)
     assert _reason("PT9223372036854775807S") == ("MAGNITUDE", 2)
     assert _reason("PT2562047H47M16.854775808S")[0] == "MAGNITUDE"
-    assert DurationParser().parse("PT9223372036.854775807S").nanoseconds == 2**63 - 1
+    assert read_of(DurationFormat(), "PT9223372036.854775807S").nanoseconds == 2**63 - 1
