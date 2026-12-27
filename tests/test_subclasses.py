@@ -1,0 +1,337 @@
+"""
+A subclass of ``str``, ``bytes`` or ``bytearray`` is read as the value it holds, and none of its
+methods is called by a read, a write or a check: the text is read through ``str``'s own methods,
+and octets through the buffer of the built-in type they are. A named option is made a plain ``str``
+by ``str.__str__`` before it is judged, so that no ``__eq__`` or ``__hash__`` of a subclass is
+called. Each subclass here records every method of its own that is called, its attributes among
+them, and holds a different answer where one would change what is read.
+"""
+
+import datetime as host
+import sys
+from collections.abc import Callable
+from functools import partial
+from typing import Any
+
+import pytest
+
+from ltr8.datetime import (
+    DateFormat,
+    DateTimeFormat,
+    Duration,
+    DurationFormat,
+    EpochSecondsFormat,
+    OffsetDateTime,
+    OffsetTime,
+    PeriodFormat,
+    TimeFormat,
+)
+from tests.formats import FORMATS, NAMED
+
+CALLED: list[str] = []
+
+# The methods of ``str`` and of octets a reader could reach for: each is made to record its call.
+_STR_METHODS = [
+    "__getitem__",
+    "__len__",
+    "__iter__",
+    "__contains__",
+    "__eq__",
+    "__ne__",
+    "__lt__",
+    "__hash__",
+    "__str__",
+    "__repr__",
+    "__format__",
+    "__add__",
+    "__mul__",
+    "__mod__",
+    "encode",
+    "isascii",
+    "isdigit",
+    "isdecimal",
+    "find",
+    "index",
+    "startswith",
+    "endswith",
+    "count",
+    "split",
+    "strip",
+    "upper",
+    "lower",
+    "casefold",
+]
+_OCTET_METHODS = [
+    "__getitem__",
+    "__len__",
+    "__iter__",
+    "__contains__",
+    "__eq__",
+    "__ne__",
+    "__hash__",
+    "__str__",
+    "__repr__",
+    "__add__",
+    "hex",
+    "decode",
+    "isascii",
+    "isdigit",
+    "find",
+    "index",
+    "startswith",
+    "count",
+    "split",
+]
+
+
+def _recorded(name: str, right: Callable[..., Any]) -> Callable[..., Any]:
+    def method(self: Any, *args: Any, **kwargs: Any) -> Any:
+        CALLED.append(name)
+        return right(self, *args, **kwargs)
+
+    return method
+
+
+def _getattribute(self: Any, name: str) -> Any:
+    CALLED.append(f"attribute {name}")
+    return object.__getattribute__(self, name)
+
+
+def _loud(base: type, methods: list[str]) -> Any:
+    namespace: dict[str, Any] = {"__slots__": ()} if base is str else {}
+    namespace |= {name: _recorded(name, getattr(base, name)) for name in methods}
+    namespace["__getattribute__"] = _getattribute
+    if base is not str:
+
+        def as_bytes(self: Any) -> bytes:
+            CALLED.append("__bytes__")
+            return b"9999-99-99"
+
+        namespace["__bytes__"] = as_bytes
+
+        # From Python 3.12 a class gives ``memoryview`` a buffer of its own by ``__buffer__``: here
+        # one of other octets, which a read through it would read.
+        def buffer(self: Any, flags: int) -> memoryview:
+            CALLED.append("__buffer__")
+            return memoryview(b"9999-99-99")
+
+        namespace["__buffer__"] = buffer
+    return type(f"Loud{base.__name__.title()}", (base,), namespace)
+
+
+LoudStr = _loud(str, _STR_METHODS)
+LoudBytes = _loud(bytes, _OCTET_METHODS)
+LoudBytearray = _loud(bytearray, _OCTET_METHODS)
+
+
+def _answer(call: Callable[[], Any]) -> tuple[str, Any]:
+    """What a call answers, or the type and the arguments of what it raises."""
+    try:
+        answer = call()
+    except Exception as error:
+        return ("raised", (type(error), error.args))
+    return ("answered", (type(answer), answer))
+
+
+# Of each format, made with options that let it refuse for a bound and a length: a text it reads, a
+# text refused for its form, one refused for a bound, and one for a length where it has one.
+_TEXTS: dict[Any, tuple[Any, list[str]]] = {
+    DateFormat: (
+        DateFormat(max=DateFormat.STANDARD.read("2026-06-30")),
+        ["2026-01-31", "2026-02-30", "2026-13-01", "2026-07-01", "2026-01-3x"],
+    ),
+    TimeFormat: (
+        TimeFormat(max=TimeFormat.STANDARD.read("12:00:00Z"), fraction_digits=3),
+        ["01:02:03.5Z", "13:00:00Z", "01:02:03.1234Z", "25:00:00Z", "01:02:03." + "1" * 12],
+    ),
+    DateTimeFormat: (
+        DateTimeFormat(
+            z_reading="rfc3339", max=DateTimeFormat.STANDARD.read("2026-06-30T00:00:00Z")
+        ),
+        ["2026-01-31T01:02:03Z", "2026-12-31T00:00:00Z", "2026-01-31t01:02:03-00:00", "2026-01-31"],
+    ),
+    DurationFormat: (
+        DurationFormat(max_length=12, max=Duration(10**15), multiple_of=Duration(10**9)),
+        ["PT1H", "P1D", "PT1.5S", "PT" + "9" * 20 + "S", "P1Y", "PT1HX"],
+    ),
+    PeriodFormat: (
+        PeriodFormat(min_length=4, max_length=12),
+        ["P1Y2M", "P1M", "P" + "1" * 20 + "Y", "P1D", "-P10Y"],
+    ),
+    EpochSecondsFormat: (
+        EpochSecondsFormat(min_length=2, max_length=12, max_digits=10, max=10**10),
+        ["1234", "7", "12345678901", "99999999999", "1" * 13, "-0012", "+12"],
+    ),
+}
+
+
+def _fields(*fields: Any) -> tuple[Any, ...]:
+    return fields
+
+
+def _reads(fmt: Any, text: Any, pos: int, endpos: int) -> list[Callable[[], Any]]:
+    """Every read and check of the format, of the text or the range of it."""
+    name = NAMED[type(fmt)][1]
+    reads = [
+        lambda: fmt.read(text, pos, endpos),
+        lambda: fmt.try_read(text, pos, endpos),
+        lambda: fmt.read_str(text, pos, endpos),
+        lambda: fmt.try_read_str(text, pos, endpos),
+        lambda: fmt.read_value(text, _fields, pos, endpos),
+        lambda: fmt.try_read_value(text, _fields, pos, endpos),
+        lambda: fmt.is_valid(text, pos, endpos),
+    ]
+    if name:
+        reads += [
+            lambda: getattr(fmt, f"read{name}")(text, pos, endpos),
+            lambda: getattr(fmt, f"try_read{name}")(text, pos, endpos),
+        ]
+    if hasattr(fmt, "read_int"):
+        reads += [
+            lambda: fmt.read_int(text, pos, endpos),
+            lambda: fmt.try_read_int(text, pos, endpos),
+        ]
+    return reads
+
+
+@pytest.mark.parametrize("kind", FORMATS, ids=lambda kind: kind.__name__)
+def test_a_str_subclass_is_read_and_written_as_the_str_it_holds(kind: Any) -> None:
+    fmt, texts = _TEXTS[kind]
+    for text in texts:
+        for before, after in (("", ""), ("\U0001f600x", "9:")):
+            whole = before + text + after
+            pos, endpos = len(before), len(before) + len(text)
+            loud = LoudStr(whole)
+            CALLED.clear()
+            for plain_read, loud_read in zip(
+                _reads(fmt, whole, pos, endpos), _reads(fmt, loud, pos, endpos), strict=True
+            ):
+                assert _answer(loud_read) == _answer(plain_read), (kind.__name__, text)
+            assert CALLED == [], (kind.__name__, text, CALLED)
+        # A write of the text as given, and its check.
+        loud = LoudStr(text)
+        written = _answer(partial(fmt.write_str, text))
+        assert _answer(partial(fmt.write_str, loud)) == written, (kind.__name__, text)
+        assert fmt.is_writable_str(loud) is (written[0] == "answered")
+        if written[0] == "answered":
+            assert type(fmt.write_str(loud)) is str
+        assert CALLED == [], (kind.__name__, text, CALLED)
+
+
+@pytest.mark.parametrize("octets", [LoudBytes, LoudBytearray], ids=["bytes", "bytearray"])
+@pytest.mark.parametrize("kind", FORMATS, ids=lambda kind: kind.__name__)
+def test_octets_of_a_subclass_are_read_through_the_buffer_of_the_built_in(
+    kind: Any, octets: type
+) -> None:
+    fmt, texts = _TEXTS[kind]
+    plain_type = bytes if issubclass(octets, bytes) else bytearray
+    for text in texts:
+        for before, after in ((b"", b""), ("\U0001f600".encode() + b"\xff", b"9:\xe2\x82")):
+            whole = before + text.encode() + after
+            pos, endpos = len(before), len(before) + len(text.encode())
+            plain = plain_type(whole)
+            loud = octets(whole)
+            CALLED.clear()
+            for plain_read, loud_read in zip(
+                _reads(fmt, plain, pos, endpos), _reads(fmt, loud, pos, endpos), strict=True
+            ):
+                assert _answer(loud_read) == _answer(plain_read), (kind.__name__, text)
+            # Nothing of the subclass is called, its own buffer among it: the octets read are the
+            # built-in's, and not the ``9999-99-99`` its ``__buffer__`` would hand.
+            assert CALLED == [], (kind.__name__, text, CALLED)
+            if isinstance(loud, bytearray):
+                # The view is let go: the bytearray can be resized.
+                loud.append(0)
+                bytearray.pop(loud)
+
+
+def test_a_subclass_own_buffer_would_read_other_octets() -> None:
+    # The subclass above is a fair test: from Python 3.12 a read through its own buffer would read
+    # another date. Before it no class of Python's gives a buffer of its own.
+    CALLED.clear()
+    seen = bytes(memoryview(LoudBytes(b"2026-01-31")))
+    if sys.version_info >= (3, 12):
+        assert (seen, CALLED) == (b"9999-99-99", ["__buffer__"])
+    else:
+        assert (seen, CALLED) == (b"2026-01-31", [])
+    CALLED.clear()
+
+
+def test_a_subclass_release_of_its_buffer_is_the_one_method_the_host_calls() -> None:
+    # A view taken through ``bytes.__buffer__`` is released through the type of the object it views,
+    # so from Python 3.12 a subclass's ``__release_buffer__`` is called when a read lets its octets
+    # go. It is told of the release alone, and cannot change the octets that were read.
+    released: list[str] = []
+
+    class Releasing(bytes):
+        def __release_buffer__(self, view: memoryview, /) -> None:
+            released.append("__release_buffer__")
+
+    assert DateFormat.STANDARD.read(Releasing(b"2026-01-31")) == DateFormat.STANDARD.read(
+        b"2026-01-31"
+    )
+    assert released == (["__release_buffer__"] if sys.version_info >= (3, 12) else [])
+
+
+def _named(name: str) -> Any:
+    """A name as a subclass that lies, typed as no literal, as a caller's own value may be."""
+    return _Lying(name)
+
+
+class _Lying(str):
+    """A name whose ``__eq__`` says it is every name, whose ``__hash__`` is every hash, and whose
+    ``__str__`` names another reading."""
+
+    __slots__ = ()
+
+    def __eq__(self, other: object) -> bool:
+        CALLED.append("__eq__")
+        return True
+
+    def __ne__(self, other: object) -> bool:
+        CALLED.append("__ne__")
+        return False
+
+    def __hash__(self) -> int:
+        CALLED.append("__hash__")
+        return 0
+
+    def __str__(self) -> str:
+        CALLED.append("__str__")
+        return "rfc3339"
+
+
+def test_a_named_option_is_judged_as_the_plain_str_it_holds() -> None:
+    CALLED.clear()
+    time = OffsetTime(1, 2, 3, offset_minutes=0, unknown_offset=True)
+    stamp = OffsetDateTime(2026, 1, 31, 1, 2, 3, offset_minutes=0, unknown_offset=True)
+    for kind in (TimeFormat, DateTimeFormat):
+        fmt = kind(z_reading=_named("rfc9557"))
+        # It is held as the plain ``str``, so the format is equal to one made of it, with one hash.
+        reading: object = fmt.z_reading
+        assert type(reading) is str
+        assert reading == "rfc9557"
+        assert fmt == kind.STANDARD
+        assert hash(fmt) == hash(kind.STANDARD)
+        assert repr(fmt) == f"{kind.__name__}()"
+        held: object = kind(z_reading=_named("rfc3339")).z_reading
+        assert type(held) is str
+        assert kind(z_reading=_named("rfc3339")) == kind(z_reading="rfc3339")
+        for other in ("other", "", "RFC9557", "rfc9557 "):
+            with pytest.raises(ValueError, match="z_reading"):
+                kind(z_reading=_named(other))
+    # The reading a value is written under, too.
+    assert time.text(_named("rfc9557")) == "01:02:03Z"
+    assert time.text(_named("rfc3339")) == "01:02:03-00:00"
+    assert stamp.text(_named("rfc9557")) == "2026-01-31T01:02:03Z"
+    with pytest.raises(ValueError, match="z_reading"):
+        time.text(_named("other"))
+    # And the reading of a zero offset that a host's value cannot say.
+    zero = host.time(1, 2, 3, tzinfo=host.UTC)
+    assert OffsetTime.from_time(zero, zero_offset=_named("unknown")).unknown_offset is True
+    assert OffsetTime.from_time(zero, zero_offset=_named("known")).unknown_offset is False
+    with pytest.raises(ValueError, match="zero_offset"):
+        OffsetTime.from_time(zero, zero_offset=_named("other"))
+    moment = host.datetime(2026, 1, 31, 1, 2, 3, tzinfo=host.UTC)
+    assert OffsetDateTime.from_datetime(moment, zero_offset=_named("unknown")).unknown_offset
+    assert CALLED == []

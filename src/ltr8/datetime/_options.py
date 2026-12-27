@@ -3,7 +3,7 @@ and the faults of an option. Nothing here raises a refusal of a text."""
 
 from collections.abc import Callable
 from operator import index
-from typing import Any, NamedTuple, TypeAlias
+from typing import Any, NamedTuple, TypeAlias, TypeGuard, cast
 
 from ._errors import Constraint
 
@@ -37,13 +37,39 @@ def clamp(size: int, pos: int, endpos: int) -> tuple[int, int]:
     return start, max(min(index(endpos), size), start)
 
 
+# What ``memoryview`` asks of a buffer, ``inspect.BufferFlags.FULL_RO``: its format, its shape and
+# its strides, read only.
+_FULL_RO = 0x11C
+# The buffers of the built-in types, from Python 3.12, where a class may give one of its own. Before
+# it none can, and ``memoryview`` reads the built-in's.
+_BYTES_BUFFER: Callable[[bytes, int], memoryview] | None = getattr(bytes, "__buffer__", None)
+_BYTEARRAY_BUFFER: Callable[[bytearray, int], memoryview] | None = getattr(
+    bytearray, "__buffer__", None
+)
+
+
+def _buffer(octets: Octets) -> memoryview:
+    """A view of the octets, taken by the buffer of the built-in type they are."""
+    kind = type(octets)
+    if kind is bytes or kind is bytearray or kind is memoryview or _BYTES_BUFFER is None:
+        return memoryview(octets)
+    # A subclass of ``bytes`` or ``bytearray``: ``memoryview`` has none.
+    if issubclass(kind, bytes):
+        return _BYTES_BUFFER(octets, _FULL_RO)  # type: ignore[arg-type]
+    if _BYTEARRAY_BUFFER is None:
+        raise AssertionError("bytearray has a buffer where bytes has one")
+    return _BYTEARRAY_BUFFER(octets, _FULL_RO)  # type: ignore[arg-type]
+
+
 def byte_view(octets: Octets) -> memoryview:
     """
     The octets as one view of bytes, which the caller releases, so that a ``bytearray`` can be
     resized after a read, a refused one among them. Made with no ``with``, so that a quiet read
-    raises nothing, not even a generator's end.
+    raises nothing, not even a generator's end. The octets are taken through the buffer of
+    ``bytes`` or ``bytearray`` itself, never through a subclass's methods: from Python 3.12 a class
+    may give ``memoryview`` a buffer of its own by ``__buffer__``, which would read other octets.
     """
-    whole = memoryview(octets)
+    whole = _buffer(octets)
     if not whole.c_contiguous:
         whole.release()
         raise TypeError("the octets must be one run of bytes")
@@ -57,17 +83,27 @@ def byte_view(octets: Octets) -> memoryview:
     return view
 
 
-def check_text(text: object) -> None:
-    """A ``TypeError`` where ``text`` is neither a ``str`` nor octets."""
-    if not isinstance(text, str | bytes | bytearray | memoryview):
+def is_str(text: object) -> TypeGuard[str]:
+    """
+    Whether ``text`` is a ``str``, of a subclass or not, by its type: ``isinstance`` asks an
+    object's ``__class__`` where its type fails, which a subclass of octets may answer itself.
+    """
+    return issubclass(type(text), str)
+
+
+def octets_of(text: object) -> Octets:
+    """The text as octets, or a ``TypeError`` where it is neither a ``str`` nor octets."""
+    # Of the type, and not ``isinstance``, as ``is_str`` says.
+    if not issubclass(type(text), bytes | bytearray | memoryview):
         raise TypeError(
             f"the text must be a str, bytes, a bytearray or a memoryview, not {type(text).__name__}"
         )
+    return cast(Octets, text)
 
 
 def check_str(text: object) -> None:
     """A ``TypeError`` where the text to write as given is no ``str``."""
-    if not isinstance(text, str):
+    if not is_str(text):
         raise TypeError(f"the text must be a str, not {type(text).__name__}")
 
 

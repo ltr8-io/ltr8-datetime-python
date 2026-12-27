@@ -40,12 +40,13 @@ from ._options import (
     Octets,
     byte_view,
     check_str,
-    check_text,
     clamp,
     digits,
     field,
+    is_str,
     lengths,
     made,
+    octets_of,
     refusal,
     whole,
 )
@@ -104,6 +105,21 @@ def _is_fault(found: object) -> bool:
     return isinstance(found, _FAULTS)
 
 
+def _code_points(text: str | Octets, start: int, end: int) -> int:
+    """
+    The code points of the range, for a refusal of its length alone: of a ``str`` its length, and of
+    octets what they decode to, each maximal subpart of ill-formed UTF-8 one, read through the view
+    that ``byte_view`` takes and never through a subclass's methods. The range is decoded once.
+    """
+    if is_str(text):
+        return end - start
+    view = byte_view(octets_of(text))
+    try:
+        return code_point_length(view, start, end)
+    finally:
+        view.release()
+
+
 class _Format:
     """What every format does the same: the range, the octets, and what a read answers."""
 
@@ -123,13 +139,12 @@ class _Format:
         The fields of the range or its fault, the range, and, where ``given`` and the range is
         read, the range as a plain ``str``. A view of octets is released before it answers.
         """
-        if isinstance(text, str):
+        if is_str(text):
             start, end = clamp(str.__len__(text), pos, endpos)
             found = self._scan(text, start, end)
             as_given = cut(text, start, end) if given and not _is_fault(found) else None
             return found, start, end, as_given
-        check_text(text)
-        view = byte_view(text)
+        view = byte_view(octets_of(text))
         try:
             start, end = clamp(view.nbytes, pos, endpos)
             found = self._scan(view, start, end)
@@ -1450,7 +1465,7 @@ class _Span(_Format):
         if isinstance(fault, LimitFault):
             return refusal.limit(text, start, end, self, fault.limit, fault.bound, fault.at)  # type: ignore[no-any-return]
         if isinstance(fault, LengthFault):
-            count = code_point_length(text, start, end)
+            count = _code_points(text, start, end)
             return refusal.length(text, start, end, self, fault.constraint, count, fault.bound)  # type: ignore[no-any-return]
         if fault.constraint == "FRACTION_DIGITS":
             return refusal.fraction_digits(text, start, end, self, self._fraction_digits())  # type: ignore[no-any-return]
@@ -1489,7 +1504,7 @@ class _Span(_Format):
         if isinstance(found, LimitFault):
             raise self._write_refusal.limit(text, self, found.limit, found.bound, found.at)
         if isinstance(found, LengthFault):
-            count = code_point_length(text, 0, size)
+            count = _code_points(text, 0, size)
             raise self._write_refusal.length(self, found.constraint, count, found.bound)
         if isinstance(found, BoundFault):
             raise self._write_refused(text, found.constraint)
@@ -2810,7 +2825,7 @@ class EpochSecondsFormat(_Format):
         if isinstance(found, DigitsFault):
             raise refusal.max_digits(text, self, self._digits, found.at)
         if isinstance(found, LengthFault):
-            count = code_point_length(text, 0, size)
+            count = _code_points(text, 0, size)
             raise refusal.length(self, found.constraint, count, found.bound)
         if isinstance(found, BoundFault):
             raise refusal.bound(text, self, found.constraint, self._bound_of(found.constraint))
@@ -2857,7 +2872,7 @@ class EpochSecondsFormat(_Format):
         if isinstance(fault, DigitsFault):
             return refusal.max_digits(text, start, end, self, self._digits, fault.at)  # type: ignore[no-any-return]
         if isinstance(fault, LengthFault):
-            count = code_point_length(text, start, end)
+            count = _code_points(text, start, end)
             return refusal.length(text, start, end, self, fault.constraint, count, fault.bound)  # type: ignore[no-any-return]
         return refusal.bound(  # type: ignore[no-any-return]
             text, start, end, self, fault.constraint, self._bound_of(fault.constraint)

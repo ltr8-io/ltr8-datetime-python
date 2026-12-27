@@ -29,23 +29,26 @@ def check(holds: bool, message: str) -> None:
 
 def z_reading_of(given: object) -> ZReading:
     """The reading that the argument names, as a plain ``str``, or the refusal of it."""
-    if not isinstance(given, str):
+    if not issubclass(type(given), str):
         raise TypeError(f"z_reading must be a str, not {type(given).__name__}")
-    # Compared as the plain strings that they are, and answered as a literal of the library's own.
-    if str.__eq__(given, "rfc9557"):
+    # Made a plain ``str`` first, by ``str``'s own method, so that no ``__eq__``, ``__hash__`` or
+    # ``__str__`` of a subclass is called; then answered as a literal of the library's own.
+    plain = str.__str__(given)
+    if plain == "rfc9557":
         return "rfc9557"
-    if str.__eq__(given, "rfc3339"):
+    if plain == "rfc3339":
         return "rfc3339"
     raise ValueError("z_reading is not 'rfc9557' or 'rfc3339'")
 
 
 def _zero_offset_of(given: object) -> bool:
     """Whether the argument says that a zero offset is the unknown offset."""
-    if not isinstance(given, str):
+    if not issubclass(type(given), str):
         raise TypeError(f"zero_offset must be a str, not {type(given).__name__}")
-    if str.__eq__(given, "known"):
+    plain = str.__str__(given)
+    if plain == "known":
         return False
-    if str.__eq__(given, "unknown"):
+    if plain == "unknown":
         return True
     raise ValueError("zero_offset is not 'known' or 'unknown'")
 
