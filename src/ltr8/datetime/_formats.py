@@ -393,7 +393,7 @@ class DateFormat(_Format):
 
     # The reads.
 
-    def read_date(self, text: str | Octets, /, pos: int = 0, endpos: int = _END) -> Date:
+    def read(self, text: str | Octets, /, pos: int = 0, endpos: int = _END) -> Date:
         """
         The date that the text, or the range of it, is.
 
@@ -404,14 +404,14 @@ class DateFormat(_Format):
         """
         return Date._of(*self._read(text, pos, endpos))
 
-    def try_read_date(self, text: str | Octets, /, pos: int = 0, endpos: int = _END) -> Date | None:
-        """As ``read_date``, with None in place of a refusal. A wrong type raises."""
+    def try_read(self, text: str | Octets, /, pos: int = 0, endpos: int = _END) -> Date | None:
+        """As ``read``, with None in place of a refusal. A wrong type raises."""
         found = self._try(text, pos, endpos)
         return None if found is None else Date._of(*found)
 
     def read_str(self, text: str | Octets, /, pos: int = 0, endpos: int = _END) -> str:
         """
-        The text, or the range of it, as it was given, judged as ``read_date`` judges it: a plain
+        The text, or the range of it, as it was given, judged as ``read`` judges it: a plain
         ``str``, and of octets what they are as ASCII.
 
         Raises:
@@ -467,7 +467,7 @@ class DateFormat(_Format):
 
     # The writes.
 
-    def write_date(self, date: Date, /) -> str:
+    def write(self, date: Date, /) -> str:
         """
         The text of the date, which a read of this format reads back to an equal date.
 
@@ -480,8 +480,8 @@ class DateFormat(_Format):
             raise TypeError(f"the date must be a Date, not {type(date).__name__}")
         return self._write(date._key())
 
-    def is_writable_date(self, date: Date, /) -> bool:
-        """Whether ``write_date`` writes the date, and does not refuse it."""
+    def is_writable(self, date: Date, /) -> bool:
+        """Whether ``write`` writes the date, and does not refuse it."""
         if type(date) is not Date:
             raise TypeError(f"the date must be a Date, not {type(date).__name__}")
         return self._bounds.broken(date._key()) is None
@@ -852,9 +852,7 @@ class TimeFormat(_Offset):
 
     # The reads.
 
-    def read_offset_time(
-        self, text: str | Octets, /, pos: int = 0, endpos: int = _END
-    ) -> OffsetTime:
+    def read(self, text: str | Octets, /, pos: int = 0, endpos: int = _END) -> OffsetTime:
         """
         The time that the text, or the range of it, is, its offset as written.
 
@@ -866,15 +864,15 @@ class TimeFormat(_Offset):
         """
         return OffsetTime._of(*self._read(text, pos, endpos))
 
-    def try_read_offset_time(
+    def try_read(
         self, text: str | Octets, /, pos: int = 0, endpos: int = _END
     ) -> OffsetTime | None:
-        """As ``read_offset_time``, with None in place of a refusal. A wrong type raises."""
+        """As ``read``, with None in place of a refusal. A wrong type raises."""
         found = self._try(text, pos, endpos)
         return None if found is None else OffsetTime._of(*found)
 
     def read_str(self, text: str | Octets, /, pos: int = 0, endpos: int = _END) -> str:
-        """The text, or the range of it, as it was given, judged as ``read_offset_time`` judges
+        """The text, or the range of it, as it was given, judged as ``read`` judges
         it, a plain ``str``."""
         return self._read_str(text, pos, endpos)
 
@@ -926,7 +924,7 @@ class TimeFormat(_Offset):
 
     # The writes.
 
-    def write_offset_time(self, time: OffsetTime, /) -> str:
+    def write(self, time: OffsetTime, /) -> str:
         """
         The text of the time under the format's reading of ``Z``, a fraction in the fewest digits,
         which a read of this format reads back to an equal time.
@@ -940,8 +938,8 @@ class TimeFormat(_Offset):
             raise TypeError(f"the time must be an OffsetTime, not {type(time).__name__}")
         return self._write(time._key())
 
-    def is_writable_offset_time(self, time: OffsetTime, /) -> bool:
-        """Whether ``write_offset_time`` writes the time, and does not refuse it."""
+    def is_writable(self, time: OffsetTime, /) -> bool:
+        """Whether ``write`` writes the time, and does not refuse it."""
         if type(time) is not OffsetTime:
             raise TypeError(f"the time must be an OffsetTime, not {type(time).__name__}")
         return self._fields_broken(time._key()) is None
@@ -960,7 +958,7 @@ class TimeFormat(_Offset):
         The text of a time's fields, as ``read_value`` hands them.
 
         Raises:
-            Exception: what the format's ``write_refusal`` answers, as ``write_offset_time``'s.
+            Exception: what the format's ``write_refusal`` answers, as ``write``'s.
             TypeError: if a field is no ``int``, or ``unknown_offset`` no ``bool``.
             ValueError: if the fields make no time, as ``OffsetTime`` refuses them.
         """
@@ -1226,9 +1224,7 @@ class DateTimeFormat(_Offset):
 
     # The reads.
 
-    def read_offset_date_time(
-        self, text: str | Octets, /, pos: int = 0, endpos: int = _END
-    ) -> OffsetDateTime:
+    def read(self, text: str | Octets, /, pos: int = 0, endpos: int = _END) -> OffsetDateTime:
         """
         The date-time that the text, or the range of it, is, its offset as written.
 
@@ -1240,15 +1236,15 @@ class DateTimeFormat(_Offset):
         """
         return OffsetDateTime._of(*self._read(text, pos, endpos))
 
-    def try_read_offset_date_time(
+    def try_read(
         self, text: str | Octets, /, pos: int = 0, endpos: int = _END
     ) -> OffsetDateTime | None:
-        """As ``read_offset_date_time``, with None in place of a refusal. A wrong type raises."""
+        """As ``read``, with None in place of a refusal. A wrong type raises."""
         found = self._try(text, pos, endpos)
         return None if found is None else OffsetDateTime._of(*found)
 
     def read_str(self, text: str | Octets, /, pos: int = 0, endpos: int = _END) -> str:
-        """The text, or the range of it, as it was given, judged as ``read_offset_date_time``
+        """The text, or the range of it, as it was given, judged as ``read``
         judges it, a plain ``str``."""
         return self._read_str(text, pos, endpos)
 
@@ -1299,7 +1295,7 @@ class DateTimeFormat(_Offset):
 
     # The writes.
 
-    def write_offset_date_time(self, date_time: OffsetDateTime, /) -> str:
+    def write(self, date_time: OffsetDateTime, /) -> str:
         """
         The text of the date-time under the format's reading of ``Z``, which a read of this format
         reads back to an equal date-time.
@@ -1315,8 +1311,8 @@ class DateTimeFormat(_Offset):
             )
         return self._write(date_time._key())
 
-    def is_writable_offset_date_time(self, date_time: OffsetDateTime, /) -> bool:
-        """Whether ``write_offset_date_time`` writes the date-time, and does not refuse it."""
+    def is_writable(self, date_time: OffsetDateTime, /) -> bool:
+        """Whether ``write`` writes the date-time, and does not refuse it."""
         if type(date_time) is not OffsetDateTime:
             raise TypeError(
                 f"the date-time must be an OffsetDateTime, not {type(date_time).__name__}"
@@ -1342,7 +1338,7 @@ class DateTimeFormat(_Offset):
         Raises:
             Exception: what the format's ``write_refusal`` answers: its ``unwritable``, by default
                 a ``DateTimeTextError`` of ``'YEAR'``, where the year is outside 0000 to 9999;
-                then as ``write_offset_date_time``'s.
+                then as ``write``'s.
             TypeError: if a field is no ``int``, or ``unknown_offset`` no ``bool``.
             ValueError: if the fields make no date-time but for its year.
         """
@@ -1777,7 +1773,7 @@ class DurationFormat(_Span):
 
     # The reads.
 
-    def read_duration(self, text: str | Octets, /, pos: int = 0, endpos: int = _END) -> Duration:
+    def read(self, text: str | Octets, /, pos: int = 0, endpos: int = _END) -> Duration:
         """
         The duration that the text, or the range of it, is.
 
@@ -1788,16 +1784,14 @@ class DurationFormat(_Span):
         """
         return Duration._of(self._read(text, pos, endpos))
 
-    def try_read_duration(
-        self, text: str | Octets, /, pos: int = 0, endpos: int = _END
-    ) -> Duration | None:
-        """As ``read_duration``, with None in place of a refusal. A wrong type raises."""
+    def try_read(self, text: str | Octets, /, pos: int = 0, endpos: int = _END) -> Duration | None:
+        """As ``read``, with None in place of a refusal. A wrong type raises."""
         found = self._try(text, pos, endpos)
         return None if found is None else Duration._of(found)
 
     def read_int(self, text: str | Octets, /, pos: int = 0, endpos: int = _END) -> int:
         """
-        The duration's signed count of nanoseconds, as ``read_duration`` reads it.
+        The duration's signed count of nanoseconds, as ``read`` reads it.
 
         Raises:
             Exception: what the format's ``read_refusal`` answers.
@@ -1812,7 +1806,7 @@ class DurationFormat(_Span):
         return nanoseconds
 
     def read_str(self, text: str | Octets, /, pos: int = 0, endpos: int = _END) -> str:
-        """The text, or the range of it, as it was given, judged as ``read_duration`` judges it,
+        """The text, or the range of it, as it was given, judged as ``read`` judges it,
         a plain ``str``."""
         return self._read_str(text, pos, endpos)
 
@@ -1853,7 +1847,7 @@ class DurationFormat(_Span):
 
     # The writes.
 
-    def write_duration(self, duration: Duration, /) -> str:
+    def write(self, duration: Duration, /) -> str:
         """
         The text of the duration, which a read of this format reads back to an equal duration.
 
@@ -1866,21 +1860,21 @@ class DurationFormat(_Span):
             raise TypeError(f"the duration must be a Duration, not {type(duration).__name__}")
         return self.write_int(duration.nanoseconds)
 
-    def is_writable_duration(self, duration: Duration, /) -> bool:
-        """Whether ``write_duration`` writes the duration, and does not refuse it."""
+    def is_writable(self, duration: Duration, /) -> bool:
+        """Whether ``write`` writes the duration, and does not refuse it."""
         if type(duration) is not Duration:
             raise TypeError(f"the duration must be a Duration, not {type(duration).__name__}")
         return self.is_writable_int(duration.nanoseconds)
 
     def write_int(self, nanoseconds: int, /) -> str:
         """
-        The text of the duration of the signed count of nanoseconds, as ``write_duration`` writes
+        The text of the duration of the signed count of nanoseconds, as ``write`` writes
         a duration, which ``read_int`` reads back to the same count.
 
         Raises:
             Exception: what the format's ``write_refusal`` answers: its ``unwritable``, by default
                 a ``SpanTextError`` of ``'MAGNITUDE'``, where the count is past 2^63 - 1 either side
-                of zero; then as ``write_duration``'s.
+                of zero; then as ``write``'s.
             TypeError: if the count is no ``int``, which a ``bool`` is not.
         """
         count = field("nanoseconds", nanoseconds)
@@ -2180,7 +2174,7 @@ class PeriodFormat(_Span):
 
     # The reads.
 
-    def read_period(self, text: str | Octets, /, pos: int = 0, endpos: int = _END) -> Period:
+    def read(self, text: str | Octets, /, pos: int = 0, endpos: int = _END) -> Period:
         """
         The period that the text, or the range of it, is.
 
@@ -2191,16 +2185,14 @@ class PeriodFormat(_Span):
         """
         return Period._of(self._read(text, pos, endpos))
 
-    def try_read_period(
-        self, text: str | Octets, /, pos: int = 0, endpos: int = _END
-    ) -> Period | None:
-        """As ``read_period``, with None in place of a refusal. A wrong type raises."""
+    def try_read(self, text: str | Octets, /, pos: int = 0, endpos: int = _END) -> Period | None:
+        """As ``read``, with None in place of a refusal. A wrong type raises."""
         found = self._try(text, pos, endpos)
         return None if found is None else Period._of(found)
 
     def read_int(self, text: str | Octets, /, pos: int = 0, endpos: int = _END) -> int:
         """
-        The period's signed count of months, as ``read_period`` reads it.
+        The period's signed count of months, as ``read`` reads it.
 
         Raises:
             Exception: what the format's ``read_refusal`` answers.
@@ -2215,7 +2207,7 @@ class PeriodFormat(_Span):
         return months
 
     def read_str(self, text: str | Octets, /, pos: int = 0, endpos: int = _END) -> str:
-        """The text, or the range of it, as it was given, judged as ``read_period`` judges it, a
+        """The text, or the range of it, as it was given, judged as ``read`` judges it, a
         plain ``str``."""
         return self._read_str(text, pos, endpos)
 
@@ -2256,7 +2248,7 @@ class PeriodFormat(_Span):
 
     # The writes.
 
-    def write_period(self, period: Period, /) -> str:
+    def write(self, period: Period, /) -> str:
         """
         The text of the period, which a read of this format reads back to an equal period.
 
@@ -2269,8 +2261,8 @@ class PeriodFormat(_Span):
             raise TypeError(f"the period must be a Period, not {type(period).__name__}")
         return self.write_int(period.months)
 
-    def is_writable_period(self, period: Period, /) -> bool:
-        """Whether ``write_period`` writes the period, and does not refuse it."""
+    def is_writable(self, period: Period, /) -> bool:
+        """Whether ``write`` writes the period, and does not refuse it."""
         if type(period) is not Period:
             raise TypeError(f"the period must be a Period, not {type(period).__name__}")
         return self.is_writable_int(period.months)
@@ -2283,7 +2275,7 @@ class PeriodFormat(_Span):
         Raises:
             Exception: what the format's ``write_refusal`` answers: its ``unwritable``, by default
                 a ``SpanTextError`` of ``'MONTHS_RANGE'``, where the count is outside 32 bits;
-                then as ``write_period``'s.
+                then as ``write``'s.
             TypeError: if the count is no ``int``, which a ``bool`` is not.
         """
         count = field("months", months)
@@ -2674,7 +2666,7 @@ class EpochSecondsFormat(_Format):
 
     # The reads.
 
-    def read_int(self, text: str | Octets, /, pos: int = 0, endpos: int = _END) -> int:
+    def read(self, text: str | Octets, /, pos: int = 0, endpos: int = _END) -> int:
         """
         The count of seconds that the text, or the range of it, is.
 
@@ -2686,8 +2678,8 @@ class EpochSecondsFormat(_Format):
         seconds: int = self._read(text, pos, endpos)
         return seconds
 
-    def try_read_int(self, text: str | Octets, /, pos: int = 0, endpos: int = _END) -> int | None:
-        """As ``read_int``, with None in place of a refusal. A wrong type raises."""
+    def try_read(self, text: str | Octets, /, pos: int = 0, endpos: int = _END) -> int | None:
+        """As ``read``, with None in place of a refusal. A wrong type raises."""
         seconds: int | None = self._try(text, pos, endpos)
         return seconds
 
@@ -2695,7 +2687,7 @@ class EpochSecondsFormat(_Format):
         self, text: str | Octets, /, pos: int = 0, endpos: int = _END
     ) -> EpochInstant:
         """
-        The instant of the count, as ``read_int`` reads it, which holds no fraction of a second.
+        The instant of the count, as ``read`` reads it, which holds no fraction of a second.
 
         Raises:
             Exception: what the format's ``read_refusal`` answers.
@@ -2712,7 +2704,7 @@ class EpochSecondsFormat(_Format):
 
     def read_str(self, text: str | Octets, /, pos: int = 0, endpos: int = _END) -> str:
         """The text, or the range of it, as it was given, its leading zeros among it, judged as
-        ``read_int`` judges it, a plain ``str``."""
+        ``read`` judges it, a plain ``str``."""
         return self._read_str(text, pos, endpos)
 
     def try_read_str(self, text: str | Octets, /, pos: int = 0, endpos: int = _END) -> str | None:
@@ -2752,9 +2744,9 @@ class EpochSecondsFormat(_Format):
 
     # The writes.
 
-    def write_int(self, seconds: int, /) -> str:
+    def write(self, seconds: int, /) -> str:
         """
-        The text of the count, which ``read_int`` reads back to the same count.
+        The text of the count, which ``read`` reads back to the same count.
 
         Raises:
             Exception: what the format's ``write_refusal`` answers, by default a
@@ -2765,8 +2757,8 @@ class EpochSecondsFormat(_Format):
         """
         return self._write_count(field("seconds", seconds))
 
-    def is_writable_int(self, seconds: int, /) -> bool:
-        """Whether ``write_int`` writes the count. A wrong type raises."""
+    def is_writable(self, seconds: int, /) -> bool:
+        """Whether ``write`` writes the count. A wrong type raises."""
         return self._writable_count(field("seconds", seconds))
 
     def write_epoch_instant(self, instant: EpochInstant, /) -> str:
@@ -2777,7 +2769,7 @@ class EpochSecondsFormat(_Format):
         Raises:
             Exception: what the format's ``write_refusal`` answers: its ``unwritable``, by default
                 a ``DateTimeTextError`` of ``'FRACTION'``, where the instant holds a fraction of a
-                second; then as ``write_int``'s.
+                second; then as ``write``'s.
             TypeError: if ``instant`` is no ``EpochInstant``.
         """
         if type(instant) is not EpochInstant:
@@ -2793,12 +2785,12 @@ class EpochSecondsFormat(_Format):
         return instant.nanosecond == 0 and self._writable_count(instant.epoch_seconds)
 
     def write_value(self, seconds: int, /) -> str:
-        """The text of the field ``read_value`` hands, as ``write_int`` writes it."""
-        return self.write_int(seconds)
+        """The text of the field ``read_value`` hands, as ``write`` writes it."""
+        return self.write(seconds)
 
     def is_writable_value(self, seconds: int, /) -> bool:
         """Whether ``write_value`` writes the field. A wrong type raises."""
-        return self.is_writable_int(seconds)
+        return self.is_writable(seconds)
 
     def write_str(self, text: str, /) -> str:
         """

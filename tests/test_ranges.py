@@ -25,42 +25,42 @@ from tests.formats import read_of, try_read_of
 
 # A read of each kind, the text it reads and the value it answers.
 READS: list[tuple[Any, str, Any]] = [
-    (DateFormat.STANDARD.read_date, "2026-01-31", Date(2026, 1, 31)),
-    (DateFormat().read_date, "2026-01-31", Date(2026, 1, 31)),
+    (DateFormat.STANDARD.read, "2026-01-31", Date(2026, 1, 31)),
+    (DateFormat().read, "2026-01-31", Date(2026, 1, 31)),
     (
-        TimeFormat.STANDARD.read_offset_time,
+        TimeFormat.STANDARD.read,
         "23:59:59.5Z",
         OffsetTime(23, 59, 59, 500_000_000, offset_minutes=0, unknown_offset=True),
     ),
     (
-        TimeFormat(z_reading="rfc3339").read_offset_time,
+        TimeFormat(z_reading="rfc3339").read,
         "23:59:59.5Z",
         OffsetTime(23, 59, 59, 500_000_000, offset_minutes=0),
     ),
-    (TimeFormat().read_offset_time, "01:02:03+01:30", OffsetTime(1, 2, 3, offset_minutes=90)),
+    (TimeFormat().read, "01:02:03+01:30", OffsetTime(1, 2, 3, offset_minutes=90)),
     (
-        DateTimeFormat.STANDARD.read_offset_date_time,
+        DateTimeFormat.STANDARD.read,
         "2026-01-31T01:02:03Z",
         OffsetDateTime(2026, 1, 31, 1, 2, 3, offset_minutes=0, unknown_offset=True),
     ),
     (
-        DateTimeFormat(z_reading="rfc3339").read_offset_date_time,
+        DateTimeFormat(z_reading="rfc3339").read,
         "2026-01-31T01:02:03Z",
         OffsetDateTime(2026, 1, 31, 1, 2, 3, offset_minutes=0),
     ),
     (
-        DateTimeFormat().read_offset_date_time,
+        DateTimeFormat().read,
         "2026-01-31t01:02:03-00:00",
         OffsetDateTime(2026, 1, 31, 1, 2, 3, offset_minutes=0, unknown_offset=True),
     ),
     (
-        DurationFormat.STANDARD.read_duration,
+        DurationFormat.STANDARD.read,
         "-P1DT2H3M4.5S",
         Duration(-(86_400 + 7_200 + 180 + 4) * 10**9 - 500_000_000),
     ),
-    (DurationFormat(max_length=512).read_duration, "P3W", Duration(1_814_400 * 10**9)),
-    (PeriodFormat.STANDARD.read_period, "-P1Y2M", Period(-14)),
-    (PeriodFormat(max_length=512).read_period, "P0M", Period(0)),
+    (DurationFormat(max_length=512).read, "P3W", Duration(1_814_400 * 10**9)),
+    (PeriodFormat.STANDARD.read, "-P1Y2M", Period(-14)),
+    (PeriodFormat(max_length=512).read, "P0M", Period(0)),
 ]
 IDS = [str(i) for i in range(len(READS))]
 

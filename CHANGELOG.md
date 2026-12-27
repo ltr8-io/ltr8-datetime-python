@@ -22,13 +22,13 @@ What it gains:
   immutable object that reads its type and writes it, made by its constructor with the options of
   the parser it replaces, every one by keyword, and `read_refusal` and `write_refusal`. `STANDARD`
   is each of no option, and each option answers what holds, the default included. The reads are
-  `read_date`, `read_offset_time`, `read_offset_date_time`, `read_duration` and `read_period`; a
-  span's `read_int`, its count of nanoseconds or months; `read_str`, the text as given; and
-  `read_value`, which hands a function of the caller's the fields the hub names, by position, once
-  the whole text is judged. Each has a `try_` beside it, and `is_valid`, each of a text and of a
-  range of one by `pos` and `endpos`. The writes are `write_` of each type and of a span's count,
-  `write_value`, of the same fields, and `write_str`, each answering a `str`, with an
-  `is_writable_` of each, true exactly where the write would write.
+  `read`, to the format's own type, a `Date`, an `OffsetTime`, an `OffsetDateTime`, a `Duration`
+  or a `Period`; a span's `read_int`, its count of nanoseconds or months; `read_str`, the text as
+  given; and `read_value`, which hands a function of the caller's the fields the hub names, by
+  position, once the whole text is judged. Each has a `try_` beside it, and `is_valid`, each of a
+  text and of a range of one by `pos` and `endpos`. The writes are `write`, of the own type,
+  `write_int`, of a span's count, `write_value`, of the same fields, and `write_str`, each
+  answering a `str`, with an `is_writable` of each, true exactly where the write would write.
 - A read takes octets as well as a `str`: `bytes`, a `bytearray` or a `memoryview` of bytes, read
   in place, its index counting octets. The suite's cases of `octets` are now run.
 - `ReadRefusal` and `WriteRefusal` of each format, the methods a refusal of the caller's has, which
@@ -48,9 +48,9 @@ What it gains:
   `["-"] 1*DIGIT` and writes it, refusing a text for one reason, `'DIGIT'`. Its options are
   `allow_leading_zeros`, `max_length` and `min_length` (64 and 0 by default, 512 at most),
   `max_digits`, 1 to 512, and the four bounds, integers, which hold the years 0000 to 9999 on a
-  side where none is set and may reach 999999999999999 either side. Its reads are `read_int`, the
+  side where none is set and may reach 999999999999999 either side. Its reads are `read`, the
   count, `read_epoch_instant`, `read_str` and `read_value`, which hands the count; its writes
-  `write_int`, `write_epoch_instant`, `write_value` and `write_str`. Its `ReadRefusal` and
+  `write`, `write_epoch_instant`, `write_value` and `write_str`. Its `ReadRefusal` and
   `WriteRefusal` have a method of their own, `max_digits`, handed the bound and the index of the
   first digit past it.
 - `EpochInstant`, an instant of a count of nanoseconds from the epoch of any size, with
@@ -61,7 +61,7 @@ What it gains:
 What it must change:
 
 - Each removed call becomes a call on a format, and the README's table gives the one for each.
-- `violation(value)` becomes `is_writable_` of the value, or the `constraint` of the error that its
+- `violation(value)` becomes `is_writable` of the value, or the `constraint` of the error that its
   write raises. A span's write is held to the format's `max_length` and `min_length`, as a read is,
   so `DurationFormat(max_length=3)` refuses to write the value it reads of `P1D`, whose one text is
   `PT24H`, and `DurationFormat(min_length=4)` that of `PT1H`.

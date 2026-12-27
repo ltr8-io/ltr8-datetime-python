@@ -32,12 +32,12 @@ from ltr8.datetime import (
 )
 
 SIZE = 512
-DURATION = DurationFormat(max_length=SIZE).read_duration
-PERIOD = PeriodFormat(max_length=SIZE).read_period
+DURATION = DurationFormat(max_length=SIZE).read
+PERIOD = PeriodFormat(max_length=SIZE).read
 # A count of seconds at its greatest length, under the widest bounds, with zeros to lead it.
 COUNT = EpochSecondsFormat(
     allow_leading_zeros=True, max_length=SIZE, min=-(10**15) + 1, max=10**15 - 1
-).read_int
+).read
 REFUSALS = (DateTimeParserError, SpanParserError)
 
 
@@ -102,8 +102,8 @@ def slowest() -> tuple[float, tuple[str, str]]:
     """
     best: tuple[float, tuple[str, str]] | None = None
     for start, read in (
-        ("23:59:59.", TimeFormat.STANDARD.try_read_offset_time),
-        ("2026-01-31T23:59:59.", DateTimeFormat.STANDARD.try_read_offset_date_time),
+        ("23:59:59.", TimeFormat.STANDARD.try_read),
+        ("2026-01-31T23:59:59.", DateTimeFormat.STANDARD.try_read),
     ):
         for tail in TAILS:
             seconds = _time(read, _fraction(start, tail))
@@ -166,21 +166,21 @@ def rows() -> list[Row]:
             "A short duration, `P1DT2H3M4.5S`",
             "P1DT2H3M4.5S",
             "read",
-            DurationFormat.STANDARD.read_duration,
+            DurationFormat.STANDARD.read,
         ),
-        _row("A short period, `P1Y2M`", "P1Y2M", "read", PeriodFormat.STANDARD.read_period),
+        _row("A short period, `P1Y2M`", "P1Y2M", "read", PeriodFormat.STANDARD.read),
         _row(
             "A date-time, `2026-01-31T23:59:59.5Z`",
             "2026-01-31T23:59:59.5Z",
             "read",
-            DateTimeFormat.STANDARD.read_offset_date_time,
+            DateTimeFormat.STANDARD.read,
         ),
         _row("Seconds of 509 zeros", "PT" + "0" * 509 + "S", "read", DURATION),
         _row(
             "A count of seconds, `1659578233`",
             "1659578233",
             "read",
-            EpochSecondsFormat.STANDARD.read_int,
+            EpochSecondsFormat.STANDARD.read,
         ),
         _row("A count of 511 zeros and a 1, led by zeros", "0" * 511 + "1", "read", COUNT),
         _row("A count of 512 nines", "9" * 512, "MAX", COUNT),
@@ -198,31 +198,31 @@ def rows() -> list[Row]:
             "A text of 100 million characters, refused for its length",
             "a" * 100_000_000,
             "MAX_LENGTH",
-            DurationFormat.STANDARD.read_duration,
+            DurationFormat.STANDARD.read,
         ),
         _row(
             "A time with a fraction of 1,000,000 digits",
             "23:59:59." + "1" * 1_000_000 + "Z",
             "FRACTION_LENGTH at 18",
-            TimeFormat.STANDARD.read_offset_time,
+            TimeFormat.STANDARD.read,
         ),
         _row(
             SLOWEST_LABEL,
             _fraction(*SLOWEST),
             "OFFSET at 1000009",
-            TimeFormat.STANDARD.read_offset_time,
+            TimeFormat.STANDARD.read,
         ),
         _row(
             "A date-time with a fraction of 10,000,000 digits",
             "2026-01-31T23:59:59." + "1" * 10_000_000 + "Z",
             "FRACTION_LENGTH at 29",
-            DateTimeFormat.STANDARD.read_offset_date_time,
+            DateTimeFormat.STANDARD.read,
         ),
         _row(
             "A date, and 10,000,000 characters after it",
             "2026-01-31" + "1" * 10_000_000,
             "TRAILING at 10",
-            DateFormat.STANDARD.read_date,
+            DateFormat.STANDARD.read,
         ),
     ]
 
@@ -271,7 +271,7 @@ def main() -> None:
     # The slowest by time is the slowest that the search finds, within the noise of a clock: its
     # own time is within a tenth of the best.
     seconds, shape = slowest()
-    own = _time(TimeFormat.STANDARD.try_read_offset_time, _fraction(*SLOWEST))
+    own = _time(TimeFormat.STANDARD.try_read, _fraction(*SLOWEST))
     assert own >= 0.9 * seconds, (seconds, shape, own)
     for row in rows():
         # What the README says of each text is checked before it is timed.

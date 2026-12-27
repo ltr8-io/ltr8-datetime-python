@@ -212,10 +212,10 @@ def test_the_written_text_of_a_value_is_read_back_as_the_value() -> None:
     for _ in range(5_000):
         nanoseconds = rng.randint(-(2**63 - 1), 2**63 - 1) >> rng.randint(0, 62)
         duration = Duration(nanoseconds)
-        assert DurationFormat.STANDARD.read_duration(str(duration)) == duration
+        assert DurationFormat.STANDARD.read(str(duration)) == duration
         months = rng.randint(-(2**31), 2**31 - 1) >> rng.randint(0, 30)
         period = Period(months)
-        assert PeriodFormat.STANDARD.read_period(str(period)) == period
+        assert PeriodFormat.STANDARD.read(str(period)) == period
         stamp = OffsetDateTime(
             rng.randint(0, 9999),
             1,
@@ -226,5 +226,5 @@ def test_the_written_text_of_a_value_is_read_back_as_the_value() -> None:
             rng.choice([0, rng.randint(0, 10**9 - 1)]),
             offset_minutes=rng.randint(-1439, 1439),
         )
-        assert DateTimeFormat.STANDARD.read_offset_date_time(str(stamp)) == stamp
+        assert DateTimeFormat.STANDARD.read(str(stamp)) == stamp
         assert reference.read_date_time(str(stamp)) == _fields(stamp, (*DATE_FIELDS, *TIME_FIELDS))

@@ -111,12 +111,15 @@ def _reads(fmt: Any) -> list[Callable[..., object]]:
     """Every read of the format that raises, each taking the text and the range."""
     name = NAMED[type(fmt)][1]
     reads: list[Callable[..., object]] = [
-        getattr(fmt, f"read_{name}"),
+        getattr(fmt, f"read{name}"),
         fmt.read_str,
         lambda text, *rest: fmt.read_value(text, _fields, *rest),
     ]
     if hasattr(fmt, "read_int"):
         reads.append(fmt.read_int)
+    if name:
+        # A count of seconds: its own type, the count, is the bare read.
+        reads.append(fmt.read)
     return reads
 
 
@@ -156,7 +159,7 @@ def test_a_read_refusal_of_each_kind_is_handed_what_the_protocol_names() -> None
     refusal = Refusal()
     low = Date(2026, 1, 1)
     date = DateFormat(min=low, read_refusal=refusal)
-    assert _caught(lambda: date.read_date("2025-12-31")) == (
+    assert _caught(lambda: date.read("2025-12-31")) == (
         "bound",
         "2025-12-31",
         0,
@@ -166,7 +169,7 @@ def test_a_read_refusal_of_each_kind_is_handed_what_the_protocol_names() -> None
         low,
     )
     time = TimeFormat(fraction_digits=2, read_refusal=refusal)
-    assert _caught(lambda: time.read_offset_time("00:00:00.123Z")) == (
+    assert _caught(lambda: time.read("00:00:00.123Z")) == (
         "fraction_digits",
         "00:00:00.123Z",
         0,
@@ -175,7 +178,7 @@ def test_a_read_refusal_of_each_kind_is_handed_what_the_protocol_names() -> None
         2,
     )
     text = "00:00:00." + "1" * 10 + "Z"
-    assert _caught(lambda: time.read_offset_time(text)) == (
+    assert _caught(lambda: time.read(text)) == (
         "limit",
         text,
         0,
@@ -187,7 +190,7 @@ def test_a_read_refusal_of_each_kind_is_handed_what_the_protocol_names() -> None
     )
     step = Duration(10**9)
     duration = DurationFormat(multiple_of=step, max_length=6, read_refusal=refusal)
-    assert _caught(lambda: duration.read_duration("PT0.5S")) == (
+    assert _caught(lambda: duration.read("PT0.5S")) == (
         "bound",
         "PT0.5S",
         0,
@@ -198,7 +201,7 @@ def test_a_read_refusal_of_each_kind_is_handed_what_the_protocol_names() -> None
     )
     # A length is counted in code points of the octets, only where it is refused.
     wide = "P\U0001f600\U0001f600\U0001f600\U0001f600\U0001f600\U0001f600".encode()
-    assert _caught(lambda: duration.read_duration(wide)) == (
+    assert _caught(lambda: duration.read(wide)) == (
         "length",
         wide,
         0,
@@ -209,7 +212,7 @@ def test_a_read_refusal_of_each_kind_is_handed_what_the_protocol_names() -> None
         6,
     )
     period = PeriodFormat(min_length=4, read_refusal=refusal)
-    assert _caught(lambda: period.read_period("P1M")) == (
+    assert _caught(lambda: period.read("P1M")) == (
         "length",
         "P1M",
         0,
@@ -220,7 +223,7 @@ def test_a_read_refusal_of_each_kind_is_handed_what_the_protocol_names() -> None
         4,
     )
     huge = "P" + "9" * 20 + "M"
-    assert _caught(lambda: PeriodFormat(read_refusal=refusal).read_period(huge))[5:] == (
+    assert _caught(lambda: PeriodFormat(read_refusal=refusal).read(huge))[5:] == (
         "MONTHS_RANGE",
         2**31 - 1,
         1,
@@ -264,17 +267,19 @@ def test_a_quiet_read_and_the_check_call_no_refusal_and_make_no_exception() -> N
         name = NAMED[kind][1]
         for text in texts:
             with _no_exception_raised():
-                assert getattr(fmt, f"try_read_{name}")(text) is None
+                assert getattr(fmt, f"try_read{name}")(text) is None
                 assert fmt.try_read_str(text) is None
                 assert fmt.try_read_value(text, _fields) is None
                 assert fmt.is_valid(text) is False
                 if hasattr(fmt, "try_read_int"):
                     assert fmt.try_read_int(text) is None
+                if name:
+                    assert fmt.try_read(text) is None
                 if isinstance(text, str):
                     assert fmt.is_writable_str(text) is False
     with _no_exception_raised():
         bounded = DateFormat(max=Date(2000, 1, 1), read_refusal=refusal, write_refusal=refusal)
-        assert bounded.is_writable_date(Date(2001, 1, 1)) is False
+        assert bounded.is_writable(Date(2001, 1, 1)) is False
         assert bounded.is_writable_value(10_000, 1, 1) is False
         assert bounded.is_writable_value(2026, 2, 30) is False
         assert DurationFormat(max_length=3).is_writable_int(10**9) is False
@@ -309,7 +314,7 @@ def test_a_wrong_type_still_raises_from_a_quiet_read() -> None:
     for kind in FORMATS:
         fmt = kind.STANDARD
         name = NAMED[kind][1]
-        for read in (getattr(fmt, f"try_read_{name}"), fmt.try_read_str, fmt.is_valid):
+        for read in (getattr(fmt, f"try_read{name}"), fmt.try_read_str, fmt.is_valid):
             with pytest.raises(TypeError):
                 read(["2026-01-01"])
             with pytest.raises(TypeError):
@@ -317,14 +322,14 @@ def test_a_wrong_type_still_raises_from_a_quiet_read() -> None:
         with pytest.raises(TypeError):
             fmt.is_writable_str(b"x")
         with pytest.raises(TypeError):
-            getattr(fmt, f"is_writable_{name}")("x")
+            getattr(fmt, f"is_writable{name}")("x")
 
 
 def test_a_write_refusal_is_handed_text_and_never_the_value() -> None:
     refusal = Refusal()
     high = Date(2000, 1, 1)
     date = DateFormat(max=high, write_refusal=refusal)
-    assert _caught(lambda: date.write_date(Date(2026, 1, 1))) == (
+    assert _caught(lambda: date.write(Date(2026, 1, 1))) == (
         "bound",
         "2026-01-01",
         date,
@@ -364,7 +369,7 @@ def test_a_write_refusal_is_handed_text_and_never_the_value() -> None:
     )
     duration = DurationFormat(max_length=4, write_refusal=refusal)
     # A length is handed the count of the text the write would make, and no text.
-    assert _caught(lambda: duration.write_duration(Duration(86_400 * 10**9))) == (
+    assert _caught(lambda: duration.write(Duration(86_400 * 10**9))) == (
         "length",
         duration,
         "MAX_LENGTH",
@@ -381,7 +386,7 @@ def test_a_write_refusal_is_handed_text_and_never_the_value() -> None:
     )
     step = Period(12)
     period = PeriodFormat(multiple_of=step, write_refusal=refusal)
-    assert _caught(lambda: period.write_period(Period(13))) == (
+    assert _caught(lambda: period.write(Period(13))) == (
         "bound",
         "P1Y1M",
         period,
@@ -414,20 +419,20 @@ def test_a_write_judges_the_fields_and_the_text_before_the_options() -> None:
     with pytest.raises(TypeError):
         duration.write_int(True)
     with pytest.raises(TypeError):
-        duration.write_duration(Period(1))  # type: ignore[arg-type]
+        duration.write(Period(1))  # type: ignore[arg-type]
 
 
 def test_the_librarys_refusals_hold_nothing_of_what_they_are_handed() -> None:
     secret = "2026-13-01\U0001f600SECRET"
     for call in (
-        lambda: DateFormat.STANDARD.read_date(secret),
-        lambda: DateFormat.STANDARD.read_date(secret.encode()),
+        lambda: DateFormat.STANDARD.read(secret),
+        lambda: DateFormat.STANDARD.read(secret.encode()),
         lambda: DateFormat.STANDARD.write_str(secret),
-        lambda: DurationFormat(max_length=3).read_duration("PTSECRET"),
-        lambda: DurationFormat(max_length=3).write_duration(Duration(10**15)),
+        lambda: DurationFormat(max_length=3).read("PTSECRET"),
+        lambda: DurationFormat(max_length=3).write(Duration(10**15)),
         lambda: DateTimeFormat.STANDARD.write_value(12_345, 1, 1, 0, 0, 0, 0, 0, False),
         lambda: PeriodFormat.STANDARD.write_int(2**40),
-        lambda: TimeFormat.STANDARD.read_offset_time("00:00:00." + "7" * 12 + "Z"),
+        lambda: TimeFormat.STANDARD.read("00:00:00." + "7" * 12 + "Z"),
     ):
         with pytest.raises(_ERRORS) as caught:
             call()
@@ -561,9 +566,12 @@ def test_a_refused_write_answers_nothing_and_a_written_text_reads_back(kind: Any
         assert write_of(fmt, value) == written
         assert fmt.read_str(written) == fmt.write_str(written) == written
         assert read_of(fmt, written.encode()) == value
-        if kind in (DurationFormat, PeriodFormat, EpochSecondsFormat):
+        if kind in (DurationFormat, PeriodFormat):
             assert fmt.read_int(written) == fields[0]
             assert fmt.write_int(fields[0]) == written
+        if kind is EpochSecondsFormat:
+            assert fmt.read(written) == fields[0]
+            assert fmt.write(fields[0]) == written
     assert checked > 500
 
 
@@ -676,20 +684,20 @@ def test_a_value_function_is_called_once_after_the_text_is_judged_and_never_answ
 
 def test_octets_are_read_in_place_and_a_bytearray_is_let_go() -> None:
     buffer = bytearray(b"\xffx2026-01-31T00:00:00Zyy")
-    assert DateTimeFormat.STANDARD.read_offset_date_time(buffer, 2, 22) == OffsetDateTime(
+    assert DateTimeFormat.STANDARD.read(buffer, 2, 22) == OffsetDateTime(
         2026, 1, 31, 0, 0, 0, offset_minutes=0, unknown_offset=True
     )
     assert DateTimeFormat.STANDARD.read_str(memoryview(buffer), 2, 22) == "2026-01-31T00:00:00Z"
     assert type(DurationFormat.STANDARD.read_str(b"PT1S")) is str
     # No view of it is held after a read, a refused one among them.
     with pytest.raises(DateTimeSyntaxError):
-        DateTimeFormat.STANDARD.read_offset_date_time(buffer)
+        DateTimeFormat.STANDARD.read(buffer)
     buffer.extend(b"more")
     del buffer[:]
     # Nor after a read that raises from within, while its error and the error's frames are held.
     buffer.extend(b"PT1S")
     with pytest.raises(TypeError) as caught_type:
-        DurationFormat.STANDARD.read_duration(buffer, 1.5)  # type: ignore[arg-type]
+        DurationFormat.STANDARD.read(buffer, 1.5)  # type: ignore[arg-type]
     held = caught_type.value
     buffer.extend(b"more")
     del buffer[:]
@@ -701,15 +709,15 @@ def test_octets_are_read_in_place_and_a_bytearray_is_let_go() -> None:
         (b"2026\xff", "SEPARATOR", 4),
     ):
         with pytest.raises(DateTimeSyntaxError) as caught:
-            DateFormat.STANDARD.read_date(octets)
+            DateFormat.STANDARD.read(octets)
         assert (caught.value.reason, caught.value.index) == (reason, index)
     # A length counts the code points of the octets, a maximal ill-formed part as one.
     assert DurationFormat(max_length=4).is_valid(b"PT1S")
     with pytest.raises(SpanConstraintError) as length:
-        DurationFormat(max_length=4).read_duration(b"PT\xe2\x82\xff\xff")
+        DurationFormat(max_length=4).read(b"PT\xe2\x82\xff\xff")
     assert length.value.constraint == "MAX_LENGTH"
     with pytest.raises(SpanSyntaxError) as span:
-        DurationFormat(max_length=5).read_duration(b"PT\xe2\x82\xff\xff")
+        DurationFormat(max_length=5).read(b"PT\xe2\x82\xff\xff")
     assert (span.value.reason, span.value.index) == ("DIGIT", 2)
 
 
@@ -721,8 +729,8 @@ def test_a_format_is_shared_between_threads() -> None:
     def work() -> None:
         try:
             for text in texts * 50:
-                value = fmt.read_offset_date_time(text)
-                assert fmt.read_offset_date_time(fmt.write_offset_date_time(value)) == value
+                value = fmt.read(text)
+                assert fmt.read(fmt.write(value)) == value
         except BaseException as error:
             errors.append(error)
 

@@ -78,16 +78,16 @@ def test_a_read_holds_what_its_row_states(row: Any) -> None:
 
 def test_the_memory_of_a_read_does_not_follow_the_length_of_the_text() -> None:
     small = MEASURE._peak(
-        MEASURE.DateTimeFormat.STANDARD.read_offset_date_time,
+        MEASURE.DateTimeFormat.STANDARD.read,
         "2026-01-31T23:59:59." + "1" * 10 + "Z",
     )
     large = MEASURE._peak(
-        MEASURE.DateTimeFormat.STANDARD.read_offset_date_time,
+        MEASURE.DateTimeFormat.STANDARD.read,
         "2026-01-31T23:59:59." + "1" * 10**7 + "Z",
     )
     assert large - small < 600, (small, large)
-    first = MEASURE._peak(MEASURE.DateFormat.STANDARD.read_date, "2026-01-31" + "1" * 10)
-    last = MEASURE._peak(MEASURE.DateFormat.STANDARD.read_date, "2026-01-31" + "1" * 10**7)
+    first = MEASURE._peak(MEASURE.DateFormat.STANDARD.read, "2026-01-31" + "1" * 10)
+    last = MEASURE._peak(MEASURE.DateFormat.STANDARD.read, "2026-01-31" + "1" * 10**7)
     assert last - first < 600, (first, last)
 
 
@@ -103,7 +103,7 @@ def test_a_value_read_from_a_part_of_a_large_text_keeps_no_more_than_one_read_al
         gc.collect()
         tracemalloc.start()
         try:
-            value = MEASURE.DateTimeFormat.STANDARD.read_offset_date_time(text, pos)
+            value = MEASURE.DateTimeFormat.STANDARD.read(text, pos)
             held, _ = tracemalloc.get_traced_memory()
         finally:
             tracemalloc.stop()
@@ -139,8 +139,8 @@ def _largest_block_of_the_reader(read: Any, text: str) -> float:
 
 
 def test_a_value_kept_holds_no_room_for_the_zeros_that_its_text_began_with() -> None:
-    duration = MEASURE.DurationFormat(max_length=512).read_duration
-    period = MEASURE.PeriodFormat(max_length=512).read_period
+    duration = MEASURE.DurationFormat(max_length=512).read
+    period = MEASURE.PeriodFormat(max_length=512).read
     zeros = "0" * 500
     for read, plain, padded in (
         (period, "P123456M", f"P{zeros}123456M"),

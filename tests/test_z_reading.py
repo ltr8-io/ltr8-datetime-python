@@ -60,19 +60,19 @@ def test_a_text_of_offset_zero_is_read_as_each_reading_says(
 ) -> None:
     for read_time, read_date_time, expected in (
         (
-            TimeFormat.STANDARD.read_offset_time,
-            DateTimeFormat.STANDARD.read_offset_date_time,
+            TimeFormat.STANDARD.read,
+            DateTimeFormat.STANDARD.read,
             rfc9557,
         ),
-        (TimeFormat().read_offset_time, DateTimeFormat().read_offset_date_time, rfc9557),
+        (TimeFormat().read, DateTimeFormat().read, rfc9557),
         (
-            TimeFormat(z_reading="rfc9557").read_offset_time,
-            DateTimeFormat(z_reading="rfc9557").read_offset_date_time,
+            TimeFormat(z_reading="rfc9557").read,
+            DateTimeFormat(z_reading="rfc9557").read,
             rfc9557,
         ),
         (
-            TimeFormat(z_reading="rfc3339").read_offset_time,
-            DateTimeFormat(z_reading="rfc3339").read_offset_date_time,
+            TimeFormat(z_reading="rfc3339").read,
+            DateTimeFormat(z_reading="rfc3339").read,
             rfc3339,
         ),
     ):
@@ -129,10 +129,10 @@ def test_a_known_zero_and_the_unknown_offset_are_two_values_that_are_level() -> 
     unknown = OffsetDateTime(2026, 1, 31, 10, 0, 0, offset_minutes=0, unknown_offset=True)
     assert known != unknown
     assert compare_date_times(known, unknown) == 0
-    assert DateTimeFormat.STANDARD.read_offset_date_time("2026-01-31T10:00:00Z") == unknown
-    assert DateTimeFormat.STANDARD.read_offset_date_time("2026-01-31T10:00:00-00:00") == unknown
-    assert DateTimeFormat.STANDARD.read_offset_date_time("2026-01-31T10:00:00+00:00") == known
-    assert DateTimeFormat.STANDARD.read_offset_date_time("2026-01-31T10:00:00Z") != known
+    assert DateTimeFormat.STANDARD.read("2026-01-31T10:00:00Z") == unknown
+    assert DateTimeFormat.STANDARD.read("2026-01-31T10:00:00-00:00") == unknown
+    assert DateTimeFormat.STANDARD.read("2026-01-31T10:00:00+00:00") == known
+    assert DateTimeFormat.STANDARD.read("2026-01-31T10:00:00Z") != known
 
 
 # The plain writer.
@@ -140,8 +140,8 @@ def test_a_known_zero_and_the_unknown_offset_are_two_values_that_are_level() -> 
 
 @pytest.mark.parametrize(("offset", "rfc9557", "rfc3339"), ZERO_TEXTS)
 def test_the_plain_writer_writes_under_rfc9557(offset: str, rfc9557: bool, rfc3339: bool) -> None:
-    time = TimeFormat.STANDARD.read_offset_time("10:20:30.5" + offset)
-    stamp = DateTimeFormat.STANDARD.read_offset_date_time("2026-01-31T10:20:30.5" + offset)
+    time = TimeFormat.STANDARD.read("10:20:30.5" + offset)
+    stamp = DateTimeFormat.STANDARD.read("2026-01-31T10:20:30.5" + offset)
     written = "Z" if rfc9557 else "+00:00"
     assert str(time) == time.text() == time.text("rfc9557") == "10:20:30.5" + written
     assert str(stamp) == stamp.text() == stamp.text("rfc9557") == "2026-01-31T10:20:30.5" + written
@@ -304,7 +304,7 @@ def test_a_format_holds_its_reading_and_defaults_to_rfc9557() -> None:
 
 
 def test_the_reading_moves_no_bound_and_no_constraint() -> None:
-    bound = DateTimeFormat.STANDARD.read_offset_date_time("2026-01-31T10:00:00Z")
+    bound = DateTimeFormat.STANDARD.read("2026-01-31T10:00:00Z")
     for reading in READINGS:
         kind = DateTimeFormat(z_reading=reading, min=bound, max=bound, fraction_digits=0)
         for text in (
@@ -404,12 +404,12 @@ def test_a_host_value_with_no_offset_is_refused_whatever_the_choice() -> None:
 
 
 def test_the_unknown_offset_goes_to_the_host_as_utc_and_comes_back_as_the_caller_says() -> None:
-    unknown = DateTimeFormat.STANDARD.read_offset_date_time("2026-01-31T10:00:00Z")
+    unknown = DateTimeFormat.STANDARD.read("2026-01-31T10:00:00Z")
     assert unknown.unknown_offset
     back = unknown.to_datetime()
     assert back == host.datetime(2026, 1, 31, 10, tzinfo=UTC)
     assert OffsetDateTime.from_datetime(back, zero_offset="unknown") == unknown
     assert OffsetDateTime.from_datetime(back, zero_offset="known") != unknown
-    assert OffsetDateTime.from_datetime(
-        back, zero_offset="known"
-    ) == DateTimeFormat.STANDARD.read_offset_date_time("2026-01-31T10:00:00+00:00")
+    assert OffsetDateTime.from_datetime(back, zero_offset="known") == DateTimeFormat.STANDARD.read(
+        "2026-01-31T10:00:00+00:00"
+    )

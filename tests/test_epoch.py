@@ -50,12 +50,12 @@ def _reference(text: str, zeros: bool, most: int | None) -> int | tuple[str, int
 
 def test_reads_a_count_as_the_form_writes_it() -> None:
     fmt = EpochSecondsFormat.STANDARD
-    assert fmt.read_int("0") == 0
-    assert fmt.read_int("-0") == 0
-    assert fmt.read_int("1659578233") == 1_659_578_233
-    assert fmt.read_int("-1") == -1
-    assert fmt.read_int(str(LEAST)) == LEAST
-    assert fmt.read_int(str(GREATEST)) == GREATEST
+    assert fmt.read("0") == 0
+    assert fmt.read("-0") == 0
+    assert fmt.read("1659578233") == 1_659_578_233
+    assert fmt.read("-1") == -1
+    assert fmt.read(str(LEAST)) == LEAST
+    assert fmt.read(str(GREATEST)) == GREATEST
     assert fmt.read_epoch_instant("-1") == EpochInstant(-(10**9))
     assert fmt.read_str("-0") == "-0"
     assert type(fmt.read_str(b"7")) is str
@@ -77,36 +77,36 @@ def test_reads_a_count_as_the_form_writes_it() -> None:
         ("1\U0001d7cf", 1),
         ("1\ud800", 1),
     ):
-        assert _refused(lambda t=text: fmt.read_int(t)) == ("DIGIT", index), text
-        assert fmt.try_read_int(text) is None
+        assert _refused(lambda t=text: fmt.read(t)) == ("DIGIT", index), text
+        assert fmt.try_read(text) is None
         assert not fmt.is_valid(text)
 
 
 def test_leading_zeros_and_max_digits() -> None:
     zeros = EpochSecondsFormat(allow_leading_zeros=True)
-    assert zeros.read_int("007") == 7
-    assert zeros.read_int("-00") == 0
+    assert zeros.read("007") == 7
+    assert zeros.read("-00") == 0
     assert zeros.read_str("-00") == "-00"
     assert zeros.write_str("007") == "007"
     # A write is of the one spelling, with no zero to lead it.
-    assert zeros.write_int(7) == "7"
+    assert zeros.write(7) == "7"
     digits = EpochSecondsFormat(allow_leading_zeros=True, max_digits=3)
-    assert digits.read_int("-999") == -999
-    assert digits.read_int("000") == 0
+    assert digits.read("-999") == -999
+    assert digits.read("000") == 0
     # The digit past the bound is refused where it stands, its zeros counted and its sign not.
-    assert _refused(lambda: digits.read_int("0001")) == ("DIGIT", 3)
-    assert _refused(lambda: digits.read_int("-1000")) == ("DIGIT", 4)
+    assert _refused(lambda: digits.read("0001")) == ("DIGIT", 3)
+    assert _refused(lambda: digits.read("-1000")) == ("DIGIT", 4)
     # A character that is no digit before the bound is refused as itself.
-    assert _refused(lambda: digits.read_int("1x00")) == ("DIGIT", 1)
-    assert _refused(lambda: digits.read_int("100x")) == ("DIGIT", 3)
-    assert digits.write_int(999) == "999"
-    assert _refused(lambda: digits.write_int(1000)) == ("DIGIT", 3)
-    assert _refused(lambda: digits.write_int(-1000)) == ("DIGIT", 4)
-    assert not digits.is_writable_int(-1000)
+    assert _refused(lambda: digits.read("1x00")) == ("DIGIT", 1)
+    assert _refused(lambda: digits.read("100x")) == ("DIGIT", 3)
+    assert digits.write(999) == "999"
+    assert _refused(lambda: digits.write(1000)) == ("DIGIT", 3)
+    assert _refused(lambda: digits.write(-1000)) == ("DIGIT", 4)
+    assert not digits.is_writable(-1000)
     # RFC 9651's Date after its "@".
     rfc9651 = EpochSecondsFormat(allow_leading_zeros=True, max_digits=15, min=-WIDEST, max=WIDEST)
-    assert rfc9651.read_int("-" + "9" * 15) == -WIDEST
-    assert _refused(lambda: rfc9651.read_int("1" * 16)) == ("DIGIT", 15)
+    assert rfc9651.read("-" + "9" * 15) == -WIDEST
+    assert _refused(lambda: rfc9651.read("1" * 16)) == ("DIGIT", 15)
 
 
 def test_agrees_with_the_form_over_random_texts() -> None:
@@ -122,53 +122,53 @@ def test_agrees_with_the_form_over_random_texts() -> None:
         )
         wanted = _reference(text, zeros, most)
         if isinstance(wanted, int):
-            assert fmt.read_int(text) == wanted, text
-            assert fmt.read_int(text.encode()) == wanted, text
+            assert fmt.read(text) == wanted, text
+            assert fmt.read(text.encode()) == wanted, text
             checked += 1
         else:
-            assert _refused(lambda f=fmt, t=text: f.read_int(t)) == wanted, text
-            assert _refused(lambda f=fmt, t=text: f.read_int(t.encode())) == wanted, text
+            assert _refused(lambda f=fmt, t=text: f.read(t)) == wanted, text
+            assert _refused(lambda f=fmt, t=text: f.read(t.encode())) == wanted, text
         assert fmt.is_valid(text) is isinstance(wanted, int)
     assert checked > 1000
 
 
 def test_judges_the_length_then_the_form_then_the_bounds() -> None:
     fmt = EpochSecondsFormat(max_length=3, min=0)
-    assert _refused(lambda: fmt.read_int("-0x00")) == ("MAX_LENGTH", 3)
-    assert _refused(lambda: fmt.read_int("-0x")) == ("DIGIT", 2)
-    assert _refused(lambda: fmt.read_int("-1")) == ("MIN", None)
+    assert _refused(lambda: fmt.read("-0x00")) == ("MAX_LENGTH", 3)
+    assert _refused(lambda: fmt.read("-0x")) == ("DIGIT", 2)
+    assert _refused(lambda: fmt.read("-1")) == ("MIN", None)
     # A length is counted in code points.
-    assert _refused(lambda: fmt.read_int("\U0001f600" * 3)) == ("DIGIT", 0)
-    assert _refused(lambda: fmt.read_int(("\U0001f600" * 3).encode())) == ("DIGIT", 0)
-    assert _refused(lambda: EpochSecondsFormat(min_length=2).read_int("x")) == ("MIN_LENGTH", 2)
+    assert _refused(lambda: fmt.read("\U0001f600" * 3)) == ("DIGIT", 0)
+    assert _refused(lambda: fmt.read(("\U0001f600" * 3).encode())) == ("DIGIT", 0)
+    assert _refused(lambda: EpochSecondsFormat(min_length=2).read("x")) == ("MIN_LENGTH", 2)
     # The default range is the years 0000 to 9999 on a side where no bound is set.
-    assert _refused(lambda: EpochSecondsFormat.STANDARD.read_int(str(LEAST - 1))) == ("MIN", None)
-    assert _refused(lambda: EpochSecondsFormat.STANDARD.read_int(str(GREATEST + 1))) == (
+    assert _refused(lambda: EpochSecondsFormat.STANDARD.read(str(LEAST - 1))) == ("MIN", None)
+    assert _refused(lambda: EpochSecondsFormat.STANDARD.read(str(GREATEST + 1))) == (
         "MAX",
         None,
     )
     upper = EpochSecondsFormat(exclusive_max=10)
-    assert upper.read_int(str(LEAST)) == LEAST
-    assert _refused(lambda: upper.read_int(str(LEAST - 1))) == ("MIN", None)
-    assert _refused(lambda: upper.read_int("10")) == ("EXCLUSIVE_MAX", None)
+    assert upper.read(str(LEAST)) == LEAST
+    assert _refused(lambda: upper.read(str(LEAST - 1))) == ("MIN", None)
+    assert _refused(lambda: upper.read("10")) == ("EXCLUSIVE_MAX", None)
     lower = EpochSecondsFormat(exclusive_min=-WIDEST)
-    assert lower.read_int(str(GREATEST)) == GREATEST
-    assert _refused(lambda: lower.read_int(str(-WIDEST))) == ("EXCLUSIVE_MIN", None)
+    assert lower.read(str(GREATEST)) == GREATEST
+    assert _refused(lambda: lower.read(str(-WIDEST))) == ("EXCLUSIVE_MIN", None)
     # A write is held to the length, then to max_digits, then to the bounds.
     both = EpochSecondsFormat(max_length=3, max_digits=2, max=5)
-    assert _refused(lambda: both.write_int(-1000)) == ("MAX_LENGTH", 3)
-    assert _refused(lambda: both.write_int(100)) == ("DIGIT", 2)
-    assert _refused(lambda: both.write_int(10)) == ("MAX", None)
-    assert both.write_int(-99) == "-99"
+    assert _refused(lambda: both.write(-1000)) == ("MAX_LENGTH", 3)
+    assert _refused(lambda: both.write(100)) == ("DIGIT", 2)
+    assert _refused(lambda: both.write(10)) == ("MAX", None)
+    assert both.write(-99) == "-99"
     # An instant with a fraction of a second is refused before the rest.
     assert _refused(lambda: both.write_epoch_instant(EpochInstant(10**30 + 1))) == ("FRACTION",)
     assert _refused(lambda: both.write_epoch_instant(EpochInstant(-1))) == ("FRACTION",)
     # A count of any size is judged, and its text is not made where its length is refused.
-    assert _refused(lambda: WIDE.write_int(10**100_000)) == ("MAX_LENGTH", 512)
-    assert _refused(lambda: WIDE.write_int(-(10**511))) == ("MAX_LENGTH", 512)
-    assert not WIDE.is_writable_int(10**100_000)
-    assert _refused(lambda: WIDE.write_int(10**511 - 1)) == ("MAX", None)
-    assert _refused(lambda: WIDE.read_int("9" * 512)) == ("MAX", None)
+    assert _refused(lambda: WIDE.write(10**100_000)) == ("MAX_LENGTH", 512)
+    assert _refused(lambda: WIDE.write(-(10**511))) == ("MAX_LENGTH", 512)
+    assert not WIDE.is_writable(10**100_000)
+    assert _refused(lambda: WIDE.write(10**511 - 1)) == ("MAX", None)
+    assert _refused(lambda: WIDE.read("9" * 512)) == ("MAX", None)
 
 
 def test_the_length_of_a_count_is_counted_at_every_size() -> None:
@@ -177,32 +177,32 @@ def test_the_length_of_a_count_is_counted_at_every_size() -> None:
         for count in (10 ** (digits - 1), 10**digits - 1, -(10 ** (digits - 1))):
             size = len(str(count)) if digits < 600 else digits + (count < 0)
             writable = size <= 512 and -WIDEST <= count <= WIDEST
-            assert fmt.is_writable_int(count) is writable, count
+            assert fmt.is_writable(count) is writable, count
             if size > 512:
-                assert _refused(lambda c=count: fmt.write_int(c)) == ("MAX_LENGTH", 512)
+                assert _refused(lambda c=count: fmt.write(c)) == ("MAX_LENGTH", 512)
     # A refusal of the caller's is handed the code points the text would have, at every size.
     refusal = Refusal()
     counted = EpochSecondsFormat(write_refusal=refusal)
     for count in (10**599, 10**600 - 1, 10**600, 10**601 - 1, -(10**600), 10**1000, -(10**4000)):
         with pytest.raises(Caught) as caught:
-            counted.write_int(count)
+            counted.write(count)
         assert caught.value.handed == ("length", counted, "MAX_LENGTH", len(str(count)), 64)
 
 
 def test_a_range_is_read_as_re_clamps_it() -> None:
     fmt = EpochSecondsFormat.STANDARD
     text = "5\U0001f600-120"
-    assert fmt.read_int(text, 2) == -120
-    assert fmt.read_int(text, 2, 99) == -120
-    assert fmt.read_int(text, 3, 4) == 1
-    assert fmt.read_int(text.encode(), 5) == -120
-    assert fmt.read_int(text.encode(), 5, 7) == -1
-    assert _refused(lambda: fmt.read_int(text, 2, 2)) == ("DIGIT", 2)
-    assert _refused(lambda: fmt.read_int(text, 0)) == ("DIGIT", 1)
-    assert _refused(lambda: fmt.read_int(text, 99)) == ("DIGIT", 6)
-    assert fmt.read_int(text, -99, 1) == 5
-    assert fmt.read_int(bytearray(b"x42"), 1) == 42
-    assert fmt.read_int(memoryview(b"x42y")[1:3]) == 42
+    assert fmt.read(text, 2) == -120
+    assert fmt.read(text, 2, 99) == -120
+    assert fmt.read(text, 3, 4) == 1
+    assert fmt.read(text.encode(), 5) == -120
+    assert fmt.read(text.encode(), 5, 7) == -1
+    assert _refused(lambda: fmt.read(text, 2, 2)) == ("DIGIT", 2)
+    assert _refused(lambda: fmt.read(text, 0)) == ("DIGIT", 1)
+    assert _refused(lambda: fmt.read(text, 99)) == ("DIGIT", 6)
+    assert fmt.read(text, -99, 1) == 5
+    assert fmt.read(bytearray(b"x42"), 1) == 42
+    assert fmt.read(memoryview(b"x42y")[1:3]) == 42
 
 
 def test_hands_a_refusal_of_the_callers_what_it_is_told() -> None:
@@ -217,10 +217,10 @@ def test_hands_a_refusal_of_the_callers_what_it_is_told() -> None:
             call()
         return error.value.handed
 
-    assert caught(lambda: fmt.read_int(text, 1, 3)) == ("bound", text, 1, 3, fmt, "MIN", 0)
-    assert caught(lambda: fmt.read_int("123", 0)) == ("max_digits", "123", 0, 3, fmt, 2, 2)
-    assert caught(lambda: fmt.read_int("1x", 0)) == ("syntax", "1x", 0, 2, fmt, "DIGIT", 1)
-    assert caught(lambda: fmt.read_int("123456", 0, 99)) == (
+    assert caught(lambda: fmt.read(text, 1, 3)) == ("bound", text, 1, 3, fmt, "MIN", 0)
+    assert caught(lambda: fmt.read("123", 0)) == ("max_digits", "123", 0, 3, fmt, 2, 2)
+    assert caught(lambda: fmt.read("1x", 0)) == ("syntax", "1x", 0, 2, fmt, "DIGIT", 1)
+    assert caught(lambda: fmt.read("123456", 0, 99)) == (
         "length",
         "123456",
         0,
@@ -230,9 +230,9 @@ def test_hands_a_refusal_of_the_callers_what_it_is_told() -> None:
         6,
         5,
     )
-    assert caught(lambda: fmt.write_int(-1)) == ("bound", "-1", fmt, "MIN", 0)
-    assert caught(lambda: fmt.write_int(100)) == ("max_digits", "100", fmt, 2, 2)
-    assert caught(lambda: fmt.write_int(10**9)) == ("length", fmt, "MAX_LENGTH", 10, 5)
+    assert caught(lambda: fmt.write(-1)) == ("bound", "-1", fmt, "MIN", 0)
+    assert caught(lambda: fmt.write(100)) == ("max_digits", "100", fmt, 2, 2)
+    assert caught(lambda: fmt.write(10**9)) == ("length", fmt, "MAX_LENGTH", 10, 5)
     assert caught(lambda: fmt.write_epoch_instant(EpochInstant(5))) == (
         "unwritable",
         fmt,
@@ -245,10 +245,10 @@ def test_hands_a_refusal_of_the_callers_what_it_is_told() -> None:
     assert fmt.write_str("-0") == "-0"
     # The library's refusals hold nothing of the text.
     for call in (
-        lambda: EpochSecondsFormat.STANDARD.read_int("12345x"),
-        lambda: EpochSecondsFormat(max_digits=1).read_int("12345"),
-        lambda: EpochSecondsFormat.STANDARD.read_int("123456789012345"),
-        lambda: EpochSecondsFormat(max_length=3).write_int(12345),
+        lambda: EpochSecondsFormat.STANDARD.read("12345x"),
+        lambda: EpochSecondsFormat(max_digits=1).read("12345"),
+        lambda: EpochSecondsFormat.STANDARD.read("123456789012345"),
+        lambda: EpochSecondsFormat(max_length=3).write(12345),
         lambda: EpochSecondsFormat.STANDARD.write_epoch_instant(EpochInstant(12345)),
     ):
         with pytest.raises((DateTimeSyntaxError, DateTimeConstraintError, DateTimeTextError)) as e:
@@ -280,8 +280,8 @@ def test_refuses_options_that_are_wrong() -> None:
     ):
         with pytest.raises(error):
             EpochSecondsFormat(**options)
-    assert EpochSecondsFormat(min=5, max=5).read_int("5") == 5
-    assert EpochSecondsFormat(min=GREATEST + 1, max=WIDEST).read_int(str(WIDEST)) == WIDEST
+    assert EpochSecondsFormat(min=5, max=5).read("5") == 5
+    assert EpochSecondsFormat(min=GREATEST + 1, max=WIDEST).read(str(WIDEST)) == WIDEST
 
 
 def test_answers_its_options_and_is_equal_by_them() -> None:
@@ -400,7 +400,7 @@ def test_a_count_is_a_date_time_of_the_unknown_offset() -> None:
         seconds = chance.randint(LEAST, GREATEST)
         stamp = OffsetDateTime.from_epoch_seconds(seconds)
         assert stamp.epoch_nanoseconds() == seconds * 10**9
-        reread = DateTimeFormat.STANDARD.read_offset_date_time(str(stamp))
+        reread = DateTimeFormat.STANDARD.read(str(stamp))
         assert reread == stamp
         if stamp.year >= 1:
             assert stamp.to_datetime() == host.datetime(1970, 1, 1, tzinfo=host.UTC) + (
@@ -414,9 +414,9 @@ def test_round_trips_every_count_it_writes() -> None:
         count = chance.choice(
             [chance.randint(LEAST, GREATEST), chance.randint(-WIDEST, WIDEST), 0, -1, 1]
         )
-        written = WIDE.write_int(count)
+        written = WIDE.write(count)
         assert written == str(count)
-        assert WIDE.read_int(written) == count
+        assert WIDE.read(written) == count
         assert WIDE.write_epoch_instant(EpochInstant(count * 10**9)) == written
         assert WIDE.read_epoch_instant(written) == EpochInstant(count * 10**9)
         assert WIDE.write_value(count) == written

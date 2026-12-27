@@ -39,18 +39,18 @@ names a module of the same name as the standard library's, and hides it.
 from ltr8.datetime import Date, DateFormat, DateTimeFormat, DurationFormat, PeriodFormat
 
 stamps = DateTimeFormat.STANDARD
-stamp = stamps.read_offset_date_time("2026-01-31t23:59:59.500Z")
+stamp = stamps.read("2026-01-31t23:59:59.500Z")
 stamp.hour  # 23
 stamp.nanosecond  # 500000000
-stamps.write_offset_date_time(stamp)  # '2026-01-31T23:59:59.5Z'
+stamps.write(stamp)  # '2026-01-31T23:59:59.5Z'
 str(stamp)  # '2026-01-31T23:59:59.5Z'
 stamp.unknown_offset  # True
-stamps.read_offset_date_time("2026-01-31T23:59:59+00:00").unknown_offset  # False
-DateFormat.STANDARD.read_date("0000-02-29")  # Date(0, 2, 29)
-DurationFormat.STANDARD.read_duration("P3W")  # Duration(1814400000000000)
+stamps.read("2026-01-31T23:59:59+00:00").unknown_offset  # False
+DateFormat.STANDARD.read("0000-02-29")  # Date(0, 2, 29)
+DurationFormat.STANDARD.read("P3W")  # Duration(1814400000000000)
 DurationFormat.STANDARD.read_int("P1DT2H")  # 93600000000000
 DurationFormat.STANDARD.write_int(93600000000000)  # 'PT26H'
-PeriodFormat.STANDARD.write_period(PeriodFormat.STANDARD.read_period("P18M"))  # 'P1Y6M'
+PeriodFormat.STANDARD.write(PeriodFormat.STANDARD.read("P18M"))  # 'P1Y6M'
 ```
 
 Each of the six formats, `DateFormat`, `TimeFormat`, `DateTimeFormat`, `DurationFormat`,
@@ -65,7 +65,7 @@ character of the text:
 from ltr8.datetime import DateTimeSyntaxError
 
 try:
-    DateFormat.STANDARD.read_date("2026-02-30")
+    DateFormat.STANDARD.read("2026-02-30")
 except DateTimeSyntaxError as error:
     error.reason  # 'DAY'
     error.index  # 8
@@ -76,13 +76,13 @@ Beside each read is one whose name begins `try_`, which answers `None` where it 
 that answers whether. Neither makes an exception:
 
 ```python
-DateFormat.STANDARD.try_read_date("2026-1-1")  # None
+DateFormat.STANDARD.try_read("2026-1-1")  # None
 DateFormat.STANDARD.is_valid("2026-01-31")  # True
 ```
 
 The options are all by keyword, and each is unset where it is `None`. Two formats made of the same
 options, once resolved, are equal, and equal formats answer every text alike. The bounds are
-values, and not texts. A write refuses what the format's read would refuse, so `is_writable_` of a
+values, and not texts. A write refuses what the format's read would refuse, so `is_writable` of a
 value says whether it is within the options:
 
 ```python
@@ -91,10 +91,10 @@ from ltr8.datetime import Duration, OffsetTime, TimeFormat
 noon = TimeFormat(fraction_digits=3, max=OffsetTime(12, 0, 0, offset_minutes=0))
 noon.is_valid("11:59:59.123Z")  # True
 noon.is_valid("11:59:59.1234Z")  # False
-noon.is_writable_offset_time(OffsetTime(12, 0, 1, offset_minutes=0))  # False
+noon.is_writable(OffsetTime(12, 0, 1, offset_minutes=0))  # False
 minutes = DurationFormat(max_length=512, multiple_of=Duration(60 * 10**9))
 minutes.is_valid("PT90S")  # False
-minutes.write_duration(Duration(120 * 10**9))  # 'PT2M'
+minutes.write(Duration(120 * 10**9))  # 'PT2M'
 ```
 
 A part of a larger text is read where it stands, with `pos` and `endpos` as the standard library's
@@ -103,9 +103,9 @@ of octets, and nothing is copied:
 
 ```python
 line = "date=2026-01-31;next=2026-02-30"
-DateFormat.STANDARD.read_date(line, 5, 15)  # Date(2026, 1, 31)
+DateFormat.STANDARD.read(line, 5, 15)  # Date(2026, 1, 31)
 DateFormat.STANDARD.is_valid(line, 21)  # False
-DateFormat.STANDARD.read_date(line.encode(), 5, 15)  # Date(2026, 1, 31)
+DateFormat.STANDARD.read(line.encode(), 5, 15)  # Date(2026, 1, 31)
 DateFormat.STANDARD.read_str(bytearray(b"x2026-01-31"), 1)  # '2026-01-31'
 ```
 
@@ -156,7 +156,7 @@ class Report:
 
 found = DateFormat(min=Date(2026, 1, 1), read_refusal=Report())
 try:
-    found.read_date("born=2025-12-31", 5)
+    found.read("born=2025-12-31", 5)
 except Located as error:
     str(error)  # 'MIN 2026-01-01'
 ```
@@ -164,13 +164,11 @@ except Located as error:
 The host's types are reached by a conversion, which refuses what they cannot hold:
 
 ```python
-DateFormat.STANDARD.read_date("2026-01-31").to_date()  # datetime.date(2026, 1, 31)
-DurationFormat.STANDARD.read_duration(
+DateFormat.STANDARD.read("2026-01-31").to_date()  # datetime.date(2026, 1, 31)
+DurationFormat.STANDARD.read(
     "PT1.5S"
 ).to_timedelta()  # datetime.timedelta(seconds=1, microseconds=500000)
-stamps.read_offset_date_time(
-    "2026-01-31T00:00:00Z"
-).to_datetime().isoformat()  # '2026-01-31T00:00:00+00:00'
+stamps.read("2026-01-31T00:00:00Z").to_datetime().isoformat()  # '2026-01-31T00:00:00+00:00'
 ```
 
 There is no read to `datetime.date`, `datetime.time`, `datetime.datetime` or `datetime.timedelta`.
@@ -182,11 +180,11 @@ and the conversion is the caller's, beside it.
 
 | 1.0.0 | Now |
 | --- | --- |
-| `Date.parse(text, ...)` | `DateFormat.STANDARD.read_date(text, ...)` |
-| `OffsetTime.parse(text, ...)` | `TimeFormat.STANDARD.read_offset_time(text, ...)` |
-| `OffsetDateTime.parse(text, ...)` | `DateTimeFormat.STANDARD.read_offset_date_time(text, ...)` |
-| `Duration.parse(text, ...)` | `DurationFormat.STANDARD.read_duration(text, ...)` |
-| `Period.parse(text, ...)` | `PeriodFormat.STANDARD.read_period(text, ...)` |
+| `Date.parse(text, ...)` | `DateFormat.STANDARD.read(text, ...)` |
+| `OffsetTime.parse(text, ...)` | `TimeFormat.STANDARD.read(text, ...)` |
+| `OffsetDateTime.parse(text, ...)` | `DateTimeFormat.STANDARD.read(text, ...)` |
+| `Duration.parse(text, ...)` | `DurationFormat.STANDARD.read(text, ...)` |
+| `Period.parse(text, ...)` | `PeriodFormat.STANDARD.read(text, ...)` |
 | `X.try_parse`, `X.is_valid` | `STANDARD.try_read_...`, `STANDARD.is_valid` of the format |
 | `DateParser(...)`, `OffsetTimeParser(...)`, `OffsetDateTimeParser(...)` | `DateFormat(...)`, `TimeFormat(...)`, `DateTimeFormat(...)` |
 | `DurationParser(...)`, `PeriodParser(...)` | `DurationFormat(...)`, `PeriodFormat(...)` |
@@ -227,13 +225,13 @@ A caller who reads under one reading and writes under the other changes what the
 ```python
 rfc3339 = DateTimeFormat(z_reading="rfc3339")
 text = "2026-01-31T23:59:59Z"
-stamps.read_offset_date_time(text).unknown_offset  # True
-rfc3339.read_offset_date_time(text).unknown_offset  # False
-unknown = stamps.read_offset_date_time("2026-01-31T23:59:59-00:00")
-stamps.write_offset_date_time(unknown)  # '2026-01-31T23:59:59Z'
-rfc3339.write_offset_date_time(unknown)  # '2026-01-31T23:59:59-00:00'
+stamps.read(text).unknown_offset  # True
+rfc3339.read(text).unknown_offset  # False
+unknown = stamps.read("2026-01-31T23:59:59-00:00")
+stamps.write(unknown)  # '2026-01-31T23:59:59Z'
+rfc3339.write(unknown)  # '2026-01-31T23:59:59-00:00'
 unknown.text("rfc3339")  # '2026-01-31T23:59:59-00:00'
-rfc3339.write_offset_date_time(rfc3339.read_offset_date_time(text))  # '2026-01-31T23:59:59Z'
+rfc3339.write(rfc3339.read(text))  # '2026-01-31T23:59:59Z'
 ```
 
 A value made from a host's value follows one rule. A `datetime.time` or `datetime.datetime` that
@@ -262,7 +260,7 @@ OffsetDateTime.from_datetime(
 `EpochSecondsFormat` reads a count of seconds from 1970-01-01T00:00:00Z, leap seconds not counted,
 of the form `["-"] 1*DIGIT`: no `+`, fraction, exponent or space, and no leading zero but `0`
 itself unless `allow_leading_zeros`. `-0` is 0. A text that is no count is refused for one reason,
-`DIGIT`, at the first character where a digit belongs and is not. `read_int` answers the count,
+`DIGIT`, at the first character where a digit belongs and is not. `read` answers the count,
 an `int`, and `read_epoch_instant` an `EpochInstant`, an instant of a count of nanoseconds. A
 write answers the count's one spelling, and refuses an instant with a fraction of a second as a
 `DateTimeTextError` of `FRACTION`.
@@ -271,10 +269,10 @@ write answers the count's one spelling, and refuses an instant with a fraction o
 from ltr8.datetime import EpochInstant, EpochSecondsFormat
 
 counts = EpochSecondsFormat.STANDARD
-counts.read_int("1659578233")  # 1659578233
+counts.read("1659578233")  # 1659578233
 counts.read_epoch_instant("-1")  # EpochInstant(-1000000000)
 counts.is_valid("007")  # False
-counts.write_int(-0)  # '0'
+counts.write(-0)  # '0'
 str(OffsetDateTime.from_epoch_seconds(1659578233))  # '2022-08-04T01:57:13Z'
 EpochInstant(1_500_000_000).to_datetime().isoformat()  # '1970-01-01T00:00:01.500000+00:00'
 ```
@@ -290,7 +288,7 @@ bounds:
 dates = EpochSecondsFormat(
     allow_leading_zeros=True, max_digits=15, min=-999_999_999_999_999, max=999_999_999_999_999
 )
-dates.read_int("0001659578233")  # 1659578233
+dates.read("0001659578233")  # 1659578233
 dates.is_valid("1000000000000000")  # False
 counts.is_valid("253402300800")  # False
 ```
@@ -311,7 +309,7 @@ digit past the microsecond.
 | `Period` | A signed count of `months`, held to 32 bits. Ordered |
 | `EpochInstant` | A signed count of `nanoseconds` from the epoch, of any size: `epoch_seconds`, toward the past, and the `nanosecond` after it; `from_datetime`, `to_datetime`; ordered |
 | `compare_times`, `compare_date_times` | `-1`, `0` or `1`: a time as the time of day at UTC, and a date-time as the instant |
-| `DateFormat`, `TimeFormat`, `DateTimeFormat`, `DurationFormat`, `PeriodFormat`, `EpochSecondsFormat` | A format of one set of options, made by keyword. `STANDARD`; each option a property; `read_date`, `read_offset_time`, `read_offset_date_time`, `read_duration`, `read_period`, `read_epoch_instant` to the value, and the `read_int` of a span and of a count of seconds to its count; `read_str` of the text as given; `read_value(text, value)`; each with `try_`, and `is_valid`; `write_` of each of them, `write_value(*fields)` and `write_str`, each with `is_writable_`; `ReadRefusal`, `WriteRefusal`, `DEFAULT_READ_REFUSAL`, `DEFAULT_WRITE_REFUSAL` |
+| `DateFormat`, `TimeFormat`, `DateTimeFormat`, `DurationFormat`, `PeriodFormat`, `EpochSecondsFormat` | A format of one set of options, made by keyword. `STANDARD`; each option a property; `read` to the format's own type, a `Date`, an `OffsetTime`, an `OffsetDateTime`, a `Duration`, a `Period`, and of a count of seconds its `int`; `read_int` of a span to its count, and `read_epoch_instant` of a count to an `EpochInstant`; `read_str` of the text as given; `read_value(text, value)`; each with `try_`, and `is_valid`; `write` of the own type, `write_int`, `write_epoch_instant`, `write_value(*fields)` and `write_str`, each with its `is_writable`; `ReadRefusal`, `WriteRefusal`, `DEFAULT_READ_REFUSAL`, `DEFAULT_WRITE_REFUSAL` |
 | `Octets` | The type of the octets a read takes: `bytes`, `bytearray` or `memoryview` |
 | `ZReading`, `ZeroOffset` | The types of the strings that name a reading of `Z` (`"rfc9557"` or `"rfc3339"`) and what a host's zero offset is (`"known"` or `"unknown"`), for a caller to annotate |
 | `DateTimeParserError`, `SpanParserError` | A `ValueError`, and the base of every refusal of a date, a time, a date-time or a count of seconds, and of a duration or a period: a syntax, a constraint or a limit error, and no other. A later version may add a kind, so a caller keeps a default arm |
@@ -372,7 +370,7 @@ for that, whatever else is wrong with it, with a `SpanConstraintError` that name
 from ltr8.datetime import SpanConstraintError
 
 try:
-    DurationFormat.STANDARD.read_duration("PT" + "0" * 70 + "S")
+    DurationFormat.STANDARD.read("PT" + "0" * 70 + "S")
 except SpanConstraintError as error:
     error.constraint  # 'MAX_LENGTH'
 ```
@@ -484,7 +482,7 @@ runs on: the 3.11 column for 3.11, and the 3.15 column for 3.12 and later.
   text passed, and is always an `int`. At the end of a text it is the end of the range read.
 - **A refusal holds neither the text nor the value.** It names the option or the reason. A caller
   who wants the value that an option refused reads the text with a format that has no option on the
-  value, and asks `is_writable_` of a format with the options whether it holds; or makes the format
+  value, and asks `is_writable` of a format with the options whether it holds; or makes the format
   with a refusal of its own, which is handed the text.
 - **The bounds of a time compare the time of day at UTC**, wrapping at midnight, and those of a
   date-time compare the instant. An unknown offset is the offset 0.

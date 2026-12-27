@@ -115,9 +115,9 @@ VALUE_READS = ["read_value", "try_read_value"]
 TEXT_WRITES = ["write_value", "is_writable_value", "write_str", "is_writable_str"]
 
 
-def _of(name: str) -> list[str]:
-    """The read, the quiet read, the write and its check of a value of the name."""
-    return [f"read_{name}", f"try_read_{name}", f"write_{name}", f"is_writable_{name}"]
+def _of(suffix: str) -> list[str]:
+    """The read, the quiet read, the write and its check of a value: bare, or of the suffix."""
+    return [f"read{suffix}", f"try_read{suffix}", f"write{suffix}", f"is_writable{suffix}"]
 
 
 def _members(options: list[str], *values: str) -> list[str]:
@@ -129,15 +129,16 @@ def _members(options: list[str], *values: str) -> list[str]:
 _OFFSET = [*BOUND_NAMES, "fraction_digits", "z_reading"]
 _LENGTHS = ["max_length", "min_length"]
 FORMAT_MEMBERS: dict[type, list[str]] = {
-    DateFormat: _members(BOUND_NAMES, "date"),
-    TimeFormat: _members(_OFFSET, "offset_time"),
-    DateTimeFormat: _members(_OFFSET, "offset_date_time"),
+    DateFormat: _members(BOUND_NAMES, ""),
+    TimeFormat: _members(_OFFSET, ""),
+    DateTimeFormat: _members(_OFFSET, ""),
     DurationFormat: _members(
-        [*_LENGTHS, *BOUND_NAMES, "fraction_digits", "multiple_of"], "duration", "int"
+        [*_LENGTHS, *BOUND_NAMES, "fraction_digits", "multiple_of"], "", "_int"
     ),
-    PeriodFormat: _members([*_LENGTHS, *BOUND_NAMES, "multiple_of"], "period", "int"),
+    PeriodFormat: _members([*_LENGTHS, *BOUND_NAMES, "multiple_of"], "", "_int"),
+    # A count of seconds is its own type, read by the bare ``read``; the instant is read by name.
     EpochSecondsFormat: _members(
-        ["allow_leading_zeros", *_LENGTHS, "max_digits", *BOUND_NAMES], "epoch_instant", "int"
+        ["allow_leading_zeros", *_LENGTHS, "max_digits", *BOUND_NAMES], "", "_epoch_instant"
     ),
 }
 # What each refusal of each format answers, by the name of its method.
@@ -421,11 +422,11 @@ def test_every_type_hint_resolves() -> None:
         assert get_type_hints(limit_error)["index"] is int
     for cls in FORMATS:
         value, name = NAMED[cls]
-        assert get_type_hints(getattr(cls, f"read_{name}"))["return"] is value
-        assert get_type_hints(getattr(cls, f"read_{name}"))["text"] == str | library.Octets
-        assert get_type_hints(getattr(cls, f"try_read_{name}"))["return"] == value | None
-        assert get_type_hints(getattr(cls, f"write_{name}"))[_written[name]] is value
-        assert get_type_hints(getattr(cls, f"write_{name}"))["return"] is str
+        assert get_type_hints(getattr(cls, f"read{name}"))["return"] is value
+        assert get_type_hints(getattr(cls, f"read{name}"))["text"] == str | library.Octets
+        assert get_type_hints(getattr(cls, f"try_read{name}"))["return"] == value | None
+        assert get_type_hints(getattr(cls, f"write{name}"))[_written[cls]] is value
+        assert get_type_hints(getattr(cls, f"write{name}"))["return"] is str
         assert get_type_hints(cls.read_str)["return"] is str
         assert get_type_hints(cls.try_read_str)["return"] == str | None
         assert get_type_hints(cls.write_str)["text"] is str
@@ -442,22 +443,24 @@ def test_every_type_hint_resolves() -> None:
         assert hints["write_refusal"] == cls.WriteRefusal | None
     spans: tuple[Any, ...] = (DurationFormat, PeriodFormat, EpochSecondsFormat)
     for span in spans:
-        assert get_type_hints(span.read_int)["return"] is int
-        assert get_type_hints(span.try_read_int)["return"] == int | None
-        assert get_type_hints(span.write_int)["return"] is str
+        # A span's count is read by name, and a count of seconds, its own type, by the bare read.
+        suffix = "" if span is EpochSecondsFormat else "_int"
+        assert get_type_hints(getattr(span, f"read{suffix}"))["return"] is int
+        assert get_type_hints(getattr(span, f"try_read{suffix}"))["return"] == int | None
+        assert get_type_hints(getattr(span, f"write{suffix}"))["return"] is str
         assert get_type_hints(span.__init__)["max_length"] == int | None
         assert get_type_hints(span.max_length.fget)["return"] is int
     assert get_type_hints(Date.to_date)["return"].__name__ == "date"
     assert get_type_hints(OffsetDateTime.epoch_nanoseconds)["return"] is int
 
 
-_written = {
-    "date": "date",
-    "offset_time": "time",
-    "offset_date_time": "date_time",
-    "duration": "duration",
-    "period": "period",
-    "epoch_instant": "instant",
+_written: dict[type, str] = {
+    DateFormat: "date",
+    TimeFormat: "time",
+    DateTimeFormat: "date_time",
+    DurationFormat: "duration",
+    PeriodFormat: "period",
+    EpochSecondsFormat: "instant",
 }
 
 

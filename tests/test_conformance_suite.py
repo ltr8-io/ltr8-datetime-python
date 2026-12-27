@@ -312,15 +312,28 @@ _FORMATS: dict[str, Any] = {
     "duration": DurationFormat,
     "period": PeriodFormat,
 }
-# The read and the write of each format to the library's value, by the value's name.
+# The read and the write of each format to the library's value: the bare read and write of the
+# format's own type, and of a count of seconds, whose own type is the count, the instant's by name.
 _NAMED = {
-    "epoch-seconds": "epoch_instant",
-    "date": "date",
-    "time": "offset_time",
-    "date-time": "offset_date_time",
-    "duration": "duration",
-    "period": "period",
+    "epoch-seconds": "read_epoch_instant",
+    "date": "read",
+    "time": "read",
+    "date-time": "read",
+    "duration": "read",
+    "period": "read",
 }
+
+
+def _named(kind: str, verb: str) -> str:
+    """The name of the read, write or check of the library's value of a format, by its verb."""
+    return _NAMED[kind].replace("read", verb, 1)
+
+
+# The read and the write of a count: a span's ``read_int``, and a count of seconds' own ``read``.
+def _counted(kind: str, verb: str) -> str:
+    return verb if kind == "epoch-seconds" else f"{verb}_int"
+
+
 # The fields that ``read_value`` hands and ``write_value`` takes, in the hub's order.
 FIELDS = {
     "epoch-seconds": ("seconds",),
@@ -381,7 +394,7 @@ def z_reading_of(case: Case) -> str:
 
 
 def _read_of(fmt: Any, kind: str, prefix: str = "") -> Read:
-    return getattr(fmt, f"{prefix}read_{_NAMED[kind]}")  # type: ignore[no-any-return]
+    return getattr(fmt, prefix + _NAMED[kind])  # type: ignore[no-any-return]
 
 
 def _reads(case: Case) -> Iterator[tuple[str, Read, Read, Read]]:
@@ -399,11 +412,11 @@ def _reads(case: Case) -> Iterator[tuple[str, Read, Read, Read]]:
     kind = case.format
     for number, fmt in enumerate(made):
         name = "format" if number == len(made) - 1 else "STANDARD"
-        named = f"read_{_NAMED[kind]}"
+        named = _NAMED[kind]
         yield f"{name}.{named}", _read_of(fmt, kind), _read_of(fmt, kind, "try_"), fmt.is_valid
         yield f"{name}.read_value", *_through_fields(fmt, kind)
         if kind in _COUNTED:
-            yield f"{name}.read_int", *_through_count(fmt, kind)
+            yield f"{name}.{_counted(kind, 'read')}", *_through_count(fmt, kind)
         yield f"{name}.read_str", *_through_str(fmt, kind)
 
 
@@ -447,13 +460,13 @@ def _through_count(fmt: Any, kind: str) -> tuple[Read, Read, Read]:
     """The read to the signed count, nanoseconds or months, made the library's value."""
 
     def read(text: Text, pos: int, endpos: int) -> Any:
-        count = fmt.read_int(text, pos, endpos)
+        count = getattr(fmt, _counted(kind, "read"))(text, pos, endpos)
         if type(count) is not int:
-            raise AssertionError(f"read_int answered a {type(count).__name__}")
+            raise AssertionError(f"the count's read answered a {type(count).__name__}")
         return made_of(kind, (count,))
 
     def attempt(text: Text, pos: int, endpos: int) -> Any:
-        count = fmt.try_read_int(text, pos, endpos)
+        count = getattr(fmt, _counted(kind, "try_read"))(text, pos, endpos)
         return None if count is None else made_of(kind, (count,))
 
     return read, attempt, fmt.is_valid
@@ -502,7 +515,7 @@ def value_of(fmt: str, value: Any) -> dict[str, Any]:
             raise AssertionError("a count read holds a fraction of a second")
         return {
             "seconds": value.epoch_seconds,
-            "text": _EPOCH_WRITER.write_int(value.epoch_seconds),
+            "text": _EPOCH_WRITER.write(value.epoch_seconds),
         }
     if isinstance(value, Duration):
         return {"nanoseconds": str(value.nanoseconds)}
@@ -661,13 +674,14 @@ def _writes(case: Case, writer: Any, value: Any) -> list[tuple[str, Callable[[],
         parts = parts_of(case.format, value_of(case.format, value))
     writes: list[tuple[str, Callable[[], Any]]] = [
         (
-            f"write_{_NAMED[case.format]}",
-            lambda: getattr(writer, f"write_{_NAMED[case.format]}")(value),
+            _named(case.format, "write"),
+            lambda: getattr(writer, _named(case.format, "write"))(value),
         ),
         ("write_value", lambda: writer.write_value(*parts)),
     ]
     if case.format in _COUNTED:
-        writes.append(("write_int", lambda: writer.write_int(*parts)))
+        counted = _counted(case.format, "write")
+        writes.append((counted, lambda: getattr(writer, counted)(*parts)))
     return writes
 
 
@@ -778,9 +792,9 @@ def _judge_violation(case: Case) -> list[str]:
             pass
     if value is None:
         return ["violation: the text is not read without the options on the value"]
-    write = getattr(writer, f"write_{_NAMED[case.format]}")
+    write = getattr(writer, _named(case.format, "write"))
     answer = _answer(case.format, lambda: write(value))
-    writable = getattr(writer, f"is_writable_{_NAMED[case.format]}")(value)
+    writable = getattr(writer, _named(case.format, "is_writable"))(value)
     if isinstance(case.outcome, Broken):
         wanted: tuple[object, ...] = ("broken", case.outcome.constraint.upper())
     else:
@@ -841,7 +855,7 @@ def _judge_accepted(case: Case, accepted: Accepted) -> list[str]:
             stamp = OffsetDateTime.from_epoch_seconds(accepted.value["seconds"])
         except ValueError:
             return [*failures, "date_time: the count has no date-time"]
-        stamped = DateTimeFormat.STANDARD.write_offset_date_time(stamp)
+        stamped = DateTimeFormat.STANDARD.write(stamp)
         if stamped != accepted.value["date_time"]:
             failures.append(f"date_time: {stamped!a}, and not {accepted.value['date_time']!a}")
     # The text as read is written as it is given, under the case's options.

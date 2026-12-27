@@ -35,20 +35,20 @@ def test_the_hosts_readers_take_what_the_library_refuses() -> None:
     # The basic form, and a week date.
     assert host.date.fromisoformat("20260131") == host.date(2026, 1, 31)
     assert (
-        _reason(DateFormat.STANDARD.read_date, "20260131") == ("DIGIT", 4)
-        or _reason(DateFormat.STANDARD.read_date, "20260131")[0]
+        _reason(DateFormat.STANDARD.read, "20260131") == ("DIGIT", 4)
+        or _reason(DateFormat.STANDARD.read, "20260131")[0]
     )
     assert host.date.fromisoformat("2026-W05-6") == host.date(2026, 1, 31)
-    assert _reason(DateFormat.STANDARD.read_date, "2026-W05-6") == ("DIGIT", 5)
+    assert _reason(DateFormat.STANDARD.read, "2026-W05-6") == ("DIGIT", 5)
     # A space for the T.
     assert host.datetime.fromisoformat("2026-01-31 23:59:59Z").tzinfo is host.UTC
-    assert _reason(DateTimeFormat.STANDARD.read_offset_date_time, "2026-01-31 23:59:59Z") == (
+    assert _reason(DateTimeFormat.STANDARD.read, "2026-01-31 23:59:59Z") == (
         "SEPARATOR",
         10,
     )
     # No offset at all.
     assert host.datetime.fromisoformat("2026-01-31T23:59:59").tzinfo is None
-    assert _reason(DateTimeFormat.STANDARD.read_offset_date_time, "2026-01-31T23:59:59") == (
+    assert _reason(DateTimeFormat.STANDARD.read, "2026-01-31T23:59:59") == (
         "END",
         19,
     )
@@ -56,52 +56,48 @@ def test_the_hosts_readers_take_what_the_library_refuses() -> None:
     assert host.datetime.fromisoformat("2026-01-31T23:59:59+01").utcoffset() == host.timedelta(
         hours=1
     )
-    assert _reason(DateTimeFormat.STANDARD.read_offset_date_time, "2026-01-31T23:59:59+01") == (
+    assert _reason(DateTimeFormat.STANDARD.read, "2026-01-31T23:59:59+01") == (
         "END",
         22,
     )
     assert host.datetime.fromisoformat("2026-01-31T23:59:59+00:00:30").utcoffset() == (
         host.timedelta(seconds=30)
     )
-    assert _reason(
-        DateTimeFormat.STANDARD.read_offset_date_time, "2026-01-31T23:59:59+00:00:30"
-    ) == ("TRAILING", 25)
+    assert _reason(DateTimeFormat.STANDARD.read, "2026-01-31T23:59:59+00:00:30") == ("TRAILING", 25)
     # Seven digits of a fraction, cut to six.
     assert host.datetime.fromisoformat("2026-01-31T23:59:59.1234567Z").microsecond == 123456
-    assert str(
-        DateTimeFormat.STANDARD.read_offset_date_time("2026-01-31T23:59:59.1234567Z")
-    ).endswith(".1234567Z")
+    assert str(DateTimeFormat.STANDARD.read("2026-01-31T23:59:59.1234567Z")).endswith(".1234567Z")
     # A time of only hours and minutes, and one that begins with a T.
     assert host.time.fromisoformat("2359") == host.time(23, 59)
-    assert _reason(TimeFormat.STANDARD.read_offset_time, "2359") == ("DIGIT", 2) or _reason(
-        TimeFormat.STANDARD.read_offset_time, "2359"
+    assert _reason(TimeFormat.STANDARD.read, "2359") == ("DIGIT", 2) or _reason(
+        TimeFormat.STANDARD.read, "2359"
     )
     assert host.time.fromisoformat("T23:59:59Z").second == 59
-    assert _reason(TimeFormat.STANDARD.read_offset_time, "T23:59:59Z") == ("DIGIT", 0)
+    assert _reason(TimeFormat.STANDARD.read, "T23:59:59Z") == ("DIGIT", 0)
 
 
 def test_the_hosts_readers_refuse_what_the_library_reads() -> None:
     # Year 0, which RFC 3339 admits.
     with pytest.raises(ValueError, match="year"):
         host.date.fromisoformat("0000-01-01")
-    assert DateFormat.STANDARD.read_date("0000-01-01").year == 0
+    assert DateFormat.STANDARD.read("0000-01-01").year == 0
     # A leap second, which RFC 3339 admits and the library refuses.
     with pytest.raises(ValueError, match="second"):
         host.datetime.fromisoformat("2026-01-31T23:59:60Z")
-    assert _reason(DateTimeFormat.STANDARD.read_offset_date_time, "2026-01-31T23:59:60Z") == (
+    assert _reason(DateTimeFormat.STANDARD.read, "2026-01-31T23:59:60Z") == (
         "LEAP_SECOND",
         17,
     )
     # A lower-case z, which RFC 3339 admits, on a Python that takes none.
-    assert DateTimeFormat.STANDARD.read_offset_date_time(
-        "2026-01-31T23:59:59z"
-    ) == DateTimeFormat.STANDARD.read_offset_date_time("2026-01-31T23:59:59Z")
+    assert DateTimeFormat.STANDARD.read("2026-01-31T23:59:59z") == DateTimeFormat.STANDARD.read(
+        "2026-01-31T23:59:59Z"
+    )
     # Nanoseconds are a digit the host's types cannot hold, and are refused by the conversion.
     assert host.timedelta(microseconds=0.4) == host.timedelta(0)
     with pytest.raises(ValueError, match="microsecond"):
         Duration(400).to_timedelta()
     # A duration past what a timedelta holds is read, and a timedelta past one is refused.
-    assert DurationFormat.STANDARD.read_duration("PT2562047H47M16S").nanoseconds < 2**63
+    assert DurationFormat.STANDARD.read("PT2562047H47M16S").nanoseconds < 2**63
     assert host.timedelta.max.days > 10**8
 
 
@@ -194,13 +190,13 @@ def test_a_character_is_judged_against_ascii_and_never_by_the_hosts_classes() ->
     assert re.match(r"\d", arabic)
     assert arabic.isdigit()
     assert int(arabic + "2") == 12
-    assert _reason(DateFormat.STANDARD.read_date, f"{arabic}026-01-01") == ("DIGIT", 0)
-    assert _reason(DateFormat.STANDARD.read_date, f"2026-0{arabic}-01") == ("DIGIT", 6)
-    assert _reason(TimeFormat.STANDARD.read_offset_time, f"00:00:00.{arabic}Z") == ("DIGIT", 9)
-    assert _reason(TimeFormat.STANDARD.read_offset_time, f"00:00:00+0{arabic}:00") == ("DIGIT", 10)
-    assert _reason(DurationFormat.STANDARD.read_duration, f"PT{arabic}S") == ("DIGIT", 2)
-    assert _reason(PeriodFormat.STANDARD.read_period, f"P{arabic}M") == ("DIGIT", 1)
-    assert _reason(DurationFormat.STANDARD.read_duration, f"PT1{arabic}S")[0] in (
+    assert _reason(DateFormat.STANDARD.read, f"{arabic}026-01-01") == ("DIGIT", 0)
+    assert _reason(DateFormat.STANDARD.read, f"2026-0{arabic}-01") == ("DIGIT", 6)
+    assert _reason(TimeFormat.STANDARD.read, f"00:00:00.{arabic}Z") == ("DIGIT", 9)
+    assert _reason(TimeFormat.STANDARD.read, f"00:00:00+0{arabic}:00") == ("DIGIT", 10)
+    assert _reason(DurationFormat.STANDARD.read, f"PT{arabic}S") == ("DIGIT", 2)
+    assert _reason(PeriodFormat.STANDARD.read, f"P{arabic}M") == ("DIGIT", 1)
+    assert _reason(DurationFormat.STANDARD.read, f"PT1{arabic}S")[0] in (
         "DESIGNATOR",
         "DIGIT",
     )
@@ -209,7 +205,7 @@ def test_a_character_is_judged_against_ascii_and_never_by_the_hosts_classes() ->
     assert re.match("t", "\U0000212a", re.IGNORECASE) is None
     assert "\U0000017f".upper() == "S"
     assert re.match("s", "\U0000017f", re.IGNORECASE)
-    assert _reason(DurationFormat.STANDARD.read_duration, "PT1\U0000017f")[0] != "x"
+    assert _reason(DurationFormat.STANDARD.read, "PT1\U0000017f")[0] != "x"
     assert not DurationFormat.STANDARD.is_valid("PT1\U0000017f")
     assert not DateTimeFormat.STANDARD.is_valid("2026-01-31\U0000212a23:59:59Z")
     assert not DurationFormat.STANDARD.is_valid("P1d")
@@ -220,29 +216,29 @@ def test_a_character_is_judged_against_ascii_and_never_by_the_hosts_classes() ->
 def test_a_line_end_after_the_form_is_no_end_of_the_text() -> None:
     assert re.match(r"[0-9]+$", "1\n") is not None
     for read, text in (
-        (DateFormat.STANDARD.read_date, "2026-01-31\n"),
-        (TimeFormat.STANDARD.read_offset_time, "23:59:59Z\n"),
-        (DateTimeFormat.STANDARD.read_offset_date_time, "2026-01-31T23:59:59Z\n"),
-        (DurationFormat.STANDARD.read_duration, "PT1S\n"),
-        (PeriodFormat.STANDARD.read_period, "P1M\n"),
-        (DurationFormat.STANDARD.read_duration, "P1W\n"),
+        (DateFormat.STANDARD.read, "2026-01-31\n"),
+        (TimeFormat.STANDARD.read, "23:59:59Z\n"),
+        (DateTimeFormat.STANDARD.read, "2026-01-31T23:59:59Z\n"),
+        (DurationFormat.STANDARD.read, "PT1S\n"),
+        (PeriodFormat.STANDARD.read, "P1M\n"),
+        (DurationFormat.STANDARD.read, "P1W\n"),
     ):
         assert _reason(read, text) == ("TRAILING", len(text) - 1)
     # Where the form goes on after a component, the line end is the first thing not of it.
-    assert _reason(DurationFormat.STANDARD.read_duration, "P1D\n") == ("DESIGNATOR", 3)
-    assert _reason(DurationFormat.STANDARD.read_duration, "PT1H\n") == ("DIGIT", 4)
-    assert _reason(PeriodFormat.STANDARD.read_period, "P1Y\n") == ("DIGIT", 3)
+    assert _reason(DurationFormat.STANDARD.read, "P1D\n") == ("DESIGNATOR", 3)
+    assert _reason(DurationFormat.STANDARD.read, "PT1H\n") == ("DIGIT", 4)
+    assert _reason(PeriodFormat.STANDARD.read, "P1Y\n") == ("DIGIT", 3)
 
 
 def test_the_hosts_whitespace_is_not_the_grammars() -> None:
     for space in (" ", "\t", "\x0b", "\x0c", "\x85", "\U000000a0", "\U00003000"):
         assert space.isspace() or space in (" ", "\t")
-        assert _reason(DateFormat.STANDARD.read_date, f"{space}2026-01-31")[0] == "DIGIT"
-        assert _reason(DateFormat.STANDARD.read_date, f"2026-01-31{space}") == ("TRAILING", 10)
-        assert _reason(TimeFormat.STANDARD.read_offset_time, f"23:59:59Z{space}") == ("TRAILING", 9)
-        assert _reason(DurationFormat.STANDARD.read_duration, f"PT1S{space}") == ("TRAILING", 4)
-        assert _reason(DurationFormat.STANDARD.read_duration, f"P1D{space}") == ("DESIGNATOR", 3)
-        assert _reason(DurationFormat.STANDARD.read_duration, f"{space}P1D") == ("DESIGNATOR", 0)
+        assert _reason(DateFormat.STANDARD.read, f"{space}2026-01-31")[0] == "DIGIT"
+        assert _reason(DateFormat.STANDARD.read, f"2026-01-31{space}") == ("TRAILING", 10)
+        assert _reason(TimeFormat.STANDARD.read, f"23:59:59Z{space}") == ("TRAILING", 9)
+        assert _reason(DurationFormat.STANDARD.read, f"PT1S{space}") == ("TRAILING", 4)
+        assert _reason(DurationFormat.STANDARD.read, f"P1D{space}") == ("DESIGNATOR", 3)
+        assert _reason(DurationFormat.STANDARD.read, f"{space}P1D") == ("DESIGNATOR", 0)
 
 
 def test_a_number_of_the_text_is_never_made_of_more_than_ascii_digits_and_never_long() -> None:
@@ -264,10 +260,10 @@ def test_a_number_of_the_text_is_never_made_of_more_than_ascii_digits_and_never_
             return real_int(value, *args)
 
         patch.setattr(scan_module, "int", counted, raising=False)
-        DateFormat.STANDARD.read_date("2026-01-31")
-        TimeFormat.STANDARD.read_offset_time("23:59:59.123456789+01:30")
-        DurationFormat.STANDARD.read_duration("-P1DT2H3M4.000000005S")
-        DurationFormat.STANDARD.read_duration("P" + "0" * 40 + "3W")
-        PeriodFormat.STANDARD.read_period("P" + "0" * 20 + "7Y1M")
+        DateFormat.STANDARD.read("2026-01-31")
+        TimeFormat.STANDARD.read("23:59:59.123456789+01:30")
+        DurationFormat.STANDARD.read("-P1DT2H3M4.000000005S")
+        DurationFormat.STANDARD.read("P" + "0" * 40 + "3W")
+        PeriodFormat.STANDARD.read("P" + "0" * 20 + "7Y1M")
     assert sizes
     assert max(sizes) <= 64

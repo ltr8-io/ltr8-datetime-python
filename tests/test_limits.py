@@ -19,8 +19,8 @@ from ltr8.datetime import (
 from tests.formats import read_of
 
 FORMATS: list[tuple[str, Callable[..., Any], Any, str]] = [
-    ("duration", DurationFormat.STANDARD.read_duration, DurationFormat, "PT{}S"),
-    ("period", PeriodFormat.STANDARD.read_period, PeriodFormat, "P{}M"),
+    ("duration", DurationFormat.STANDARD.read, DurationFormat, "PT{}S"),
+    ("period", PeriodFormat.STANDARD.read, PeriodFormat, "P{}M"),
 ]
 
 
@@ -129,9 +129,9 @@ def test_the_length_of_a_range_is_the_ranges_own_and_nothing_is_cut_from_a_large
 def test_a_time_or_date_time_has_no_limit_of_length_but_its_fraction_is_refused_by_length() -> None:
     long = "00:00:00." + "1" * 10_000 + "Z"
     with pytest.raises(Exception, match="ten digits") as raised:
-        TimeFormat.STANDARD.read_offset_time(long)
+        TimeFormat.STANDARD.read(long)
     assert raised.value.index == 18  # type: ignore[attr-defined]
-    assert DateTimeFormat.STANDARD.try_read_offset_date_time("2026-01-01T" + long) is None
+    assert DateTimeFormat.STANDARD.try_read("2026-01-01T" + long) is None
 
 
 def test_a_limit_of_digits_for_an_int_does_not_reach_a_read() -> None:

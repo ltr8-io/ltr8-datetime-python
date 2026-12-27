@@ -92,11 +92,11 @@ def test_states_the_limits_and_the_conformance_counts() -> None:
             kind(max_length=0)
         assert kind().max_length == 64
         assert kind(min_length=64).min_length == 64
-    assert DurationFormat.STANDARD.read_duration("PT" + "0" * 61 + "S") == Duration(0)
+    assert DurationFormat.STANDARD.read("PT" + "0" * 61 + "S") == Duration(0)
     assert not DurationFormat.STANDARD.is_valid("PT" + "0" * 62 + "S")
     assert "so does a lone surrogate, which UTF-8 does not encode" in PROSE
     assert not DurationFormat.STANDARD.is_valid("\ud800" * 65)
-    assert DurationFormat.STANDARD.try_read_duration("\ud800" * 64) is None
+    assert DurationFormat.STANDARD.try_read("\ud800" * 64) is None
     assert "A `bool` is no number: it is a `TypeError`" in PROSE
     with pytest.raises(TypeError):
         DurationFormat(max_length=True)
@@ -106,41 +106,37 @@ def test_states_the_rules_a_newcomer_meets() -> None:
     assert "Python 3.11 or later" in PROSE
     assert sys.version_info >= (3, 11)
     assert not TimeFormat.STANDARD.is_valid("23:59:59")
-    assert TimeFormat.STANDARD.read_offset_time(
-        "23:59:59z"
-    ) == TimeFormat.STANDARD.read_offset_time("23:59:59-00:00")
-    assert TimeFormat.STANDARD.read_offset_time(
-        "23:59:59z"
-    ) != TimeFormat.STANDARD.read_offset_time("23:59:59+00:00")
-    assert str(TimeFormat.STANDARD.read_offset_time("23:59:59+00:00")) == "23:59:59+00:00"
-    unknown = TimeFormat.STANDARD.read_offset_time("23:59:59Z")
+    assert TimeFormat.STANDARD.read("23:59:59z") == TimeFormat.STANDARD.read("23:59:59-00:00")
+    assert TimeFormat.STANDARD.read("23:59:59z") != TimeFormat.STANDARD.read("23:59:59+00:00")
+    assert str(TimeFormat.STANDARD.read("23:59:59+00:00")) == "23:59:59+00:00"
+    unknown = TimeFormat.STANDARD.read("23:59:59Z")
     assert (unknown.offset_minutes, unknown.unknown_offset, str(unknown)) == (0, True, "23:59:59Z")
     assert "`Z` is the unknown offset by default" in PROSE
-    assert DateFormat.STANDARD.read_date("0000-02-29").year == 0
+    assert DateFormat.STANDARD.read("0000-02-29").year == 0
     with pytest.raises(ValueError, match="year"):
-        DateFormat.STANDARD.read_date("0000-02-29").to_date()
+        DateFormat.STANDARD.read("0000-02-29").to_date()
     assert not TimeFormat.STANDARD.is_valid("23:59:60Z")
-    assert TimeFormat.STANDARD.read_offset_time("23:59:59.999999999Z").nanosecond == 999_999_999
+    assert TimeFormat.STANDARD.read("23:59:59.999999999Z").nanosecond == 999_999_999
     assert not TimeFormat.STANDARD.is_valid("23:59:59.0000000000Z")
-    assert str(TimeFormat.STANDARD.read_offset_time("23:59:59.100Z")) == "23:59:59.1Z"
-    assert str(TimeFormat.STANDARD.read_offset_time("23:59:59.000Z")) == "23:59:59Z"
-    assert str(DurationFormat.STANDARD.read_duration("P3W")) == "PT504H"
-    assert str(DurationFormat.STANDARD.read_duration("P0D")) == "PT0S"
-    assert str(PeriodFormat.STANDARD.read_period("P0Y")) == "P0M"
+    assert str(TimeFormat.STANDARD.read("23:59:59.100Z")) == "23:59:59.1Z"
+    assert str(TimeFormat.STANDARD.read("23:59:59.000Z")) == "23:59:59Z"
+    assert str(DurationFormat.STANDARD.read("P3W")) == "PT504H"
+    assert str(DurationFormat.STANDARD.read("P0D")) == "PT0S"
+    assert str(PeriodFormat.STANDARD.read("P0Y")) == "P0M"
     assert not DurationFormat.STANDARD.is_valid("P1Y")
     assert not PeriodFormat.STANDARD.is_valid("P1D")
     assert not DurationFormat.STANDARD.is_valid("P1W1D")
-    assert DurationFormat.STANDARD.read_duration("PT9223372036.854775807S").nanoseconds == 2**63 - 1
+    assert DurationFormat.STANDARD.read("PT9223372036.854775807S").nanoseconds == 2**63 - 1
     assert not DurationFormat.STANDARD.is_valid("PT9223372036.854775808S")
-    assert PeriodFormat.STANDARD.read_period("P2147483647M").months == 2**31 - 1
-    assert PeriodFormat.STANDARD.read_period("-P2147483648M").months == -(2**31)
+    assert PeriodFormat.STANDARD.read("P2147483647M").months == 2**31 - 1
+    assert PeriodFormat.STANDARD.read("-P2147483648M").months == -(2**31)
     assert not PeriodFormat.STANDARD.is_valid("P2147483648M")
     assert not DateTimeFormat.STANDARD.is_valid("2026-13-01x")
-    assert DateTimeFormat.STANDARD.try_read_offset_date_time("2026-13-01x") is None
+    assert DateTimeFormat.STANDARD.try_read("2026-13-01x") is None
     assert not DateTimeFormat.STANDARD.is_valid("2026-01-31 23:59:59Z")
     assert "`2026-13-01x` is refused for the `x`, at 10" in PROSE
     # The unit of an order.
-    assert DateFormat.STANDARD.read_date("2026-01-31") < DateFormat.STANDARD.read_date("2026-02-01")
-    time: Any = TimeFormat.STANDARD.read_offset_time("23:59:59Z")
+    assert DateFormat.STANDARD.read("2026-01-31") < DateFormat.STANDARD.read("2026-02-01")
+    time: Any = TimeFormat.STANDARD.read("23:59:59Z")
     with pytest.raises(TypeError):
         operator.lt(time, time)

@@ -58,21 +58,21 @@ installed = pathlib.Path(ltr8.datetime.__file__).resolve()
 if not installed.is_relative_to(pathlib.Path(sys.prefix).resolve()):
     sys.exit(f"imported from {installed}, not from the environment")
 
-moment = DateTimeFormat.STANDARD.read_offset_date_time("2026-01-31T23:59:59Z")
+moment = DateTimeFormat.STANDARD.read("2026-01-31T23:59:59Z")
 if str(moment) != "2026-01-31T23:59:59Z" or moment.year != 2026:
     sys.exit(f"wrong date-time {moment!r}")
-if DateTimeFormat.STANDARD.write_offset_date_time(moment) != "2026-01-31T23:59:59Z":
+if DateTimeFormat.STANDARD.write(moment) != "2026-01-31T23:59:59Z":
     sys.exit("wrong date-time written")
 if DurationFormat.STANDARD.write_int(DurationFormat.STANDARD.read_int("P3W")) != "PT504H":
     sys.exit("wrong duration text")
-if PeriodFormat.STANDARD.write_period(PeriodFormat.STANDARD.read_period("P12M")) != "P1Y":
+if PeriodFormat.STANDARD.write(PeriodFormat.STANDARD.read("P12M")) != "P1Y":
     sys.exit("wrong period text")
-if str(DateFormat.STANDARD.read_date(bytearray(b"0000-02-29"))) != "0000-02-29":
+if str(DateFormat.STANDARD.read(bytearray(b"0000-02-29"))) != "0000-02-29":
     sys.exit("year 0 was not read from octets")
 if DurationFormat(max_length=3).is_valid("PT10S"):
     sys.exit("a text past max_length was read")
 try:
-    DurationFormat(max_length=4).read_duration("PT\U0001f600S")
+    DurationFormat(max_length=4).read("PT\U0001f600S")
 except DateTimeParserError:
     sys.exit("wrong error")
 except SpanSyntaxError:
@@ -81,14 +81,14 @@ else:
     sys.exit("a character beyond ASCII was read")
 if DurationFormat(max_length=3).is_valid("PT\U0001f600S") or not DurationFormat(max_length=4).is_valid("PT0S"):
     sys.exit("a length was not counted in code points")
-if EpochSecondsFormat.STANDARD.read_int(b"-1659578233") != -1659578233:
+if EpochSecondsFormat.STANDARD.read(b"-1659578233") != -1659578233:
     sys.exit("wrong count of seconds")
 if str(OffsetDateTime.from_epoch_seconds(253402300799)) != "9999-12-31T23:59:59Z":
     sys.exit("wrong date-time of a count")
 if EpochSecondsFormat.STANDARD.is_valid("007"):
     sys.exit("a leading zero was read")
 try:
-    DateFormat.STANDARD.read_date("2026-02-30")
+    DateFormat.STANDARD.read("2026-02-30")
 except DateTimeSyntaxError as error:
     if (error.reason, error.index) != ("DAY", 8):
         sys.exit(f"refused for {error.reason} at {error.index}")

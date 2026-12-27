@@ -324,7 +324,7 @@ These are this port's own choices, in Python's idiom.
   resolved, with `max_length` 64, `min_length` 0 and `fraction_digits` 9 where unset, and an
   `EpochSecondsFormat` with the bounds of the years 0000 to 9999 on a side where none is set, so
   that equality, hash, `repr` and pickle follow. `repr` shows only what differs from the default.
-- A count of seconds is an `int`, as the host has it, and `read_int` answers it. An instant of one
+- A count of seconds is an `int`, as the host has it, and `read` answers it. An instant of one
   is an `EpochInstant` of the library's, a count of nanoseconds of any size, since the host's
   `datetime` holds neither the year 0000 nor a digit past the microsecond. Its `to_datetime` and
   `from_datetime` convert. `OffsetDateTime.from_epoch_seconds` makes the date-time of a count, at
@@ -337,7 +337,7 @@ These are this port's own choices, in Python's idiom.
   the conversion beside the value is the caller's.
 - A refusal holds no value, as the project's rule has it: where the hub's `surface.md` lists
   `error.value`, this port gives none, and the caller reads the text with no option on the value and
-  asks `is_writable_` of the value, or makes a refusal of their own, which is handed the text.
+  asks `is_writable` of the value, or makes a refusal of their own, which is handed the text.
 - `index` is an `int` for every reason: a position in the text, or the end of the range. -1 would be
   an index in Python, where `text[-1]` is the last character, and no reason has none.
 - A `try_` read answers None for every refusal, and only for a refusal: a wrong type still raises.

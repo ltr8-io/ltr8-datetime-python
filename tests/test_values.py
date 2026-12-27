@@ -141,14 +141,10 @@ def test_equal_means_written_alike_and_not_the_same_instant() -> None:
     assert compare_date_times(c, d) == 0
     assert (
         Duration(3600 * 10**9)
-        == DurationFormat.STANDARD.read_duration("PT1H")
-        == DurationFormat.STANDARD.read_duration("PT60M")
+        == DurationFormat.STANDARD.read("PT1H")
+        == DurationFormat.STANDARD.read("PT60M")
     )
-    assert (
-        Period(12)
-        == PeriodFormat.STANDARD.read_period("P1Y")
-        == PeriodFormat.STANDARD.read_period("P12M")
-    )
+    assert Period(12) == PeriodFormat.STANDARD.read("P1Y") == PeriodFormat.STANDARD.read("P12M")
     assert Date(2026, 1, 1) != OffsetTime(0, 0, 0, offset_minutes=0)
     assert Duration(1) != Period(1)
     assert Duration(1) != 1
@@ -234,7 +230,7 @@ def test_a_value_reads_its_members() -> None:
     ],
 )
 def test_a_date_time_is_written_by_the_one_form(text: str, written: str) -> None:
-    assert str(DateTimeFormat.STANDARD.read_offset_date_time(text)) == written
+    assert str(DateTimeFormat.STANDARD.read(text)) == written
 
 
 @pytest.mark.parametrize(
@@ -249,7 +245,7 @@ def test_a_date_time_is_written_by_the_one_form(text: str, written: str) -> None
     ],
 )
 def test_a_duration_is_written_in_hours(text: str, written: str) -> None:
-    assert str(DurationFormat.STANDARD.read_duration(text)) == written
+    assert str(DurationFormat.STANDARD.read(text)) == written
 
 
 @pytest.mark.parametrize(
@@ -257,7 +253,7 @@ def test_a_duration_is_written_in_hours(text: str, written: str) -> None:
     [("P12M", "P1Y"), ("P0Y", "P0M"), ("-P13M", "-P1Y1M"), ("P0M", "P0M"), ("-P0M", "P0M")],
 )
 def test_a_period_is_written_in_years_and_months(text: str, written: str) -> None:
-    assert str(PeriodFormat.STANDARD.read_period(text)) == written
+    assert str(PeriodFormat.STANDARD.read(text)) == written
 
 
 def test_epoch_nanoseconds_agrees_with_the_hosts_calendar_over_every_day_of_sampled_years() -> None:
