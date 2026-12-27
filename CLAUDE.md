@@ -1,4 +1,4 @@
-# ltr8-datetime — dates, times and durations of RFC 3339 and XML Schema 1.1, and a count of seconds
+# ltr8-datetime — dates, times and durations of RFC 3339 and XML Schema 1.1, a count of seconds
 
 A Python library, `ltr8.datetime`. It depends on ltr8-unicode-units alone, which counts a length in
 code points. Every module but `__init__.py` is private:
@@ -180,7 +180,9 @@ broken.
   octets, of the judgement of the value by the options through the write, and of every write
   (`::test_asks_the_writer_of_every_accepted_case_and_every_value`). A case is never changed to fit
   the port. The ten cases of a length, `fraction_digits` or `max_digits` below 0 are run, and each
-  is refused.
+  is refused. A refusal for a length is compared exactly, its count and its bound, of a read and of
+  a write: a count or a bound planted one off in the library's own refusal fails the runner
+  (`::test_finds_a_wrong_count_and_a_wrong_bound_of_a_length_read_and_written`).
 - **A suite that is not fetched, or is of another commit, fails** and never skips
   (`::test_a_suite_that_is_not_fetched_fails` and
   `::test_the_pin_is_one_commit_and_the_suite_is_that_commit`). A wrong answer in a copy of the
@@ -273,8 +275,9 @@ broken.
 - **A refusal of the caller's is handed what its protocol names**, the very text given and the range
   of a read, and text and never the value of a write; a quiet read and a check call none and make
   no exception; what a format writes it reads back to the same fields, and a write refuses where a
-  read would; a value function is called once, and None from it is a `TypeError`; octets are read
-  in place and let go (`test_format.py`, each test).
+  read would; a check of fields is false of a date the calendar or a time the clock holds none of;
+  a value function is called once, and None from it is a `TypeError`; octets are read in place and
+  let go (`test_format.py`, each test).
 - **The bounds of a time are the time of day at UTC and of a date-time the instant**, and the
   options are judged in the contract's order (`test_options.py::
   test_a_time_bound_is_the_time_of_day_at_utc_and_a_date_time_bound_is_the_instant`,
@@ -288,7 +291,13 @@ broken.
 - **A `str` subclass is read as the `str` it is**: a subclass that overrides every method fails
   where one is run (`test_ranges.py::
   test_a_str_subclass_is_read_as_the_str_it_holds_and_none_of_its_methods_run`,
-  `test_refusals.py::test_a_refusal_holds_nothing_whichever_way_the_text_is_given`).
+  `test_refusals.py::test_a_refusal_holds_nothing_whichever_way_the_text_is_given`). No method of a
+  subclass of `str`, `bytes` or `bytearray` is called by a read, a write or a check, its
+  `__getattribute__` and its `__buffer__` among them: a text's type is asked of `type`, never of
+  `isinstance`, and octets are viewed through the buffer of the built-in type they are
+  (`test_subclasses.py`, each test). A named option, `z_reading` or `zero_offset`, is made a plain
+  `str` by `str.__str__` before it is judged, so a subclass's `__eq__` and `__hash__` are never
+  called (`test_subclasses.py::test_a_named_option_is_judged_as_the_plain_str_it_holds`).
 - **`pos` and `endpos` are held to the text as `re` holds them**, and what stands around a part
   changes no answer and is not copied (`test_ranges.py`, in each of its tests).
 - **Every type hint of a public class and function resolves**

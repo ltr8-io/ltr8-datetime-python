@@ -185,12 +185,13 @@ and the conversion is the caller's, beside it.
 | `OffsetDateTime.parse(text, ...)` | `DateTimeFormat.STANDARD.read(text, ...)` |
 | `Duration.parse(text, ...)` | `DurationFormat.STANDARD.read(text, ...)` |
 | `Period.parse(text, ...)` | `PeriodFormat.STANDARD.read(text, ...)` |
-| `X.try_parse`, `X.is_valid` | `STANDARD.try_read_...`, `STANDARD.is_valid` of the format |
+| `X.try_parse`, `X.is_valid` | `STANDARD.try_read`, `STANDARD.is_valid` of the format |
 | `DateParser(...)`, `OffsetTimeParser(...)`, `OffsetDateTimeParser(...)` | `DateFormat(...)`, `TimeFormat(...)`, `DateTimeFormat(...)` |
 | `DurationParser(...)`, `PeriodParser(...)` | `DurationFormat(...)`, `PeriodFormat(...)` |
-| `parser.parse`, `try_parse`, `is_valid` | `fmt.read_...`, `try_read_...`, `is_valid` |
-| `parser.violation(value)` | `fmt.is_writable_...(value)`, or the `constraint` of the error `fmt.write_...(value)` raises; a span's write holds its text to the lengths as well |
-| `str(value)`, `value.text(z_reading)` | unchanged, and held to no option; `fmt.write_...(value)` is held to the format's |
+| `parser.parse`, `try_parse`, `is_valid` | `fmt.read`, `try_read`, `is_valid` |
+| `parser.violation(value)` | `fmt.is_writable(value)`, or the `constraint` of the error `fmt.write(value)` raises; a span's write holds its text to the lengths as well |
+| `str(value)`, `value.text(z_reading)` | unchanged, and held to no option; `fmt.write(value)` is held to the format's |
+| `message, constraint, bound = error.args`, of a `DateTimeConstraintError` or a `SpanConstraintError` | `message, constraint, bound, count = error.args`, or `error.constraint`, `error.bound` and `error.count`: `args` holds four items, the count last |
 
 ## The reading of `Z`
 

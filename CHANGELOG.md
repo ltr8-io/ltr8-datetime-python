@@ -15,6 +15,11 @@ What a caller of 1.0.0 loses:
   with their `parse`, `try_parse`, `is_valid` and `violation`.
 - The class methods `parse`, `try_parse` and `is_valid` of `Date`, `OffsetTime`,
   `OffsetDateTime`, `Duration` and `Period`.
+- Breaking: the `args` of `DateTimeConstraintError` and of `SpanConstraintError` hold four items,
+  `(message, constraint, bound, count)`, where 1.0.0's held three, `(message, constraint, bound)`.
+  A caller that unpacked them, as `message, constraint, bound = error.args`, now raises
+  `ValueError`; it unpacks four, or reads `error.constraint`, `error.bound` and `error.count`. Each
+  is still made with three arguments, its `count` then `None`.
 
 What it gains:
 
@@ -59,7 +64,7 @@ What it gains:
 - The type `Octets`.
 - `count` of `DateTimeConstraintError` and `SpanConstraintError`, the code points of the text
   refused for its length, of the range read or of the text a write would have written, beside the
-  `bound`, and the last of `args`; `None` on a constraint that is no length.
+  `bound`; `None` on a constraint that is no length. It is the fourth of `args`, the break above.
 
 What it must change:
 
@@ -72,7 +77,8 @@ What it must change:
 - A read of octets, a `TypeError` in 1.0.0, is read.
 
 The values' other members, `compare_times` and `compare_date_times`, the refusals but for the
-`count` of a constraint, their reasons, constraints and limits are unchanged, and so is every answer of a read of a `str`.
+`count` of a constraint, their reasons, constraints and limits are unchanged, and so is every
+answer of a read of a `str`.
 
 ## 1.0.0 - 2026-12-17
 
