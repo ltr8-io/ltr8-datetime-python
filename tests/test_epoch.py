@@ -26,9 +26,15 @@ WIDE = EpochSecondsFormat(min=-WIDEST, max=WIDEST, max_length=512)
 
 
 def _refused(call: Any) -> tuple[object, ...]:
+    """What a refusal holds past its message: of a length, the constraint, the bound and the
+    count; of another constraint, the constraint and None."""
     with pytest.raises((DateTimeSyntaxError, DateTimeConstraintError, DateTimeTextError)) as caught:
         call()
-    return caught.value.args[1:]
+    error = caught.value
+    if isinstance(error, DateTimeConstraintError) and error.count is None:
+        assert error.args[1:] == (error.constraint, None, None)
+        return error.args[1:3]
+    return error.args[1:]
 
 
 def _reference(text: str, zeros: bool, most: int | None) -> int | tuple[str, int]:
@@ -134,13 +140,16 @@ def test_agrees_with_the_form_over_random_texts() -> None:
 
 def test_judges_the_length_then_the_form_then_the_bounds() -> None:
     fmt = EpochSecondsFormat(max_length=3, min=0)
-    assert _refused(lambda: fmt.read("-0x00")) == ("MAX_LENGTH", 3)
+    assert _refused(lambda: fmt.read("-0x00")) == ("MAX_LENGTH", 3, 5)
     assert _refused(lambda: fmt.read("-0x")) == ("DIGIT", 2)
     assert _refused(lambda: fmt.read("-1")) == ("MIN", None)
     # A length is counted in code points.
     assert _refused(lambda: fmt.read("\U0001f600" * 3)) == ("DIGIT", 0)
     assert _refused(lambda: fmt.read(("\U0001f600" * 3).encode())) == ("DIGIT", 0)
-    assert _refused(lambda: EpochSecondsFormat(min_length=2).read("x")) == ("MIN_LENGTH", 2)
+    assert _refused(lambda: fmt.read("\U0001f600" * 4)) == ("MAX_LENGTH", 3, 4)
+    assert _refused(lambda: fmt.read(("\U0001f600" * 4).encode())) == ("MAX_LENGTH", 3, 4)
+    assert _refused(lambda: fmt.read("x" + "\U0001f600" * 5, 1, 5)) == ("MAX_LENGTH", 3, 4)
+    assert _refused(lambda: EpochSecondsFormat(min_length=2).read("x")) == ("MIN_LENGTH", 2, 1)
     # The default range is the years 0000 to 9999 on a side where no bound is set.
     assert _refused(lambda: EpochSecondsFormat.STANDARD.read(str(LEAST - 1))) == ("MIN", None)
     assert _refused(lambda: EpochSecondsFormat.STANDARD.read(str(GREATEST + 1))) == (
@@ -156,7 +165,7 @@ def test_judges_the_length_then_the_form_then_the_bounds() -> None:
     assert _refused(lambda: lower.read(str(-WIDEST))) == ("EXCLUSIVE_MIN", None)
     # A write is held to the length, then to max_digits, then to the bounds.
     both = EpochSecondsFormat(max_length=3, max_digits=2, max=5)
-    assert _refused(lambda: both.write(-1000)) == ("MAX_LENGTH", 3)
+    assert _refused(lambda: both.write(-1000)) == ("MAX_LENGTH", 3, 5)
     assert _refused(lambda: both.write(100)) == ("DIGIT", 2)
     assert _refused(lambda: both.write(10)) == ("MAX", None)
     assert both.write(-99) == "-99"
@@ -164,8 +173,8 @@ def test_judges_the_length_then_the_form_then_the_bounds() -> None:
     assert _refused(lambda: both.write_epoch_instant(EpochInstant(10**30 + 1))) == ("FRACTION",)
     assert _refused(lambda: both.write_epoch_instant(EpochInstant(-1))) == ("FRACTION",)
     # A count of any size is judged, and its text is not made where its length is refused.
-    assert _refused(lambda: WIDE.write(10**100_000)) == ("MAX_LENGTH", 512)
-    assert _refused(lambda: WIDE.write(-(10**511))) == ("MAX_LENGTH", 512)
+    assert _refused(lambda: WIDE.write(10**100_000)) == ("MAX_LENGTH", 512, 100_001)
+    assert _refused(lambda: WIDE.write(-(10**511))) == ("MAX_LENGTH", 512, 513)
     assert not WIDE.is_writable(10**100_000)
     assert _refused(lambda: WIDE.write(10**511 - 1)) == ("MAX", None)
     assert _refused(lambda: WIDE.read("9" * 512)) == ("MAX", None)
@@ -179,7 +188,7 @@ def test_the_length_of_a_count_is_counted_at_every_size() -> None:
             writable = size <= 512 and -WIDEST <= count <= WIDEST
             assert fmt.is_writable(count) is writable, count
             if size > 512:
-                assert _refused(lambda c=count: fmt.write(c)) == ("MAX_LENGTH", 512)
+                assert _refused(lambda c=count: fmt.write(c)) == ("MAX_LENGTH", 512, size)
     # A refusal of the caller's is handed the code points the text would have, at every size.
     refusal = Refusal()
     counted = EpochSecondsFormat(write_refusal=refusal)

@@ -314,7 +314,7 @@ digit past the microsecond.
 | `ZReading`, `ZeroOffset` | The types of the strings that name a reading of `Z` (`"rfc9557"` or `"rfc3339"`) and what a host's zero offset is (`"known"` or `"unknown"`), for a caller to annotate |
 | `DateTimeParserError`, `SpanParserError` | A `ValueError`, and the base of every refusal of a date, a time, a date-time or a count of seconds, and of a duration or a period: a syntax, a constraint or a limit error, and no other. A later version may add a kind, so a caller keeps a default arm |
 | `DateTimeSyntaxError`, `SpanSyntaxError` | The text is none of them: `reason`, a `DateTimeReason` or a `SpanReason`, and `index`, an `int` |
-| `DateTimeConstraintError`, `SpanConstraintError` | The length of the text or the value read breaks an option: `constraint`, a `Constraint`, and `bound`, the figure a length was held to, or `None` for every other constraint |
+| `DateTimeConstraintError`, `SpanConstraintError` | The length of the text or the value read breaks an option: `constraint`, a `Constraint`; `bound`, the figure a length was held to; and `count`, the text's code points; both `None` for every other constraint |
 | `DateTimeLimitError`, `SpanLimitError` | The text passes a limit that no option moves: `limit`, a `Limit`; `bound`, the figure, an `int`; and `index`, an `int` |
 | `DateTimeTextError`, `SpanTextError` | A `ValueError` and no refusal of a text: a write's fields that the form has no text for, or an instant with a fraction of a second that no count spells. `reason`, a `DateTimeTextReason` or a `SpanTextReason` |
 | `DateTimeReason`, `SpanReason`, `Constraint`, `Limit`, `DateTimeTextReason`, `SpanTextReason` | The types of the strings they carry, for a caller to annotate. A minor version may add a reason, a constraint or a limit; a caller that matches every one keeps a default arm |
@@ -373,6 +373,7 @@ try:
     DurationFormat.STANDARD.read("PT" + "0" * 70 + "S")
 except SpanConstraintError as error:
     error.constraint  # 'MAX_LENGTH'
+    error.bound, error.count  # (64, 73)
 ```
 
 A write is held to the same lengths, as a read is, and its text is the one spelling of the value:

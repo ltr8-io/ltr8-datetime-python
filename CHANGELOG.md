@@ -57,6 +57,9 @@ What it gains:
   `epoch_seconds`, `nanosecond`, `to_datetime` and `from_datetime`; and
   `OffsetDateTime.from_epoch_seconds`, the date-time of a count at the unknown offset.
 - The type `Octets`.
+- `count` of `DateTimeConstraintError` and `SpanConstraintError`, the code points of the text
+  refused for its length, of the range read or of the text a write would have written, beside the
+  `bound`, and the last of `args`; `None` on a constraint that is no length.
 
 What it must change:
 
@@ -68,8 +71,8 @@ What it must change:
   `str(value)` and `text(z_reading)` are not held, and write what they wrote.
 - A read of octets, a `TypeError` in 1.0.0, is read.
 
-The values' other members, `compare_times` and `compare_date_times`, the refusals, their reasons,
-constraints and limits are unchanged, and so is every answer of a read of a `str`.
+The values' other members, `compare_times` and `compare_date_times`, the refusals but for the
+`count` of a constraint, their reasons, constraints and limits are unchanged, and so is every answer of a read of a `str`.
 
 ## 1.0.0 - 2026-12-17
 

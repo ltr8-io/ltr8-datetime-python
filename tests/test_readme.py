@@ -66,7 +66,7 @@ def test_the_examples_answer_as_written() -> None:
         # A comment after anything but an expression would not be checked.
         assert transformer.count == len(re.findall(_STATED.pattern, source, re.MULTILINE))
         stated += transformer.count
-    assert stated == 50
+    assert stated == 51
 
 
 def test_names_every_public_name() -> None:

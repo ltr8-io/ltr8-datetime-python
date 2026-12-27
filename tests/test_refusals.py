@@ -442,9 +442,11 @@ def test_a_constraint_is_named_and_the_message_is_as_stated(constraint: str) -> 
     assert error.constraint == constraint
     assert str(error) == message
     bound = {"MIN_LENGTH": 20, "MAX_LENGTH": 2}.get(constraint)
-    assert error.bound == bound
-    assert error.args == (message, constraint, bound)
-    assert vars(error) == {"constraint": constraint, "bound": bound}
+    # The count is of the text's code points, beside the bound, and of a length alone.
+    count = 4 if bound is not None else None
+    assert (error.bound, error.count) == (bound, count)
+    assert error.args == (message, constraint, bound, count)
+    assert vars(error) == {"constraint": constraint, "bound": bound, "count": count}
     assert error.__context__ is None
     assert error.__cause__ is None
     assert isinstance(error, SpanParserError if family == "SPAN" else DateTimeParserError)
@@ -555,3 +557,25 @@ def test_a_duration_is_judged_for_its_form_then_its_fraction_then_its_magnitude(
     assert _reason("PT9223372036854775807S") == ("MAGNITUDE", 2)
     assert _reason("PT2562047H47M16.854775808S")[0] == "MAGNITUDE"
     assert read_of(DurationFormat(), "PT9223372036.854775807S").nanoseconds == 2**63 - 1
+
+
+def test_a_length_refusal_counts_code_points_of_a_read_and_of_a_write() -> None:
+    astral = "\U0001f600"
+    short = DurationFormat(max_length=3)
+    least = PeriodFormat(min_length=6)
+    cases: list[tuple[Callable[[], object], str, int, int]] = [
+        # A read of a str, of its octets, and of a range: an astral character is one code point.
+        (lambda: short.read("P" + astral * 2 + "T"), "MAX_LENGTH", 3, 4),
+        (lambda: short.read(("P" + astral * 3).encode()), "MAX_LENGTH", 3, 4),
+        (lambda: least.read("x" + astral + "P1Dy", 1, 5), "MIN_LENGTH", 6, 4),
+        # A write: of the text as given, and of a value, the code points it would have written.
+        (lambda: short.write_str(("P" + astral) * 3), "MAX_LENGTH", 3, 6),
+        (lambda: short.write(Duration(1_000_000_000)), "MAX_LENGTH", 3, 4),
+        (lambda: least.write(Period(1)), "MIN_LENGTH", 6, 3),
+    ]
+    for call, constraint, bound, count in cases:
+        with pytest.raises(SpanConstraintError) as caught:
+            call()
+        error = caught.value
+        assert (error.constraint, error.bound, error.count) == (constraint, bound, count)
+        assert error.args[1:] == (constraint, bound, count)

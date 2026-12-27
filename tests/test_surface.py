@@ -416,6 +416,8 @@ def test_every_type_hint_resolves() -> None:
     assert get_type_hints(SpanConstraintError)["constraint"] == library.Constraint
     assert get_type_hints(DateTimeConstraintError)["bound"] == int | None
     assert get_type_hints(SpanConstraintError)["bound"] == int | None
+    assert get_type_hints(DateTimeConstraintError)["count"] == int | None
+    assert get_type_hints(SpanConstraintError)["count"] == int | None
     for limit_error in (library.DateTimeLimitError, library.SpanLimitError):
         assert get_type_hints(limit_error)["limit"] == library.Limit
         assert get_type_hints(limit_error)["bound"] is int

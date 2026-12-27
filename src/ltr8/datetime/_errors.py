@@ -157,15 +157,26 @@ class DateTimeConstraintError(DateTimeParserError):
             ``'MIN_LENGTH'`` and ``'MAX_LENGTH'``.
         bound: The figure a count's text's length was held to, in code points, for
             ``'MIN_LENGTH'`` and ``'MAX_LENGTH'``; ``None`` for every other constraint.
+        count: The code points of the count's text refused, for ``'MIN_LENGTH'`` and
+            ``'MAX_LENGTH'``: of the range read, or of the text a write would have written.
+            ``None`` for every other constraint. It is a count and nothing of the text.
     """
 
     constraint: Constraint
     bound: int | None
+    count: int | None
 
-    def __init__(self, message: str, constraint: Constraint, bound: int | None = None) -> None:
-        super().__init__(message, constraint, bound)
+    def __init__(
+        self,
+        message: str,
+        constraint: Constraint,
+        bound: int | None = None,
+        count: int | None = None,
+    ) -> None:
+        super().__init__(message, constraint, bound, count)
         self.constraint = constraint
         self.bound = bound
+        self.count = count
 
     def __str__(self) -> str:
         return str(self.args[0])
@@ -186,15 +197,26 @@ class SpanConstraintError(SpanParserError):
         bound: The figure the text's length was held to, in code points, an ``int``, for
             ``'MIN_LENGTH'`` and ``'MAX_LENGTH'``; ``None`` for every other constraint. It is the
             bound and nothing of the text.
+        count: The code points of the text refused, an ``int``, for ``'MIN_LENGTH'`` and
+            ``'MAX_LENGTH'``: of the range read, or of the text a write would have written.
+            ``None`` for every other constraint. It is a count and nothing of the text.
     """
 
     constraint: Constraint
     bound: int | None
+    count: int | None
 
-    def __init__(self, message: str, constraint: Constraint, bound: int | None = None) -> None:
-        super().__init__(message, constraint, bound)
+    def __init__(
+        self,
+        message: str,
+        constraint: Constraint,
+        bound: int | None = None,
+        count: int | None = None,
+    ) -> None:
+        super().__init__(message, constraint, bound, count)
         self.constraint = constraint
         self.bound = bound
+        self.count = count
 
     def __str__(self) -> str:
         return str(self.args[0])
@@ -391,13 +413,15 @@ _SPAN_MESSAGES: dict[SpanReason, str] = {
 }
 
 
-def date_time_constraint(name: Constraint, limit: int = 0) -> DateTimeConstraintError:
+def date_time_constraint(
+    name: Constraint, limit: int = 0, count: int = 0
+) -> DateTimeConstraintError:
     """
     The refusal of a date, a time, a date-time or a count of seconds by an option, raised where it
-    is made: of a count's lengths, with the figure.
+    is made: of a count's lengths, with the figure and the count of the text.
     """
     if name in ("MIN_LENGTH", "MAX_LENGTH"):
-        return DateTimeConstraintError(_length_message(name, limit), name, limit)
+        return DateTimeConstraintError(_length_message(name, limit), name, limit, count)
     return DateTimeConstraintError(_VALUE_MESSAGES[name], name)
 
 
@@ -423,14 +447,12 @@ def _length_message(name: Constraint, limit: int) -> str:
     return f"the text is of more code points than max_length {limit}"
 
 
-def span_constraint(name: Constraint, limit: int = 0) -> SpanConstraintError:
-    """The refusal of a duration or a period by an option, raised where it is made."""
+def span_constraint(name: Constraint, limit: int = 0, count: int = 0) -> SpanConstraintError:
+    """The refusal of a duration or a period by an option, raised where it is made: of a length,
+    with the figure and the count of the text."""
     if name in ("MIN_LENGTH", "MAX_LENGTH"):
-        message = _length_message(name, limit)
-    else:
-        message = _VALUE_MESSAGES[name]
-    bound = limit if name in ("MIN_LENGTH", "MAX_LENGTH") else None
-    return SpanConstraintError(message, name, bound)
+        return SpanConstraintError(_length_message(name, limit), name, limit, count)
+    return SpanConstraintError(_VALUE_MESSAGES[name], name)
 
 
 _VALUE_MESSAGES: dict[Constraint, str] = {

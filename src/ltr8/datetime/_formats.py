@@ -2981,7 +2981,7 @@ def _span_bound(self: _Library, *handed: Any) -> Exception:
 
 
 def _span_length(self: _Library, *handed: Any) -> Exception:
-    return span_constraint(handed[-3], handed[-1])
+    return span_constraint(handed[-3], handed[-1], handed[-2])
 
 
 def _date_time_fraction(self: _Library, *handed: Any) -> Exception:
@@ -3017,7 +3017,7 @@ def _epoch_digits(self: _Library, *handed: Any) -> Exception:
 
 
 def _epoch_length(self: _Library, *handed: Any) -> Exception:
-    return date_time_constraint(handed[-3], handed[-1])
+    return date_time_constraint(handed[-3], handed[-1], handed[-2])
 
 
 def _epoch_bound_refusal(self: _Library, *handed: Any) -> Exception:

@@ -908,6 +908,21 @@ def _frozen(value: Mapping[str, Any]) -> tuple[object, ...]:
     return tuple(sorted(value.items()))
 
 
+def _broken(error: DateTimeConstraintError | SpanConstraintError) -> tuple[object, ...]:
+    """A constraint, whose count is on the side of the bound that a length names, and None on any
+    other constraint: the suite states no count yet, so the runner asks that much."""
+    count, bound = error.count, error.bound
+    if error.constraint not in ("MIN_LENGTH", "MAX_LENGTH"):
+        if (count, bound) != (None, None):
+            return ("raised", f"a count of {count!r} and a bound of {bound!r} on no length")
+        return ("broken", error.constraint)
+    if type(count) is not int or type(bound) is not int:
+        return ("raised", f"a length refusal of count {count!r} and bound {bound!r}")
+    if not (count < bound if error.constraint == "MIN_LENGTH" else count > bound):
+        return ("raised", f"a count of {count}, which {error.constraint} {bound} admits")
+    return ("broken", error.constraint)
+
+
 def _answer(fmt: str, call: Read, *given: Any, raising: bool = True) -> tuple[object, ...]:
     """What a read or a write answers, as a case states it."""
     try:
@@ -917,7 +932,7 @@ def _answer(fmt: str, call: Read, *given: Any, raising: bool = True) -> tuple[ob
     except (DateTimeLimitError, SpanLimitError) as error:
         return ("limit", error.limit, error.index)
     except (DateTimeConstraintError, SpanConstraintError) as error:
-        return ("broken", error.constraint)
+        return _broken(error)
     except (DateTimeTextError, SpanTextError) as error:
         # Fields have no position.
         return ("unwritable", error.reason, None)
