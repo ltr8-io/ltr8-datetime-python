@@ -26,6 +26,8 @@ from ltr8.datetime import (
     DateTimeTextError,
     Duration,
     DurationFormat,
+    EpochInstant,
+    EpochSecondsFormat,
     OffsetDateTime,
     Period,
     PeriodFormat,
@@ -87,6 +89,9 @@ class Refusal:
 
     def unwritable(self, *handed: object) -> Exception:
         return self._caught("unwritable", handed)
+
+    def max_digits(self, *handed: object) -> Exception:
+        return self._caught("max_digits", handed)
 
 
 def _caught(call: Callable[[], object]) -> tuple[object, ...]:
@@ -456,6 +461,15 @@ def test_the_librarys_refusals_hold_nothing_of_what_they_are_handed() -> None:
 
 def _random_options(kind: Any, chance: random.Random) -> dict[str, Any]:
     options: dict[str, Any] = {}
+    if kind is EpochSecondsFormat:
+        options["allow_leading_zeros"] = chance.random() < 0.5
+        options["max_length"] = chance.choice([None, 1, 3, 12, 20, 64, 512])
+        options["min_length"] = chance.choice([None, 0, 2, 4])
+        if (options["min_length"] or 0) > (options["max_length"] or 64):
+            options["min_length"] = None
+        options["max_digits"] = chance.choice([None, 1, 3, 10, 12, 15, 512])
+        if chance.random() < 0.5:
+            options["min"] = chance.choice([-(10**15) + 1, -(10**12), -1, 0, 5])
     if kind in (DurationFormat, PeriodFormat):
         options["max_length"] = chance.choice([None, 3, 5, 8, 20, 64, 512])
         options["min_length"] = chance.choice([None, 0, 2, 4, 6])
@@ -475,6 +489,9 @@ def _random_options(kind: Any, chance: random.Random) -> dict[str, Any]:
 
 def _fields_of(kind: Any, chance: random.Random) -> tuple[Any, ...]:
     """Fields of a value of the format's, some past what the form can write."""
+    if kind is EpochSecondsFormat:
+        bounds = [0, 1, -1, 7, 1659578233, -62167219200, 253402300799, 10**15 - 1, -(10**15)]
+        return (chance.choice([*bounds, chance.randint(-(10**16), 10**16)]),)
     if kind is DurationFormat:
         return (chance.choice([0, 1, -1, 10**9, 2**63 - 1, -(2**63) + 1, 2**63, 1234567891]),)
     if kind is PeriodFormat:
@@ -498,6 +515,9 @@ def _fields_of(kind: Any, chance: random.Random) -> tuple[Any, ...]:
 
 
 def _value(kind: Any, chance: random.Random) -> Any:
+    if kind is EpochSecondsFormat:
+        # A count's bound is an integer, as the library takes it.
+        return chance.choice([0, 1, 1659578233, 253402300799, 10**14])
     while True:
         fields = _fields_of(kind, chance)
         try:
@@ -508,6 +528,8 @@ def _value(kind: Any, chance: random.Random) -> Any:
 
 def _made(kind: Any, fields: tuple[Any, ...]) -> Any:
     value = NAMED[kind][0]
+    if kind is EpochSecondsFormat:
+        return EpochInstant(fields[0] * 10**9)
     if kind in (TimeFormat, DateTimeFormat):
         *clock, offset, unknown = fields
         return value(*clock, offset_minutes=offset, unknown_offset=unknown)
@@ -539,7 +561,7 @@ def test_a_refused_write_answers_nothing_and_a_written_text_reads_back(kind: Any
         assert write_of(fmt, value) == written
         assert fmt.read_str(written) == fmt.write_str(written) == written
         assert read_of(fmt, written.encode()) == value
-        if kind in (DurationFormat, PeriodFormat):
+        if kind in (DurationFormat, PeriodFormat, EpochSecondsFormat):
             assert fmt.read_int(written) == fields[0]
             assert fmt.write_int(fields[0]) == written
     assert checked > 500
@@ -574,6 +596,7 @@ def test_what_a_format_reads_it_writes_but_where_a_length_judges_the_spelling(ki
             "PT000001M",
         ],
         PeriodFormat: ["P1Y", "P12M", "-P0Y0M", "P1Y11M", "P0013M"],
+        EpochSecondsFormat: ["0", "-0", "7", "007", "-0001", "1659578233", "-1", "00000000000001"],
     }[kind]
     exceptions = 0
     for _ in range(4_000):
@@ -592,12 +615,13 @@ def test_what_a_format_reads_it_writes_but_where_a_length_judges_the_spelling(ki
             written = write_of(fmt, value)
             assert read_of(fmt, written) == value
             continue
-        # The one exception: a span written in its one spelling, of a length the format refuses.
+        # The one exception: a span or a count written in its one spelling, of a length the format
+        # refuses.
         exceptions += 1
-        assert kind in (DurationFormat, PeriodFormat)
+        assert kind in (DurationFormat, PeriodFormat, EpochSecondsFormat)
         written = write_of(kind(max_length=512), value)
         assert not fmt.min_length <= len(written) <= fmt.max_length
-    assert exceptions > 0 or kind not in (DurationFormat, PeriodFormat)
+    assert exceptions > 0 or kind not in (DurationFormat, PeriodFormat, EpochSecondsFormat)
 
 
 def test_a_value_function_is_called_once_after_the_text_is_judged_and_never_answers_none() -> None:
@@ -631,6 +655,8 @@ def test_a_value_function_is_called_once_after_the_text_is_judged_and_never_answ
     assert DateFormat.STANDARD.read_value("2026-01-31", Date) == Date(2026, 1, 31)
     assert DurationFormat.STANDARD.read_value("-PT1S", Duration) == Duration(-(10**9))
     assert PeriodFormat.STANDARD.read_value("P1Y1M", Period) == Period(13)
+    assert EpochSecondsFormat.STANDARD.read_value("-0", made) == (0,)
+    assert EpochSecondsFormat.STANDARD.read_value("-5", int) == -5
     assert TimeFormat(z_reading="rfc3339").read_value("10:00:00Z", made)[-2:] == (0, False)
     # A function that answers None breaks its type, and is held to it at run time.
     nothing: Any = lambda *fields: None  # noqa: E731
@@ -641,6 +667,7 @@ def test_a_value_function_is_called_once_after_the_text_is_judged_and_never_answ
             DateTimeFormat: "2026-01-31T10:00:00Z",
             DurationFormat: "PT1S",
             PeriodFormat: "P1M",
+            EpochSecondsFormat: "1",
         }[kind]
         for read in (kind.STANDARD.read_value, kind.STANDARD.try_read_value):
             with pytest.raises(TypeError, match=r"^the value function answered None"):

@@ -6,7 +6,8 @@ port; its patch is this port's own.
 ## Unreleased
 
 The parsers become five formats, each of which reads its type and writes it, as the Java port's
-`main` has it for ltr8-io/ltr8-io-standards#99. Against 1.0.0 it removes released names.
+`main` has it for ltr8-io/ltr8-io-standards#99, and a sixth reads and writes a count of seconds
+from the epoch (ltr8-io/ltr8-datetime#58). Against 1.0.0 it removes released names.
 
 What a caller of 1.0.0 loses:
 
@@ -29,7 +30,7 @@ What it gains:
   `write_value`, of the same fields, and `write_str`, each answering a `str`, with an
   `is_writable_` of each, true exactly where the write would write.
 - A read takes octets as well as a `str`: `bytes`, a `bytearray` or a `memoryview` of bytes, read
-  in place, its index counting octets. The suite's 488 cases of `octets` are now run.
+  in place, its index counting octets. The suite's cases of `octets` are now run.
 - `ReadRefusal` and `WriteRefusal` of each format, the methods a refusal of the caller's has, which
   answer the exception a refused read or write raises. A read refusal is handed the very object the
   read was given, its range, the format and why. A write refusal is handed the text the write would
@@ -37,11 +38,24 @@ What it gains:
   none is handed the value. `DEFAULT_READ_REFUSAL` and `DEFAULT_WRITE_REFUSAL` are the library's
   own.
 - `DateTimeTextError` and `SpanTextError`, each a `ValueError` and no refusal of a text, with a
-  `reason`, a `DateTimeTextReason` (`'YEAR'`) or a `SpanTextReason` (`'MAGNITUDE'`,
+  `reason`, a `DateTimeTextReason` (`'YEAR'`, `'FRACTION'`) or a `SpanTextReason` (`'MAGNITUDE'`,
   `'MONTHS_RANGE'`): what `write_value` and a span's `write_int` raise by default for fields that
   no text holds, a year outside 0000 to 9999, a duration past 2^63 - 1 nanoseconds either way, or a
-  period past 32 bits of months. The suite's 14 cases of `YEAR`, `MAGNITUDE` and `MONTHS_RANGE` are
-  now run, and the port lacks no capability.
+  period past 32 bits of months, and what a write of an `EpochInstant` raises for a fraction of a
+  second. The suite's cases of `YEAR`, `MAGNITUDE`, `MONTHS_RANGE` and `FRACTION` are now run, and
+  the port lacks no capability.
+- `EpochSecondsFormat`, which reads a count of seconds from 1970-01-01T00:00:00Z of the form
+  `["-"] 1*DIGIT` and writes it, refusing a text for one reason, `'DIGIT'`. Its options are
+  `allow_leading_zeros`, `max_length` and `min_length` (64 and 0 by default, 512 at most),
+  `max_digits`, 1 to 512, and the four bounds, integers, which hold the years 0000 to 9999 on a
+  side where none is set and may reach 999999999999999 either side. Its reads are `read_int`, the
+  count, `read_epoch_instant`, `read_str` and `read_value`, which hands the count; its writes
+  `write_int`, `write_epoch_instant`, `write_value` and `write_str`. Its `ReadRefusal` and
+  `WriteRefusal` have a method of their own, `max_digits`, handed the bound and the index of the
+  first digit past it.
+- `EpochInstant`, an instant of a count of nanoseconds from the epoch of any size, with
+  `epoch_seconds`, `nanosecond`, `to_datetime` and `from_datetime`; and
+  `OffsetDateTime.from_epoch_seconds`, the date-time of a count at the unknown offset.
 - The type `Octets`.
 
 What it must change:

@@ -1,15 +1,15 @@
-# ltr8-datetime — dates, times and durations of RFC 3339 and XML Schema 1.1
+# ltr8-datetime — dates, times and durations of RFC 3339 and XML Schema 1.1, and a count of seconds
 
 A Python library, `ltr8.datetime`. It depends on ltr8-unicode-units alone, which counts a length in
 code points. Every module but `__init__.py` is private:
 
 | File | What it holds |
 |---|---|
-| `_scan.py` | The reads of a `str` or a view of octets: the order the contract judges in, the form of a date, a time and a date-time, the state machine of a duration and a period, and the fault of a text, answered as a value and never raised |
-| `_values.py` | `Date`, `OffsetTime`, `OffsetDateTime`, `Duration`, `Period`, the conversions to and from the host's types, `compare_times` and `compare_date_times`, the canonical text of each, and the judging of a write's fields |
+| `_scan.py` | The reads of a `str` or a view of octets: the order the contract judges in, the form of a date, a time and a date-time, the state machine of a duration and a period, the form of a count of seconds, and the fault of a text, answered as a value and never raised |
+| `_values.py` | `Date`, `OffsetTime`, `OffsetDateTime`, `Duration`, `Period`, `EpochInstant`, the conversions to and from the host's types, `compare_times` and `compare_date_times`, the canonical text of each, and the judging of a write's fields |
 | `_options.py` | The range that `pos` and `endpos` give, the octets taken and the view of them, the options' validation, and the bounds judged as a value |
-| `_formats.py` | The five formats: their reads, their writes, their refusals and the library's defaults of them, equality, `repr` and pickle |
-| `_calendar.py` | The days of a month, with year 0 a leap year, and the days from a civil date |
+| `_formats.py` | The six formats: their reads, their writes, their refusals and the library's defaults of them, equality, `repr` and pickle |
+| `_calendar.py` | The days of a month, with year 0 a leap year, the days from a civil date, and the civil date of a count of days |
 | `_errors.py` | The refusals, the types of their values, and their messages, which hold numbers alone |
 
 **The values are the library's own.** The host's `datetime` begins at year 1, holds no digit past
@@ -169,16 +169,18 @@ author, by the owner's word.
 Each is easy to break silently; the test that holds it is named, and was seen to fail with the rule
 broken.
 
-- **Every case of the suite is asked, and passes**: 5,364 at the pin, every one run and none
-  skipped: the 488 of `octets` as a `bytearray`, and the 14 that state fields of `YEAR`,
-  `MAGNITUDE` or `MONTHS_RANGE` for `write_value` to refuse. The count of each file is asserted
+- **Every case of the suite is asked, and passes**: 6,815 at the pin, every one run and none
+  skipped: the 511 of `octets` as a `bytearray`, the 1,451 of `epoch_seconds`, 360 of them of
+  `max_digits`, and the 29 that state fields of `YEAR`, `MAGNITUDE`, `MONTHS_RANGE` or `FRACTION`
+  for a write to refuse. The count of each file is asserted
   (`test_conformance_suite.py::test_answers_every_case` and `::test_asks_every_case_there_is`).
   Each is asked of every read of the format of no option and of one made with the case's options,
   to the value, to the fields, to a span's count and of the text as given, of the read that answers
   None, of the one that answers whether, of a range of a larger text, of the UTF-8 of a `str` as
   octets, of the judgement of the value by the options through the write, and of every write
   (`::test_asks_the_writer_of_every_accepted_case_and_every_value`). A case is never changed to fit
-  the port. The seven cases of an option below 0 are run, and each is refused.
+  the port. The ten cases of a length, `fraction_digits` or `max_digits` below 0 are run, and each
+  is refused.
 - **A suite that is not fetched, or is of another commit, fails** and never skips
   (`::test_a_suite_that_is_not_fetched_fails` and
   `::test_the_pin_is_one_commit_and_the_suite_is_that_commit`). A wrong answer in a copy of the
@@ -212,7 +214,8 @@ broken.
   `test_costs.py::test_the_memory_of_a_read_does_not_follow_the_length_of_the_text`).
 - **A read holds the memory its README row states**, the same for a text of 12 octets as one of 10
   million, and nothing that `scripts/measure.py` searches for peaks more than 64 bytes higher than
-  its dearest text (`test_costs.py`, each test). Each figure of the README's tables is held within 5% or 0.4 KB.
+  its dearest text (`test_costs.py`, each test). Each figure of the README's tables is held within
+  5% or 0.4 KB.
 - **No pattern has a group, a look, a possessive run or a class of the host's, and none names a
   character beyond `~`** (`test_host.py::
   test_the_patterns_of_the_library_have_no_group_look_or_possessive_run`), and the guard finds each
@@ -278,8 +281,8 @@ broken.
   `::test_the_judgement_names_the_first_option_broken_in_the_order_of_the_contract`).
 - **A text is a `str` or octets**, and any other type, a view of items wider than an octet or a
   view that is not contiguous is a `TypeError`, also from a read whose name begins `try_`
-  (`test_ranges.py::test_octets_are_read_as_the_text_and_another_type_is_a_type_error`). The text is positional only and a
-  position is an integer (`test_surface.py::
+  (`test_ranges.py::test_octets_are_read_as_the_text_and_another_type_is_a_type_error`). The text
+  is positional only and a position is an integer (`test_surface.py::
   test_the_reads_take_the_text_by_place_and_the_range_by_either`,
   `test_ranges.py::test_a_position_that_is_no_int_is_a_type_error`).
 - **A `str` subclass is read as the `str` it is**: a subclass that overrides every method fails
@@ -302,7 +305,7 @@ broken.
 
 These are this port's own choices, in Python's idiom.
 
-- The five values are small final classes with `__slots__`, and each refuses a subclass at run time:
+- The six values are small final classes with `__slots__`, and each refuses a subclass at run time:
   `__init_subclass__` raises `TypeError`, since `@final` binds a type checker alone. A pickle holds
   the fields and makes the value again by its constructor, so it cannot make one that a read could
   not.
@@ -316,10 +319,19 @@ These are this port's own choices, in Python's idiom.
 - `==` compares the fields. `<` is defined for `Date`, `Duration` and `Period`; the order of two
   times or two date-times is `compare_times` and `compare_date_times`, and `epoch_nanoseconds()`
   gives the instant of a date-time.
-- A format is one of five final classes, the constructor its builder, every option by keyword, and
+- A format is one of six final classes, the constructor its builder, every option by keyword, and
   `STANDARD` the one of none. A bound is a value, and not a text. A format holds its options
-  resolved, with `max_length` 64, `min_length` 0 and `fraction_digits` 9 where unset, so that
-  equality, hash, `repr` and pickle follow. `repr` shows only what differs from the default.
+  resolved, with `max_length` 64, `min_length` 0 and `fraction_digits` 9 where unset, and an
+  `EpochSecondsFormat` with the bounds of the years 0000 to 9999 on a side where none is set, so
+  that equality, hash, `repr` and pickle follow. `repr` shows only what differs from the default.
+- A count of seconds is an `int`, as the host has it, and `read_int` answers it. An instant of one
+  is an `EpochInstant` of the library's, a count of nanoseconds of any size, since the host's
+  `datetime` holds neither the year 0000 nor a digit past the microsecond. Its `to_datetime` and
+  `from_datetime` convert. `OffsetDateTime.from_epoch_seconds` makes the date-time of a count, at
+  the unknown offset. An instant with a fraction is refused by a write as `FRACTION`, a
+  `DateTimeTextError`, so the port has the capabilities `epoch_seconds`, `max_digits` and
+  `FRACTION`. The format depends on no other library for its digits: ltr8-number is not one of its
+  dependencies, by the owner's word on ltr8-io/ltr8-datetime#58.
 - A read is named for the library's type it answers, and there is no read to a host type: the
   host's `date`, `time`, `datetime` and `timedelta` would each refuse a text the format reads, and
   the conversion beside the value is the caller's.

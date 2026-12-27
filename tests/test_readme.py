@@ -19,6 +19,7 @@ from ltr8.datetime import (
     DateTimeFormat,
     Duration,
     DurationFormat,
+    EpochSecondsFormat,
     PeriodFormat,
     TimeFormat,
 )
@@ -55,7 +56,7 @@ def test_the_examples_answer_as_written() -> None:
     # One after another, as a reader meets them, so a later one uses the names of an earlier.
     names: dict[str, Any] = {"check": check}
     blocks = _BLOCK.findall(README)
-    assert len(blocks) == README.count("```python") == 11
+    assert len(blocks) == README.count("```python") == 13
     stated = 0
     for indent, block in blocks:
         source = "".join(line.removeprefix(indent) for line in block.splitlines(keepends=True))
@@ -65,7 +66,7 @@ def test_the_examples_answer_as_written() -> None:
         # A comment after anything but an expression would not be checked.
         assert transformer.count == len(re.findall(_STATED.pattern, source, re.MULTILINE))
         stated += transformer.count
-    assert stated == 41
+    assert stated == 50
 
 
 def test_names_every_public_name() -> None:
@@ -76,12 +77,14 @@ def test_names_every_public_name() -> None:
 def test_states_the_limits_and_the_conformance_counts() -> None:
     assert "| A duration | 64 | 512 |" in PROSE
     assert "| A period | 64 | 512 |" in PROSE
-    assert "5,364 cases of 26 files" in PROSE
-    assert "The port lacks no capability, and runs every case: the 488 of octets" in PROSE
-    assert "the 20 of a lone surrogate" in PROSE
-    assert "the 14 that state fields of a value that no text holds" in PROSE
+    assert "| A count of seconds | 64 | 512 |" in PROSE
+    assert "6,815 cases of 33 files" in PROSE
+    assert "The port lacks no capability, and runs every case: the 511 of octets" in PROSE
+    assert "the 27 of a lone surrogate" in PROSE
+    assert "the 1,451 of a count of seconds, 360 of them of `max_digits`" in PROSE
+    assert "the 29 that state fields of a value that no text holds" in PROSE
     # The figures are those the library holds.
-    for kind in (DurationFormat, PeriodFormat):
+    for kind in (DurationFormat, PeriodFormat, EpochSecondsFormat):
         assert kind(max_length=512).max_length == 512
         with pytest.raises(ValueError, match="max_length"):
             kind(max_length=513)

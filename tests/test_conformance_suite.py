@@ -31,6 +31,8 @@ from ltr8.datetime import (
     DateTimeTextError,
     Duration,
     DurationFormat,
+    EpochInstant,
+    EpochSecondsFormat,
     OffsetDateTime,
     OffsetTime,
     Period,
@@ -72,12 +74,19 @@ FAMILIES = {
     "date-time-grammar.json": 192,
     "duration-grammar.json": 375,
     "duration-values.json": 43,
+    "epoch-seconds-digits.json": 360,
+    "epoch-seconds-grammar.json": 394,
+    "epoch-seconds-leading-zeros.json": 75,
+    "epoch-seconds-length.json": 92,
+    "epoch-seconds-options.json": 357,
+    "epoch-seconds-range.json": 127,
+    "epoch-seconds-writing.json": 33,
     "first-fault.json": 35,
     "fractions.json": 108,
     "host-patterns.json": 322,
     "host-values.json": 328,
     "module-tables.json": 98,
-    "octets.json": 444,
+    "octets.json": 457,
     "offsets.json": 72,
     "options.json": 513,
     "period-grammar.json": 158,
@@ -87,14 +96,17 @@ FAMILIES = {
     "time-fields.json": 99,
     "time-grammar.json": 461,
 }
-TOTAL = 5_364
+TOTAL = 6_815
 # What the hub's README lists under The capabilities, by the number of cases that mark each.
 CAPABILITIES = {
-    "octets": 488,
-    "lone_surrogates": 20,
+    "octets": 511,
+    "lone_surrogates": 27,
     "YEAR": 8,
     "MAGNITUDE": 4,
     "MONTHS_RANGE": 2,
+    "FRACTION": 15,
+    "epoch_seconds": 1_451,
+    "max_digits": 360,
 }
 # The port lacks none. A format reads octets as it reads a ``str``. Its values refuse in their
 # making a year outside 0000 to 9999, a duration past 2^63 - 1 nanoseconds and a period past 32 bits
@@ -112,8 +124,12 @@ BELOW_ZERO = {
     "options.time.124",
     "options.date-time.77",
     "options.duration.147",
+    "epoch-seconds-length.refused.1",
+    "epoch-seconds-length.refused.2",
+    "epoch-seconds-digits.refused.2",
 }
 FORMATS_OF_THE_SUITE = {
+    "epoch-seconds": 1_451,
     "date": 872,
     "time": 1_549,
     "date-time": 1_283,
@@ -121,10 +137,18 @@ FORMATS_OF_THE_SUITE = {
     "period": 599,
 }
 # The cases that read a text to a value and write it, by format, and the cases that write a value.
-ACCEPTED = {"date": 310, "time": 471, "date-time": 438, "duration": 229, "period": 117}
-VALUES_WRITTEN = 148
-# The cases of fields that no text holds, which a write of them refuses.
-VALUES_REFUSED = 14
+ACCEPTED = {
+    "epoch-seconds": 423,
+    "date": 310,
+    "time": 471,
+    "date-time": 438,
+    "duration": 229,
+    "period": 117,
+}
+VALUES_WRITTEN = 166
+# The cases of fields that no text holds, which a write of them refuses: 14 of a year, a duration
+# and a period, and 15 of an instant with a fraction of a second.
+VALUES_REFUSED = 29
 
 # What the hub's README says of the formats.
 
@@ -214,7 +238,36 @@ def _described(
     )
 
 
+def _epoch_value(value: Any) -> bool:
+    """A count read, with its text and at times its date-time, or an instant to write."""
+    if not isinstance(value, dict):
+        return False
+    if value.keys() == {"seconds", "nanosecond"}:
+        return _is_int(value["seconds"]) and _is_int(value["nanosecond"])
+    return (
+        value.keys() in ({"seconds", "text"}, {"seconds", "text", "date_time"})
+        and _is_int(value["seconds"])
+        and _count(value["text"])
+        and _is_text(value.get("date_time", ""))
+    )
+
+
+_EPOCH_OPTIONS: dict[str, Shape] = (
+    dict.fromkeys(BOUNDS, lambda value: type(value) is int)
+    | _LENGTHS_OF
+    | {"allow_leading_zeros": _bool, "max_digits": _is_int}
+)
+
 FORMATS = {
+    "epoch-seconds": Format(
+        _epoch_value,
+        _EPOCH_OPTIONS,
+        {"DIGIT": True, "FRACTION": False},
+        frozenset(_EPOCH_OPTIONS),
+        frozenset({"min", "max", "max_length"}),
+        reads=True,
+        writes=True,
+    ),
     "date": _described(_fields(**_DATE), _BOUNDS_OF, _DATE_TIME_REASONS, set()),
     "time": _described(
         _fields(**_CLOCK), _BOUNDS_OF | _FRACTION | _Z_READING, _DATE_TIME_REASONS, set()
@@ -244,6 +297,7 @@ FORMATS = {
 Read = Callable[..., Any]
 Text = str | bytes | bytearray
 _VALUES: dict[str, Any] = {
+    "epoch-seconds": EpochInstant,
     "date": Date,
     "time": OffsetTime,
     "date-time": OffsetDateTime,
@@ -251,6 +305,7 @@ _VALUES: dict[str, Any] = {
     "period": Period,
 }
 _FORMATS: dict[str, Any] = {
+    "epoch-seconds": EpochSecondsFormat,
     "date": DateFormat,
     "time": TimeFormat,
     "date-time": DateTimeFormat,
@@ -259,6 +314,7 @@ _FORMATS: dict[str, Any] = {
 }
 # The read and the write of each format to the library's value, by the value's name.
 _NAMED = {
+    "epoch-seconds": "epoch_instant",
     "date": "date",
     "time": "offset_time",
     "date-time": "offset_date_time",
@@ -267,6 +323,7 @@ _NAMED = {
 }
 # The fields that ``read_value`` hands and ``write_value`` takes, in the hub's order.
 FIELDS = {
+    "epoch-seconds": ("seconds",),
     "date": ("year", "month", "day"),
     "time": ("hour", "minute", "second", "nanosecond", "offset_minutes", "unknown_offset"),
     "date-time": (
@@ -284,6 +341,14 @@ FIELDS = {
     "period": ("months",),
 }
 _SPANS = ("duration", "period")
+# The formats of a count, read and written as an ``int`` too, and held to a length.
+_COUNTED = (*_SPANS, "epoch-seconds")
+_EPOCH = "epoch-seconds"
+_WIDEST = 999_999_999_999_999
+# The writer of every count a bound may be, of any length: the text a case states of a count is
+# what it writes. A format writes only what its own read reads, which a case's options may refuse.
+_EPOCH_WRITER = EpochSecondsFormat(min=-_WIDEST, max=_WIDEST, max_length=512)
+_NANOSECONDS = 10**9
 
 
 def _bound(fmt: str, text: str) -> Any:
@@ -299,7 +364,9 @@ def options_of(case: Case, *, without: tuple[str, ...] = ()) -> dict[str, Any]:
     for name, option in case.options.items():
         if name in without:
             continue
-        made[name] = _bound(case.format, option) if name in (*BOUNDS, "multiple_of") else option
+        # A count's bound is an integer, as the library takes it.
+        converted = case.format != _EPOCH and name in (*BOUNDS, "multiple_of")
+        made[name] = _bound(case.format, option) if converted else option
     return made
 
 
@@ -335,7 +402,7 @@ def _reads(case: Case) -> Iterator[tuple[str, Read, Read, Read]]:
         named = f"read_{_NAMED[kind]}"
         yield f"{name}.{named}", _read_of(fmt, kind), _read_of(fmt, kind, "try_"), fmt.is_valid
         yield f"{name}.read_value", *_through_fields(fmt, kind)
-        if kind in _SPANS:
+        if kind in _COUNTED:
             yield f"{name}.read_int", *_through_count(fmt, kind)
         yield f"{name}.read_str", *_through_str(fmt, kind)
 
@@ -383,11 +450,11 @@ def _through_count(fmt: Any, kind: str) -> tuple[Read, Read, Read]:
         count = fmt.read_int(text, pos, endpos)
         if type(count) is not int:
             raise AssertionError(f"read_int answered a {type(count).__name__}")
-        return _VALUES[kind](count)
+        return made_of(kind, (count,))
 
     def attempt(text: Text, pos: int, endpos: int) -> Any:
         count = fmt.try_read_int(text, pos, endpos)
-        return None if count is None else _VALUES[kind](count)
+        return None if count is None else made_of(kind, (count,))
 
     return read, attempt, fmt.is_valid
 
@@ -420,6 +487,9 @@ _BEFORE = '\U000000e9/*;a="'
 _AFTER = f'";b=\U0001f600{LONE}/'
 _BEFORE_OCTETS = _BEFORE.encode()
 _AFTER_OCTETS = '";b=\U0001f600'.encode() + b"\xff/"
+# A count stands where the hub's README puts it: a digit and a character beyond U+FFFF before, and
+# digits after, which a read past the range would take.
+_AROUND_A_COUNT = ("5\U0001f600", "00")
 
 # How many cases were asked the writer, for the test that counts them.
 WRITTEN: Counter[str] = Counter()
@@ -427,6 +497,13 @@ WRITTEN: Counter[str] = Counter()
 
 def value_of(fmt: str, value: Any) -> dict[str, Any]:
     """The fields of a value that a read answered, as the suite states a value."""
+    if isinstance(value, EpochInstant):
+        if value.nanosecond != 0:
+            raise AssertionError("a count read holds a fraction of a second")
+        return {
+            "seconds": value.epoch_seconds,
+            "text": _EPOCH_WRITER.write_int(value.epoch_seconds),
+        }
     if isinstance(value, Duration):
         return {"nanoseconds": str(value.nanoseconds)}
     if isinstance(value, Period):
@@ -438,11 +515,15 @@ def parts_of(fmt: str, fields: Mapping[str, Any]) -> tuple[Any, ...]:
     """The fields the suite states, by position, as ``write_value`` takes them."""
     if fmt == "duration":
         return (int(fields["nanoseconds"]),)
+    if fmt == _EPOCH:
+        return (fields["seconds"],)
     return tuple(fields[name] for name in FIELDS[fmt])
 
 
 def made_from(fmt: str, fields: Mapping[str, Any]) -> Any:
     """The library's value made of the fields that the suite states."""
+    if fmt == _EPOCH:
+        return EpochInstant(fields["seconds"] * _NANOSECONDS + fields.get("nanosecond", 0))
     return made_of(fmt, parts_of(fmt, fields))
 
 
@@ -451,7 +532,22 @@ def made_of(fmt: str, parts: tuple[Any, ...]) -> Any:
     if fmt in ("time", "date-time"):
         *clock, offset, unknown = parts
         return _VALUES[fmt](*clock, offset_minutes=offset, unknown_offset=unknown)
+    if fmt == _EPOCH:
+        return EpochInstant(parts[0] * _NANOSECONDS)
     return _VALUES[fmt](*parts)
+
+
+def marks_of(case: Case) -> frozenset[str]:
+    """
+    The capabilities a case marks: the reader's, and the hub's own, ``epoch_seconds`` of a case of
+    a count and ``max_digits`` of one whose options hold it.
+    """
+    marks = set(case.capabilities)
+    if case.format == _EPOCH:
+        marks.add("epoch_seconds")
+        if "max_digits" in case.options:
+            marks.add("max_digits")
+    return frozenset(marks)
 
 
 def judge(case: Case) -> list[str]:
@@ -490,8 +586,11 @@ def _judge_text(case: Case, text: Text) -> list[str]:
         if answer != wanted:
             failures.append(f"read: {name}: {answer}, and not {wanted}")
         larger: Text
+        before, after = _AROUND_A_COUNT if case.format == _EPOCH else (_BEFORE, _AFTER)
         if isinstance(text, str):
-            larger, start = _BEFORE + text + _AFTER, len(_BEFORE)
+            larger, start = before + text + after, len(before)
+        elif case.format == _EPOCH:
+            larger, start = before.encode() + text + after.encode(), len(before.encode())
         else:
             larger, start = _BEFORE_OCTETS + text + _AFTER_OCTETS, len(_BEFORE_OCTETS)
         expected = _expected(case, start)
@@ -540,6 +639,9 @@ def _written(value: Any, case: Case) -> str:
         # The plain writer is the default's.
         assert str(value) == value.text("rfc9557")
         return str(written)
+    if case.format == _EPOCH:
+        # A count's text is the host's text of the integer.
+        return str(value.epoch_seconds)
     return str(value)
 
 
@@ -552,7 +654,11 @@ def _writer(case: Case) -> Any:
 
 def _writes(case: Case, writer: Any, value: Any) -> list[tuple[str, Callable[[], Any]]]:
     """Each write of the format: of the library's value, of its fields, and of a count."""
-    parts = parts_of(case.format, value_of(case.format, value))
+    if case.format == _EPOCH:
+        # The count of a value to write may be past every bound, which no read answers.
+        parts: tuple[Any, ...] = (value.epoch_seconds,)
+    else:
+        parts = parts_of(case.format, value_of(case.format, value))
     writes: list[tuple[str, Callable[[], Any]]] = [
         (
             f"write_{_NAMED[case.format]}",
@@ -560,7 +666,7 @@ def _writes(case: Case, writer: Any, value: Any) -> list[tuple[str, Callable[[],
         ),
         ("write_value", lambda: writer.write_value(*parts)),
     ]
-    if case.format in _SPANS:
+    if case.format in _COUNTED:
         writes.append(("write_int", lambda: writer.write_int(*parts)))
     return writes
 
@@ -568,6 +674,8 @@ def _writes(case: Case, writer: Any, value: Any) -> list[tuple[str, Callable[[],
 def _judge_written_value(case: Case) -> list[str]:
     """A case of a value: the library writes it, or refuses its fields for want of a text."""
     WRITTEN[case.id] += 1
+    if case.format == _EPOCH:
+        return _judge_written_instant(case)
     parts = parts_of(case.format, case.value)
     writer = _writer(case)
     if isinstance(case.outcome, Refused):
@@ -606,6 +714,39 @@ def _judge_written_value(case: Case) -> list[str]:
     return failures
 
 
+def _judge_written_instant(case: Case) -> list[str]:
+    """
+    A case of an instant: the widest writer writes it, or refuses a fraction of a second; where it
+    holds none, the count is written too. A count past the widest bounds is refused for them.
+    """
+    instant = made_from(case.format, case.value)
+    failures = []
+    if isinstance(case.outcome, Refused):
+        wanted: tuple[object, ...] = ("unwritable", case.outcome.reason, case.outcome.index)
+        answer = _answer(case.format, _EPOCH_WRITER.write_epoch_instant, instant)
+        if answer != wanted:
+            failures.append(f"value: write_epoch_instant: {answer}, and not {wanted}")
+        if _EPOCH_WRITER.is_writable_epoch_instant(instant):
+            failures.append("value: is_writable_epoch_instant is true of an instant refused")
+        return failures
+    assert isinstance(case.outcome, Written)
+    seconds = case.value["seconds"]
+    if str(seconds) != case.outcome.text:
+        failures.append(f"value: the text of the count is {str(seconds)!a}")
+    wanted = ("written", case.outcome.text)
+    if seconds < -_WIDEST:
+        wanted = ("broken", "MIN")
+    elif seconds > _WIDEST:
+        wanted = ("broken", "MAX")
+    for name, write in _writes(case, _EPOCH_WRITER, instant):
+        answer = _answer(case.format, write)
+        if answer != wanted:
+            failures.append(f"value: {name}: {answer}, and not {wanted}")
+    if _EPOCH_WRITER.is_writable_epoch_instant(instant) is not (wanted[0] == "written"):
+        failures.append("value: is_writable_epoch_instant is not what the write does")
+    return failures
+
+
 def _judge_violation(case: Case) -> list[str]:
     """
     The judgement of the value by the options, through the write: the value read with the options
@@ -618,11 +759,23 @@ def _judge_violation(case: Case) -> list[str]:
     if isinstance(case.outcome, Refused):
         return []
     lengths = ("min_length", "max_length")
-    widest = {"max_length": 512} if case.format in _SPANS else {}
+    widest = {"max_length": 512} if case.format in _COUNTED else {}
     writer = _FORMATS[case.format](**options_of(case, without=lengths), **widest)
-    reader = _FORMATS[case.format](**options_of(case, without=VALUE_OPTIONS))
+    # A count is read with the widest bounds in place of the case's, since the default range would
+    # refuse it again.
+    unbounded = {"min": -_WIDEST, "max": _WIDEST} if case.format == _EPOCH else {}
+    reader = _FORMATS[case.format](**options_of(case, without=VALUE_OPTIONS), **unbounded)
     text = case.text if case.text is not None else case.octets
     value = _read_of(reader, case.format, "try_")(text)
+    if value is None and case.format == _EPOCH:
+        try:
+            reader.read_epoch_instant(text)
+        except DateTimeConstraintError as error:
+            if error.constraint in ("MIN", "MAX"):
+                # A count past the widest bounds has no value read, and no judgement is asked.
+                return []
+        except DateTimeSyntaxError:
+            pass
     if value is None:
         return ["violation: the text is not read without the options on the value"]
     write = getattr(writer, f"write_{_NAMED[case.format]}")
@@ -652,7 +805,7 @@ def _judge_accepted(case: Case, accepted: Accepted) -> list[str]:
     # The format writes the value under the case's options. A write is held to the lengths, which
     # judge the text it writes: one that they refuse is refused for its length.
     wanted: tuple[object, ...] = ("written", accepted.written)
-    if case.format in _SPANS and accepted.written is not None:
+    if case.format in _COUNTED and accepted.written is not None:
         size = len(accepted.written)
         if size > fmt.max_length:
             wanted = ("broken", "MAX_LENGTH")
@@ -671,6 +824,8 @@ def _judge_accepted(case: Case, accepted: Accepted) -> list[str]:
     try:
         if case.format in ("time", "date-time"):
             reread = _read_of(_writer(case), case.format)(accepted.written or "")
+        elif case.format == _EPOCH:
+            reread = _EPOCH_WRITER.read_epoch_instant(accepted.written or "")
         else:
             reread = _bound(case.format, accepted.written or "")
     except ValueError:
@@ -679,6 +834,16 @@ def _judge_accepted(case: Case, accepted: Accepted) -> list[str]:
         failures.append(f"again: the written text is read as {reread!r}")
     elif hash(reread) != hash(value):
         failures.append("again: the written text is read to a value of another hash")
+    # A count in the years 0000 to 9999 converts to a date-time of the unknown offset, which the
+    # date-time format of no option writes as the case states.
+    if case.format == _EPOCH and "date_time" in accepted.value:
+        try:
+            stamp = OffsetDateTime.from_epoch_seconds(accepted.value["seconds"])
+        except ValueError:
+            return [*failures, "date_time: the count has no date-time"]
+        stamped = DateTimeFormat.STANDARD.write_offset_date_time(stamp)
+        if stamped != accepted.value["date_time"]:
+            failures.append(f"date_time: {stamped!a}, and not {accepted.value['date_time']!a}")
     # The text as read is written as it is given, under the case's options.
     if case.text is not None:
         given = _answer(case.format, lambda: fmt.write_str(case.text))
@@ -720,7 +885,8 @@ def _expected(case: Case, start: int) -> tuple[object, ...]:
             # The suite names the option as the port takes it, and the port names it as a reason is.
             return ("broken", constraint.upper())
         case Accepted(value):
-            return ("read", _frozen(value))
+            # The conversion of a count to a date-time is asked of the writer's judgement alone.
+            return ("read", _frozen({k: v for k, v in value.items() if k != "date_time"}))
     raise AssertionError(f"{case.id} states no answer to a read")
 
 
@@ -785,7 +951,7 @@ def run_suite(suite: Mapping[str, Family], declared: frozenset[str] = DECLARED) 
             report.by_file[name] = len(family.cases)
         for case in family.cases:
             report.cases += 1
-            marks = case.capabilities & declared
+            marks = marks_of(case) & declared
             if marks:
                 report.skipped.update(marks)
                 continue
@@ -848,29 +1014,33 @@ def test_asks_every_case_there_is() -> None:
     assert report.faults == []
     assert report.failed == {}
     assert report.by_file == FAMILIES
-    assert report.files == len(FAMILIES) == 26
+    assert report.files == len(FAMILIES) == 33
     assert report.cases == TOTAL == sum(FAMILIES.values())
     cases = _cases()
     assert Counter(case.format for case in cases) == FORMATS_OF_THE_SUITE
-    marked = Counter(mark for case in cases for mark in case.capabilities)
+    marked = Counter(mark for case in cases for mark in marks_of(case))
     assert marked == CAPABILITIES
     # The port lacks no capability, and every case is run.
     assert report.skipped == Counter(SKIPPED) == Counter()
     assert report.run == TOTAL
     assert report.passed == report.run
-    # The seven cases of an option below 0 are run, and each is refused, as cases and not skips.
+    # The ten cases of a length, fraction_digits or max_digits below 0 are run, and each is
+    # refused, as cases and not skips. A count's bound below 0 is a count, as any other.
     below = [
         case
         for case in cases
-        if any(type(number) is int and number < 0 for number in case.options.values())
+        if any(
+            type(number) is int and number < 0 and name not in BOUNDS
+            for name, number in case.options.items()
+        )
     ]
     assert {case.id for case in below} == BELOW_ZERO
     assert all(isinstance(case.outcome, NoFormat) for case in below)
-    assert all(not case.capabilities & DECLARED for case in below)
-    # The 20 cases of a lone surrogate are run, and the 488 of octets.
-    run = [case for case in cases if not case.capabilities & DECLARED]
-    assert sum("lone_surrogates" in case.capabilities for case in run) == 20
-    assert sum(case.octets is not None for case in run) == 488
+    assert all(not marks_of(case) & DECLARED for case in below)
+    # The 27 cases of a lone surrogate are run, and the 511 of octets.
+    run = [case for case in cases if not marks_of(case) & DECLARED]
+    assert sum("lone_surrogates" in case.capabilities for case in run) == 27
+    assert sum(case.octets is not None for case in run) == 511
 
 
 def test_no_test_skips_and_one_that_does_fails(pytester: pytest.Pytester) -> None:
@@ -907,7 +1077,7 @@ def test_no_test_skips_and_one_that_does_fails(pytester: pytest.Pytester) -> Non
 
 
 def test_asks_the_writer_of_every_accepted_case_and_every_value() -> None:
-    cases = [case for case in _cases() if not case.capabilities & DECLARED]
+    cases = [case for case in _cases() if not marks_of(case) & DECLARED]
     WRITTEN.clear()
     accepted = [case for case in cases if isinstance(case.outcome, Accepted)]
     for case in accepted:
@@ -960,7 +1130,7 @@ def _planted(case: Case) -> Report:
 
 
 def _first_and_last(select: Callable[[Case], bool]) -> list[Case]:
-    chosen = [case for case in _cases() if not case.capabilities & DECLARED and select(case)]
+    chosen = [case for case in _cases() if not marks_of(case) & DECLARED and select(case)]
     assert chosen, "no case is of the kind"
     return [chosen[0], chosen[-1]]
 
@@ -1052,6 +1222,7 @@ def test_finds_a_refusal_that_is_a_read_and_a_read_that_is_a_refusal() -> None:
 
 def _a_value(fmt: str) -> dict[str, Any]:
     values: dict[str, dict[str, Any]] = {
+        "epoch-seconds": {"seconds": 1, "text": "1"},
         "date": {"year": 2026, "month": 1, "day": 1},
         "time": {"hour": 1, "minute": 1, "second": 1, "nanosecond": 0, "offset_minutes": 0}
         | {"unknown_offset": False},
@@ -1076,9 +1247,22 @@ def test_finds_each_member_of_a_value_wrong() -> None:
     for fmt in FORMATS_OF_THE_SUITE:
         for case in _first_and_last(_is(Accepted, fmt)):
             for name, stated in _accepted(case).items():
-                # A duration's count is a string of digits, of which "+ 1" is another count.
-                other = str(int(stated) + 1) if name == "nanoseconds" else _changed(stated)
-                _fails(case, _with(case, **{name: other}), READ | {"try"})
+                # A duration's count is a string of digits, of which "+ 1" is another count, and so
+                # is a count of seconds' text.
+                counted = name in ("nanoseconds", "text")
+                other = str(int(stated) + 1) if counted else _changed(stated)
+                # A count's date-time is asked of the conversion alone.
+                checks: Checks = frozenset({"date_time"}) if name == "date_time" else READ | {"try"}
+                if name == "seconds" and "date_time" in _accepted(case):
+                    # Another count is another date-time, or none past the year 9999.
+                    checks = READ | {"try", "date_time"}
+                _fails(case, _with(case, **{name: other}), checks)
+    # A count's date-time, in the cases that state one.
+    stamped = [c for c in _cases() if _is(Accepted, _EPOCH)(c) and "date_time" in _accepted(c)]
+    assert len(stamped) == 31
+    for case in stamped[:1] + stamped[-1:]:
+        wrong = _with(case, date_time=_accepted(case)["date_time"].replace("Z", "+00:00"))
+        _fails(case, wrong, frozenset({"date_time"}))
     # An unknown offset is a member of its own, in a case where it is true.
     for fmt in ("time", "date-time"):
         unknown = [c for c in _cases() if _is(Accepted, fmt)(c) and _accepted(c)["unknown_offset"]]
@@ -1108,7 +1292,7 @@ def test_finds_a_wrong_written_text() -> None:
 def test_finds_a_wrong_text_written_of_a_value() -> None:
     for fmt in FORMATS_OF_THE_SUITE:
         selected = [c for c in _cases() if c.value is not None and isinstance(c.outcome, Written)]
-        chosen = [c for c in selected if c.format == fmt and not c.capabilities & DECLARED]
+        chosen = [c for c in selected if c.format == fmt and not marks_of(c) & DECLARED]
         assert chosen, fmt
         for case in (chosen[0], chosen[-1]):
             assert isinstance(case.outcome, Written)
@@ -1153,7 +1337,8 @@ def test_finds_a_wrong_constraint() -> None:
             wrong = replace(case, outcome=Broken(other.lower()))
             _fails(case, wrong, (READ, READ | {"violation"}))
             wrong = replace(case, outcome=Accepted(_a_value(fmt), "x"))
-            _fails(case, wrong, FLIPPED | {"violation", "written"})
+            # A count past the widest bounds has no value to judge, and no judgement fails.
+            _fails(case, wrong, (FLIPPED | {"violation", "written"}, FLIPPED | {"written"}))
     for constraint in names:
         for case in _first_and_last(_broken_for(constraint.lower())):
             other = names[(names.index(constraint) + 1) % len(names)]
@@ -1182,6 +1367,12 @@ def _other_options(name: str, options: dict[str, Any], fmt: str) -> list[dict[st
         values = [1, 2, 8, 20, 100, 512]
     elif name == "fraction_digits":
         values = [0, 1, 3, 6, 9]
+    elif name == "allow_leading_zeros":
+        values = [True, False]
+    elif name == "max_digits":
+        values = [1, 2, 3, 15, 64]
+    elif fmt == _EPOCH:
+        values = [-100, 0, 7, 1659578233, 253402300799]
     elif fmt == "date":
         values = ["0001-01-01", "2026-06-15", "9999-12-31"]
     elif fmt == "time":
@@ -1198,7 +1389,7 @@ def _other_options(name: str, options: dict[str, Any], fmt: str) -> list[dict[st
 def test_finds_a_wrong_option() -> None:
     # The options a case states are what the format is made of: others make another answer. A plant
     # is taken where the library, asked as the case asks, answers otherwise than the case.
-    names = (*VALUE_OPTIONS, "min_length", "max_length")
+    names = (*VALUE_OPTIONS, "min_length", "max_length", "allow_leading_zeros", "max_digits")
     for name in names:
         for kind in (Accepted, Broken, Refused, NoFormat):
             found = 0
@@ -1239,6 +1430,8 @@ def test_finds_a_wrong_option() -> None:
                 or (kind is Accepted and name in ("min_length", "max_length", "multiple_of"))
                 or kind is Refused
                 or (name == "fraction_digits" and kind is NoFormat)
+                # A boolean admits every figure of every other option.
+                or (name == "allow_leading_zeros" and kind is NoFormat)
             ), (name, kind)
 
 
@@ -1248,7 +1441,8 @@ def _prefixes(failures: list[str]) -> frozenset[str]:
 
 def test_finds_options_that_admit_something_and_a_format_that_is_made_of_none() -> None:
     cases = [c for c in _cases() if isinstance(c.outcome, NoFormat) and not c.capabilities]
-    assert len(cases) == 62
+    # 62 of the five formats, and 36 of a count.
+    assert len(cases) == 98
     for case in _first_and_last(_is(NoFormat)):
         _fails(
             case,
@@ -1258,6 +1452,7 @@ def test_finds_options_that_admit_something_and_a_format_that_is_made_of_none() 
     # Each format, and each option that a case refuses, with options that admit something in its
     # place: the format is made, and the case fails.
     admit: dict[str, dict[str, Any]] = {
+        "epoch-seconds": {"allow_leading_zeros": True},
         "date": {"min": "2026-01-01"},
         "time": {"fraction_digits": 3},
         "date-time": {"fraction_digits": 3},
@@ -1271,12 +1466,12 @@ def test_finds_options_that_admit_something_and_a_format_that_is_made_of_none() 
             _fails(case, replace(case, options=admit[fmt]), frozenset({"options"}))
     # Each option that a case names as the one refused.
     seen = {name for c in cases for name in c.options}
-    assert seen == {*VALUE_OPTIONS, "min_length", "max_length"}
+    assert seen == {*VALUE_OPTIONS, "min_length", "max_length", "allow_leading_zeros", "max_digits"}
     for name in seen:
         chosen = [c for c in cases if name in c.options]
         for case in chosen[:1] + chosen[-1:]:
             _fails(case, replace(case, options=admit[case.format]), frozenset({"options"}))
-    # The seven below 0.
+    # The ten below 0.
     below = [c for c in _cases() if c.id in BELOW_ZERO]
     assert len(below) == len(BELOW_ZERO)
     for case in below:
@@ -1286,7 +1481,7 @@ def test_finds_options_that_admit_something_and_a_format_that_is_made_of_none() 
 def test_a_wrong_answer_in_a_copy_of_the_whole_suite_fails_each_file() -> None:
     suite = _suite()
     for name in FAMILIES:
-        run = [c for c in suite[name].cases if not c.capabilities & DECLARED]
+        run = [c for c in suite[name].cases if not marks_of(c) & DECLARED]
         case = run[-1]
         wrong = _wrong(case)
         changed = {
@@ -1317,7 +1512,7 @@ def _wrong(case: Case) -> Case:
 def test_finds_a_wrong_refusal_of_fields_and_fields_written_that_are_refused() -> None:
     refused = [c for c in _cases() if c.value is not None and isinstance(c.outcome, Refused)]
     assert len(refused) == VALUES_REFUSED
-    reasons = ["YEAR", "MAGNITUDE", "MONTHS_RANGE"]
+    reasons = ["YEAR", "MAGNITUDE", "MONTHS_RANGE", "FRACTION"]
     for case in refused:
         assert isinstance(case.outcome, Refused)
         other = reasons[(reasons.index(case.outcome.reason) + 1) % len(reasons)]
@@ -1327,7 +1522,9 @@ def test_finds_a_wrong_refusal_of_fields_and_fields_written_that_are_refused() -
     for fmt in FORMATS_OF_THE_SUITE:
         chosen = [c for c in _cases() if c.format == fmt and isinstance(c.outcome, Written)]
         for case in (chosen[0], chosen[-1]):
-            reason = {"duration": "MAGNITUDE", "period": "MONTHS_RANGE"}.get(fmt, "YEAR")
+            reason = {"duration": "MAGNITUDE", "period": "MONTHS_RANGE", _EPOCH: "FRACTION"}.get(
+                fmt, "YEAR"
+            )
             _fails(case, replace(case, outcome=Refused(reason, None)), frozenset({"value"}))
 
 

@@ -13,6 +13,8 @@ from ltr8.datetime import (
     DateTimeFormat,
     Duration,
     DurationFormat,
+    EpochInstant,
+    EpochSecondsFormat,
     OffsetDateTime,
     OffsetTime,
     Period,
@@ -28,6 +30,7 @@ NAMED: dict[Any, tuple[type, str]] = {
     DateTimeFormat: (OffsetDateTime, "offset_date_time"),
     DurationFormat: (Duration, "duration"),
     PeriodFormat: (Period, "period"),
+    EpochSecondsFormat: (EpochInstant, "epoch_instant"),
 }
 FORMATS = tuple(NAMED)
 # The format of each value.

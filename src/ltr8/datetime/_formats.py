@@ -1,5 +1,5 @@
-"""The formats: the reads and the writes of a date, a time, a date-time, a duration and a period,
-each under one set of options."""
+"""The formats: the reads and the writes of a date, a time, a date-time, a duration, a period and a
+count of seconds, each under one set of options."""
 
 import sys
 from collections.abc import Callable
@@ -22,6 +22,8 @@ from ._errors import (
     date_time_constraint,
     date_time_limit,
     date_time_unwritable,
+    epoch_digits,
+    epoch_syntax,
     span_constraint,
     span_limit,
     span_syntax,
@@ -31,6 +33,7 @@ from ._errors import (
 from ._options import MAX_LENGTH as _DEFAULT_MAX_LENGTH
 from ._options import (
     STEPS,
+    UPPER_BOUND,
     BoundFault,
     Bounds,
     LengthFault,
@@ -44,11 +47,13 @@ from ._options import (
     lengths,
     made,
     refusal,
+    whole,
 )
 from ._scan import (
     MAX_MONTHS,
     MAX_NANOSECONDS,
     MIN_MONTHS,
+    DigitsFault,
     LimitFault,
     SyntaxFault,
     Text,
@@ -56,12 +61,14 @@ from ._scan import (
     scan_date,
     scan_date_time,
     scan_duration,
+    scan_epoch_seconds,
     scan_period,
     scan_time,
 )
 from ._values import (
     Date,
     Duration,
+    EpochInstant,
     OffsetDateTime,
     OffsetTime,
     Period,
@@ -84,7 +91,8 @@ from ._values import (
 T = TypeVar("T")
 
 _END = sys.maxsize
-_FAULTS = (SyntaxFault, LimitFault, LengthFault, BoundFault)
+_FAULTS = (SyntaxFault, LimitFault, LengthFault, BoundFault, DigitsFault)
+_NANOSECONDS = 10**9
 
 
 def _no_subclass(cls: type) -> None:
@@ -2346,6 +2354,595 @@ class PeriodFormat(_Span):
         return given | self._refusals()
 
 
+# A count of seconds: the bounds it is held to where none of a side is set, the years 0000 to 9999
+# of the other formats, and the widest a bound may be, RFC 9651's fifteen digits of an Integer.
+_LEAST_SECONDS = -62_167_219_200
+_GREATEST_SECONDS = 253_402_300_799
+_WIDEST_SECONDS = 999_999_999_999_999
+_EPOCH_READS = ("syntax", "max_digits", "length", "bound")
+_EPOCH_WRITES = ("syntax", "max_digits", "length", "bound", "unwritable")
+# Below this a count's text is made by ``str``, which the host's limit of 640 digits admits.
+_SHORT = 10**600
+
+
+def _count_length(count: int) -> int:
+    """The code points of the text of ``count``, its sign among them, of an ``int`` of any size."""
+    magnitude = -count if count < 0 else count
+    sign = 1 if count < 0 else 0
+    if magnitude < _SHORT:
+        return sign + len(int.__repr__(magnitude))
+    digits = magnitude.bit_length() * 30103 // 100000
+    power = 10**digits
+    while power > magnitude:
+        digits -= 1
+        power //= 10
+    while power * 10 <= magnitude:
+        digits += 1
+        power *= 10
+    return sign + digits + 1
+
+
+def _epoch_bound(name: str, given: object) -> int | None:
+    bound = whole(name, given)
+    if bound is not None and not -_WIDEST_SECONDS <= bound <= _WIDEST_SECONDS:
+        raise ValueError(
+            f"{name} is past {_WIDEST_SECONDS} seconds from the epoch, the widest a bound may be"
+        )
+    return bound
+
+
+@final
+class EpochSecondsFormat(_Format):
+    """
+    Reads a count of seconds from the epoch, 1970-01-01T00:00:00Z, leap seconds not counted, as
+    POSIX counts them, and writes it, under one set of options. The form is ``["-"] 1*DIGIT``: an
+    optional ``-``, then ASCII digits, with no leading zero but ``0`` itself unless
+    ``allow_leading_zeros``, and no ``+``, fraction, exponent or space. ``-0`` is 0. The one reason
+    a text is refused for is ``'DIGIT'``, at the first character where a digit belongs and is not,
+    at the character after a leading ``0`` that more follow, or at the first digit past
+    ``max_digits``. RFC 9651's Date after its ``@`` is read by ``allow_leading_zeros=True``,
+    ``max_digits=15`` and the widest bounds.
+
+    A read judges the length of the text first, in code points, then its form, then the count
+    against the bounds: the years 0000 to 9999, -62167219200 to 253402300799, on a side where no
+    bound is set, and a bound that is set may reach 999999999999999 either side. It is immutable,
+    holds nothing of a read, and may be shared between threads as freely as the refusals it is made
+    with. Two formats are equal where their options, as they hold, and their refusals are.
+
+    A read takes a ``str`` or octets, and ``pos`` and ``endpos``, as ``DateFormat``'s does. A write
+    answers ``-`` before a negative count and its digits with no leading zero, which a read of this
+    format reads back to the same count, and refuses where that read would refuse it. A write of an
+    ``EpochInstant`` with a fraction of a second, which no count spells, is refused through the
+    write refusal's ``unwritable``. ``write_str`` answers a text as it is given, where ``read_str``
+    reads it, its zeros among it.
+
+    Args:
+        allow_leading_zeros: Whether a count may be led by zeros, ``007`` being 7 and ``-00`` 0.
+            False where it is not given: the form's reading.
+        max_length: The most code points, 64 where it is None, and 1 to 512.
+        min_length: The fewest, 0 where it is None.
+        max_digits: The most digits a count's text may hold, its leading zeros among them and its
+            sign not, 1 to 512, or None for no bound but the length's. A figure above
+            ``max_length`` is one no text reaches.
+        min: The least count admitted, an ``int``, or None.
+        exclusive_min: The count that those admitted are more than, or None.
+        max: The greatest count admitted, or None.
+        exclusive_max: The count that those admitted are less than, or None.
+        read_refusal: What a refused read raises: ``DEFAULT_READ_REFUSAL`` where it is not given.
+        write_refusal: What a refused write raises: ``DEFAULT_WRITE_REFUSAL`` where it is not
+            given.
+
+    Raises:
+        TypeError: if ``allow_leading_zeros`` is no ``bool``, a figure or a bound no ``int``, which
+            a ``bool`` is not, or a refusal lacks a method it must have.
+        ValueError: if the lengths are refused as a ``DurationFormat``'s are, ``max_digits`` is
+            outside 1 to 512, a bound is past 999999999999999 either side, ``min`` and
+            ``exclusive_min`` are both set or ``max`` and ``exclusive_max``, or the lower bound, set
+            or by default, is after the upper, set or by default, or at it where either is
+            exclusive.
+    """
+
+    class ReadRefusal(Protocol):
+        """
+        What a read of an ``EpochSecondsFormat`` raises in place of a count it refuses. Each method
+        is handed, by position, the very text the read was given, the range read, the format, and
+        why, and answers the exception to raise. It is called only where a read refuses.
+        """
+
+        def syntax(
+            self,
+            text: str | Octets,
+            pos: int,
+            endpos: int,
+            fmt: "EpochSecondsFormat",
+            reason: DateTimeReason,
+            index: int,
+            /,
+        ) -> Exception:
+            """The exception for a range that is no count: ``'DIGIT'`` at ``index``."""
+            ...
+
+        def max_digits(
+            self,
+            text: str | Octets,
+            pos: int,
+            endpos: int,
+            fmt: "EpochSecondsFormat",
+            bound: int,
+            index: int,
+            /,
+        ) -> Exception:
+            """The exception for a count of more digits than ``bound``, the format's
+            ``max_digits``, at the first digit past it: by default ``'DIGIT'`` there."""
+            ...
+
+        def length(
+            self,
+            text: str | Octets,
+            pos: int,
+            endpos: int,
+            fmt: "EpochSecondsFormat",
+            constraint: Constraint,
+            count: int,
+            bound: int,
+            /,
+        ) -> Exception:
+            """The exception for a range of ``count`` code points, outside the format's lengths:
+            ``'MIN_LENGTH'`` or ``'MAX_LENGTH'``, and the length it was held to. Judged first."""
+            ...
+
+        def bound(
+            self,
+            text: str | Octets,
+            pos: int,
+            endpos: int,
+            fmt: "EpochSecondsFormat",
+            constraint: Constraint,
+            bound: int,
+            /,
+        ) -> Exception:
+            """The exception for a count that a bound refuses, and the bound in force, of the
+            years 0000 or 9999 where none of its side is set."""
+            ...
+
+    class WriteRefusal(Protocol):
+        """
+        What a write of an ``EpochSecondsFormat`` raises in place of a value it refuses. A method
+        is handed text and never the value: the caller's own text to ``write_str``, or the text a
+        write of a count would answer. ``length`` and ``unwritable`` are handed no text.
+        """
+
+        def syntax(
+            self, text: str, fmt: "EpochSecondsFormat", reason: DateTimeReason, index: int, /
+        ) -> Exception:
+            """The exception for a text to write as given that the format's read refuses."""
+            ...
+
+        def max_digits(
+            self, text: str, fmt: "EpochSecondsFormat", bound: int, index: int, /
+        ) -> Exception:
+            """The exception for a text of more digits than ``bound``, at the first past it."""
+            ...
+
+        def length(
+            self, fmt: "EpochSecondsFormat", constraint: Constraint, count: int, bound: int, /
+        ) -> Exception:
+            """The exception for a write whose text is of a length the format refuses."""
+            ...
+
+        def bound(
+            self, text: str, fmt: "EpochSecondsFormat", constraint: Constraint, bound: int, /
+        ) -> Exception:
+            """The exception for a count, or a text, that a bound refuses."""
+            ...
+
+        def unwritable(self, fmt: "EpochSecondsFormat", reason: DateTimeTextReason, /) -> Exception:
+            """The exception for an instant no count spells: ``'FRACTION'``, a fraction of a
+            second. It is handed nothing of the instant."""
+            ...
+
+    STANDARD: ClassVar["EpochSecondsFormat"]
+    """The format of no option: the years 0000 to 9999, 64 code points at most, no leading zero."""
+    DEFAULT_READ_REFUSAL: ClassVar[ReadRefusal]
+    """The library's refusal of a read, holding nothing of the text."""
+    DEFAULT_WRITE_REFUSAL: ClassVar[WriteRefusal]
+    """The library's refusal of a write, holding nothing of the value."""
+
+    __slots__ = (
+        "_digits",
+        "_greatest",
+        "_leading_zeros",
+        "_least",
+        "_longest",
+        "_lower",
+        "_read_refusal",
+        "_shortest",
+        "_upper",
+        "_write_refusal",
+    )
+
+    _leading_zeros: bool
+    _shortest: int
+    _longest: int
+    _digits: int | None
+    _least: int
+    _greatest: int
+    _lower: Constraint
+    _upper: Constraint
+
+    def __init_subclass__(cls, **kwargs: object) -> None:
+        _no_subclass(cls)
+
+    def __init__(
+        self,
+        *,
+        allow_leading_zeros: bool = False,
+        max_length: int | None = None,
+        min_length: int | None = None,
+        max_digits: int | None = None,
+        min: int | None = None,
+        exclusive_min: int | None = None,
+        max: int | None = None,
+        exclusive_max: int | None = None,
+        read_refusal: ReadRefusal | None = None,
+        write_refusal: WriteRefusal | None = None,
+    ) -> None:
+        if type(allow_leading_zeros) is not bool:
+            raise TypeError(
+                f"allow_leading_zeros must be a bool, not {type(allow_leading_zeros).__name__}"
+            )
+        shortest, longest = lengths(min_length, max_length)
+        most = whole("max_digits", max_digits)
+        if most is not None and not 1 <= most <= UPPER_BOUND:
+            raise ValueError(f"max_digits is not 1 to {UPPER_BOUND}")
+        low = _epoch_bound("min", min)
+        low_exclusive = _epoch_bound("exclusive_min", exclusive_min)
+        high = _epoch_bound("max", max)
+        high_exclusive = _epoch_bound("exclusive_max", exclusive_max)
+        if low is not None and low_exclusive is not None:
+            raise ValueError("min and exclusive_min are both set")
+        if high is not None and high_exclusive is not None:
+            raise ValueError("max and exclusive_max are both set")
+        # A side where no bound is set holds the years 0000 to 9999, and is held to the other side
+        # as a bound that is set is.
+        lower = low_exclusive if low_exclusive is not None else low
+        lower = _LEAST_SECONDS if lower is None else lower
+        upper = high_exclusive if high_exclusive is not None else high
+        upper = _GREATEST_SECONDS if upper is None else upper
+        if lower > upper:
+            raise ValueError("the lower bound, set or by default, is after the upper")
+        if lower == upper and (low_exclusive is not None or high_exclusive is not None):
+            raise ValueError("the lower bound is at the upper, and one of them is exclusive")
+        read, write = _refusals(
+            EpochSecondsFormat, read_refusal, write_refusal, _EPOCH_READS, _EPOCH_WRITES
+        )
+        _set(
+            self,
+            _leading_zeros=allow_leading_zeros,
+            _shortest=shortest,
+            _longest=longest,
+            _digits=most,
+            _least=lower + 1 if low_exclusive is not None else lower,
+            _greatest=upper - 1 if high_exclusive is not None else upper,
+            _lower="EXCLUSIVE_MIN" if low_exclusive is not None else "MIN",
+            _upper="EXCLUSIVE_MAX" if high_exclusive is not None else "MAX",
+            _read_refusal=read,
+            _write_refusal=write,
+        )
+
+    @property
+    def allow_leading_zeros(self) -> bool:
+        """Whether a count may be led by zeros: False where it was not set."""
+        return self._leading_zeros
+
+    @property
+    def max_length(self) -> int:
+        """The most code points that the format admits: 64 where none was set."""
+        return self._longest
+
+    @property
+    def min_length(self) -> int:
+        """The fewest code points that the format admits: 0 where none was set."""
+        return self._shortest
+
+    @property
+    def max_digits(self) -> int | None:
+        """The most digits a count's text may hold, or None where it is unset."""
+        return self._digits
+
+    @property
+    def min(self) -> int | None:
+        """The least count admitted, in force: the one set, or -62167219200, the first second of
+        the year 0000, where no lower bound is set; None where ``exclusive_min`` is set."""
+        return self._least if self._lower == "MIN" else None
+
+    @property
+    def exclusive_min(self) -> int | None:
+        """The count that those admitted are more than, or None."""
+        return self._least - 1 if self._lower == "EXCLUSIVE_MIN" else None
+
+    @property
+    def max(self) -> int | None:
+        """The greatest count admitted, in force: the one set, or 253402300799, the last second
+        of the year 9999, where no upper bound is set; None where ``exclusive_max`` is set."""
+        return self._greatest if self._upper == "MAX" else None
+
+    @property
+    def exclusive_max(self) -> int | None:
+        """The count that those admitted are less than, or None."""
+        return self._greatest + 1 if self._upper == "EXCLUSIVE_MAX" else None
+
+    # The reads.
+
+    def read_int(self, text: str | Octets, /, pos: int = 0, endpos: int = _END) -> int:
+        """
+        The count of seconds that the text, or the range of it, is.
+
+        Raises:
+            Exception: what the format's ``read_refusal`` answers, by default a
+                ``DateTimeSyntaxError`` of ``'DIGIT'`` or a ``DateTimeConstraintError``.
+            TypeError: if the text is neither a ``str`` nor octets, or an index is no ``int``.
+        """
+        seconds: int = self._read(text, pos, endpos)
+        return seconds
+
+    def try_read_int(self, text: str | Octets, /, pos: int = 0, endpos: int = _END) -> int | None:
+        """As ``read_int``, with None in place of a refusal. A wrong type raises."""
+        seconds: int | None = self._try(text, pos, endpos)
+        return seconds
+
+    def read_epoch_instant(
+        self, text: str | Octets, /, pos: int = 0, endpos: int = _END
+    ) -> EpochInstant:
+        """
+        The instant of the count, as ``read_int`` reads it, which holds no fraction of a second.
+
+        Raises:
+            Exception: what the format's ``read_refusal`` answers.
+            TypeError: if the text is neither a ``str`` nor octets, or an index is no ``int``.
+        """
+        return EpochInstant._of(self._read(text, pos, endpos) * _NANOSECONDS)
+
+    def try_read_epoch_instant(
+        self, text: str | Octets, /, pos: int = 0, endpos: int = _END
+    ) -> EpochInstant | None:
+        """As ``read_epoch_instant``, with None in place of a refusal. A wrong type raises."""
+        found = self._try(text, pos, endpos)
+        return None if found is None else EpochInstant._of(found * _NANOSECONDS)
+
+    def read_str(self, text: str | Octets, /, pos: int = 0, endpos: int = _END) -> str:
+        """The text, or the range of it, as it was given, its leading zeros among it, judged as
+        ``read_int`` judges it, a plain ``str``."""
+        return self._read_str(text, pos, endpos)
+
+    def try_read_str(self, text: str | Octets, /, pos: int = 0, endpos: int = _END) -> str | None:
+        """As ``read_str``, with None in place of a refusal. A wrong type raises."""
+        return self._try_read_str(text, pos, endpos)
+
+    def read_value(
+        self, text: str | Octets, value: Callable[[int], T], /, pos: int = 0, endpos: int = _END
+    ) -> T:
+        """
+        What ``value`` makes of the count's one field, ``seconds``. It is called once, after the
+        whole text is judged.
+
+        Raises:
+            Exception: what the format's ``read_refusal`` answers.
+            TypeError: if ``value`` answers None, the text is neither a ``str`` nor octets, or an
+                index is no ``int``.
+        """
+        answer = value(self._read(text, pos, endpos))
+        made(answer)
+        return answer
+
+    def try_read_value(
+        self, text: str | Octets, value: Callable[[int], T], /, pos: int = 0, endpos: int = _END
+    ) -> T | None:
+        """As ``read_value``, with None in place of a refusal. An answer of None raises."""
+        found = self._try(text, pos, endpos)
+        if found is None:
+            return None
+        answer = value(found)
+        made(answer)
+        return answer
+
+    def is_valid(self, text: str | Octets, /, pos: int = 0, endpos: int = _END) -> bool:
+        """Whether a read of the text, or the range of it, would answer, and not refuse it."""
+        return not _is_fault(self._judge(text, pos, endpos)[0])
+
+    # The writes.
+
+    def write_int(self, seconds: int, /) -> str:
+        """
+        The text of the count, which ``read_int`` reads back to the same count.
+
+        Raises:
+            Exception: what the format's ``write_refusal`` answers, by default a
+                ``DateTimeConstraintError`` where the text's length or a bound refuses it, or a
+                ``DateTimeSyntaxError`` of ``'DIGIT'`` where it has more digits than
+                ``max_digits``.
+            TypeError: if the count is no ``int``, which a ``bool`` is not.
+        """
+        return self._write_count(field("seconds", seconds))
+
+    def is_writable_int(self, seconds: int, /) -> bool:
+        """Whether ``write_int`` writes the count. A wrong type raises."""
+        return self._writable_count(field("seconds", seconds))
+
+    def write_epoch_instant(self, instant: EpochInstant, /) -> str:
+        """
+        The text of the instant's count, which ``read_epoch_instant`` reads back to an equal
+        instant.
+
+        Raises:
+            Exception: what the format's ``write_refusal`` answers: its ``unwritable``, by default
+                a ``DateTimeTextError`` of ``'FRACTION'``, where the instant holds a fraction of a
+                second; then as ``write_int``'s.
+            TypeError: if ``instant`` is no ``EpochInstant``.
+        """
+        if type(instant) is not EpochInstant:
+            raise TypeError(f"the instant must be an EpochInstant, not {type(instant).__name__}")
+        if instant.nanosecond != 0:
+            raise self._write_refusal.unwritable(self, "FRACTION")
+        return self._write_count(instant.epoch_seconds)
+
+    def is_writable_epoch_instant(self, instant: EpochInstant, /) -> bool:
+        """Whether ``write_epoch_instant`` writes the instant. A wrong type raises."""
+        if type(instant) is not EpochInstant:
+            raise TypeError(f"the instant must be an EpochInstant, not {type(instant).__name__}")
+        return instant.nanosecond == 0 and self._writable_count(instant.epoch_seconds)
+
+    def write_value(self, seconds: int, /) -> str:
+        """The text of the field ``read_value`` hands, as ``write_int`` writes it."""
+        return self.write_int(seconds)
+
+    def is_writable_value(self, seconds: int, /) -> bool:
+        """Whether ``write_value`` writes the field. A wrong type raises."""
+        return self.is_writable_int(seconds)
+
+    def write_str(self, text: str, /) -> str:
+        """
+        The text as it is given, a plain ``str``, where ``read_str`` reads it.
+
+        Raises:
+            Exception: what the format's ``write_refusal`` answers where the read would refuse
+                the text.
+            TypeError: if the text is no ``str``.
+        """
+        check_str(text)
+        size = str.__len__(text)
+        found = self._scan(text, 0, size)
+        refusal = self._write_refusal
+        if isinstance(found, SyntaxFault):
+            raise refusal.syntax(text, self, found.reason, found.at)
+        if isinstance(found, DigitsFault):
+            raise refusal.max_digits(text, self, self._digits, found.at)
+        if isinstance(found, LengthFault):
+            count = code_point_length(text, 0, size)
+            raise refusal.length(self, found.constraint, count, found.bound)
+        if isinstance(found, BoundFault):
+            raise refusal.bound(text, self, found.constraint, self._bound_of(found.constraint))
+        return cut(text, 0, size)
+
+    def is_writable_str(self, text: str, /) -> bool:
+        """Whether ``write_str`` writes the text: what ``is_valid`` answers of a ``str``."""
+        check_str(text)
+        return self.is_valid(text)
+
+    # What the reads and the writes share.
+
+    def _broken(self, seconds: int) -> Constraint | None:
+        if seconds < self._least:
+            return self._lower
+        if seconds > self._greatest:
+            return self._upper
+        return None
+
+    def _bound_of(self, constraint: Constraint) -> int:
+        if constraint == "MIN":
+            return self._least
+        if constraint == "EXCLUSIVE_MIN":
+            return self._least - 1
+        if constraint == "MAX":
+            return self._greatest
+        return self._greatest + 1
+
+    def _scan(self, text: Text, start: int, end: int) -> Any:
+        if is_shorter_than_code_points(text, self._shortest, start, end):
+            return LengthFault("MIN_LENGTH", self._shortest)
+        if is_longer_than_code_points(text, self._longest, start, end):
+            return LengthFault("MAX_LENGTH", self._longest)
+        found = scan_epoch_seconds(text, start, end, self._leading_zeros, self._digits)
+        if isinstance(found, SyntaxFault | DigitsFault):
+            return found
+        broken = self._broken(found)
+        return found if broken is None else BoundFault(broken)
+
+    def _refused(self, text: str | Octets, start: int, end: int, fault: Any) -> Exception:
+        refusal = self._read_refusal
+        if isinstance(fault, SyntaxFault):
+            return refusal.syntax(text, start, end, self, fault.reason, fault.at)  # type: ignore[no-any-return]
+        if isinstance(fault, DigitsFault):
+            return refusal.max_digits(text, start, end, self, self._digits, fault.at)  # type: ignore[no-any-return]
+        if isinstance(fault, LengthFault):
+            count = code_point_length(text, start, end)
+            return refusal.length(text, start, end, self, fault.constraint, count, fault.bound)  # type: ignore[no-any-return]
+        return refusal.bound(  # type: ignore[no-any-return]
+            text, start, end, self, fault.constraint, self._bound_of(fault.constraint)
+        )
+
+    def _length_broken(self, count: int) -> tuple[Constraint, int, int] | None:
+        size = _count_length(count)
+        if size < self._shortest:
+            return "MIN_LENGTH", size, self._shortest
+        if size > self._longest:
+            return "MAX_LENGTH", size, self._longest
+        return None
+
+    def _past_digits(self, count: int) -> int | None:
+        """Where the first digit past ``max_digits`` of the count's text is, or None."""
+        sign = 1 if count < 0 else 0
+        if self._digits is not None and _count_length(count) - sign > self._digits:
+            return sign + self._digits
+        return None
+
+    def _write_count(self, count: int) -> str:
+        """The text of a count, held to the lengths, then to ``max_digits``, then the bounds."""
+        broken = self._length_broken(count)
+        if broken is not None:
+            raise self._write_refusal.length(self, *broken)
+        # Within 512 code points, which the host makes a text of.
+        text = int.__repr__(count)
+        past = self._past_digits(count)
+        if past is not None:
+            raise self._write_refusal.max_digits(text, self, self._digits, past)
+        bound = self._broken(count)
+        if bound is not None:
+            raise self._write_refusal.bound(text, self, bound, self._bound_of(bound))
+        return text
+
+    def _writable_count(self, count: int) -> bool:
+        return (
+            self._length_broken(count) is None
+            and self._past_digits(count) is None
+            and self._broken(count) is None
+        )
+
+    def _key(self) -> tuple[object, ...]:
+        return (
+            self._leading_zeros,
+            self._shortest,
+            self._longest,
+            self._digits,
+            self._least,
+            self._greatest,
+            self._lower,
+            self._upper,
+            self._read_refusal,
+            self._write_refusal,
+        )
+
+    def _given(self) -> dict[str, Any]:
+        given: dict[str, Any] = {}
+        if self._leading_zeros:
+            given["allow_leading_zeros"] = True
+        if self._longest != _DEFAULT_MAX_LENGTH:
+            given["max_length"] = self._longest
+        if self._shortest != 0:
+            given["min_length"] = self._shortest
+        if self._digits is not None:
+            given["max_digits"] = self._digits
+        if self._lower == "EXCLUSIVE_MIN":
+            given["exclusive_min"] = self._least - 1
+        elif self._least != _LEAST_SECONDS:
+            given["min"] = self._least
+        if self._upper == "EXCLUSIVE_MAX":
+            given["exclusive_max"] = self._greatest + 1
+        elif self._greatest != _GREATEST_SECONDS:
+            given["max"] = self._greatest
+        return given | self._refusals()
+
+
 # The library's refusals. Each ignores what it is handed, and makes an error that holds nothing of
 # the input: plain ints and the library's own names. The methods are named and called as the
 # protocols name them, the last of what is handed being why.
@@ -2419,12 +3016,29 @@ def _span_unwritable(self: _Library, fmt: Any, reason: SpanTextReason, /) -> Exc
     return span_unwritable(reason)
 
 
+def _epoch_syntax(self: _Library, *handed: Any) -> Exception:
+    return epoch_syntax(handed[-1])
+
+
+def _epoch_digits(self: _Library, *handed: Any) -> Exception:
+    return epoch_digits(handed[-1])
+
+
+def _epoch_length(self: _Library, *handed: Any) -> Exception:
+    return date_time_constraint(handed[-3], handed[-1])
+
+
+def _epoch_bound_refusal(self: _Library, *handed: Any) -> Exception:
+    return date_time_constraint(handed[-2])
+
+
 _FORMATS: dict[str, type] = {
     "DateFormat": DateFormat,
     "TimeFormat": TimeFormat,
     "DateTimeFormat": DateTimeFormat,
     "DurationFormat": DurationFormat,
     "PeriodFormat": PeriodFormat,
+    "EpochSecondsFormat": EpochSecondsFormat,
 }
 _DATE_TIME = {
     "syntax": _date_time_syntax,
@@ -2441,9 +3055,22 @@ _SPAN = {
     "limit": _span_limit,
     "unwritable": _span_unwritable,
 }
+_EPOCH = {
+    "syntax": _epoch_syntax,
+    "max_digits": _epoch_digits,
+    "length": _epoch_length,
+    "bound": _epoch_bound_refusal,
+    "unwritable": _date_time_unwritable,
+}
 _LIBRARY: dict[type, tuple[Any, Any]] = {}
 for _name, _kind in _FORMATS.items():
-    _methods = _SPAN if _kind in (DurationFormat, PeriodFormat) else _DATE_TIME
+    _methods = (
+        _SPAN
+        if _kind in (DurationFormat, PeriodFormat)
+        else _EPOCH
+        if _kind is EpochSecondsFormat
+        else _DATE_TIME
+    )
     _made = []
     for _side, _protocol in (("READ", _kind.ReadRefusal), ("WRITE", _kind.WriteRefusal)):  # type: ignore[attr-defined]
         # A class of its own for each, which has the methods its protocol names and no other.

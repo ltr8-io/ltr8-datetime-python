@@ -1,8 +1,9 @@
 """
 Prints the time and the memory of a read of the dearest texts at the greatest length, 512 octets,
-of a duration and a period, and of the texts of a time and a date-time whose fraction is the
-longest run, which have no limit of length. The README's What a read costs states them. No test
-holds a clock: this is run by hand, after the last change to the code. The memory is held by a test.
+of a duration, a period and a count of seconds, and of the texts of a time and a date-time whose
+fraction is the longest run, which have no limit of length. The README's What a read costs states
+them. No test holds a clock: this is run by hand, after the last change to the code. The memory is
+held by a test.
 
     python scripts/measure.py
 """
@@ -24,6 +25,7 @@ from ltr8.datetime import (
     DateTimeFormat,
     DateTimeParserError,
     DurationFormat,
+    EpochSecondsFormat,
     PeriodFormat,
     SpanParserError,
     TimeFormat,
@@ -32,6 +34,10 @@ from ltr8.datetime import (
 SIZE = 512
 DURATION = DurationFormat(max_length=SIZE).read_duration
 PERIOD = PeriodFormat(max_length=SIZE).read_period
+# A count of seconds at its greatest length, under the widest bounds, with zeros to lead it.
+COUNT = EpochSecondsFormat(
+    allow_leading_zeros=True, max_length=SIZE, min=-(10**15) + 1, max=10**15 - 1
+).read_int
 REFUSALS = (DateTimeParserError, SpanParserError)
 
 
@@ -170,6 +176,14 @@ def rows() -> list[Row]:
             DateTimeFormat.STANDARD.read_offset_date_time,
         ),
         _row("Seconds of 509 zeros", "PT" + "0" * 509 + "S", "read", DURATION),
+        _row(
+            "A count of seconds, `1659578233`",
+            "1659578233",
+            "read",
+            EpochSecondsFormat.STANDARD.read_int,
+        ),
+        _row("A count of 511 zeros and a 1, led by zeros", "0" * 511 + "1", "read", COUNT),
+        _row("A count of 512 nines", "9" * 512, "MAX", COUNT),
         _row("A day count of 510 ones", "P" + "1" * 510 + "D", "MAGNITUDE at 1", DURATION),
         _row("A month count of 510 ones", "P" + "1" * 510 + "M", "MONTHS_RANGE at 1", PERIOD),
         _row(

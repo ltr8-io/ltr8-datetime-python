@@ -1,20 +1,21 @@
 """
-Reads and writes the dates, times and date-times of RFC 3339 section 5.6 and the durations and
-periods that XML Schema 1.1 Part 2 sections 3.4.26 and 3.4.27 cut from ISO 8601's duration, each
-strictly.
+Reads and writes the dates, times and date-times of RFC 3339 section 5.6, the durations and
+periods that XML Schema 1.1 Part 2 sections 3.4.26 and 3.4.27 cut from ISO 8601's duration, and a
+count of seconds from the epoch as POSIX counts them, each strictly.
 
 Five values, each a small immutable type of this library's own, since the standard library's
 ``datetime`` begins at year 1 and drops the places past six of a second: ``Date``, ``OffsetTime``,
 ``OffsetDateTime``, ``Duration`` and ``Period``. ``str`` of each is its text. ``to_date``,
 ``to_time``, ``to_datetime`` and ``to_timedelta`` convert to the host's types, and ``from_date``
-and its like from them, each refusing a value that would lose a digit or a year.
+and its like from them, each refusing a value that would lose a digit or a year. An
+``EpochInstant`` is an instant, a count of nanoseconds from the epoch of any size.
 
 A format reads a text to a value and writes one back as text, under one set of options:
-``DateFormat``, ``TimeFormat``, ``DateTimeFormat``, ``DurationFormat`` and ``PeriodFormat``, each
-with ``STANDARD``, the format of no option. A read takes a ``str`` or octets, and a range of it.
-Beside each read is one whose name begins ``try_``, which answers None in place of a refusal, and
-``is_valid``; ``read_value`` hands a function of the caller's the fields, and ``write_value``
-writes them back.
+``DateFormat``, ``TimeFormat``, ``DateTimeFormat``, ``DurationFormat``, ``PeriodFormat`` and
+``EpochSecondsFormat``, each with ``STANDARD``, the format of no option. A read takes a ``str`` or
+octets, and a range of it. Beside each read is one whose name begins ``try_``, which answers None
+in place of a refusal, and ``is_valid``; ``read_value`` hands a function of the caller's the
+fields, and ``write_value`` writes them back.
 
 A refusal of a text is a ``DateTimeParserError`` or a ``SpanParserError``, each a ``ValueError``:
 a ``DateTimeSyntaxError`` or ``SpanSyntaxError`` with a reason and an index, a constraint error
@@ -57,6 +58,7 @@ from ._formats import (
     DateFormat,
     DateTimeFormat,
     DurationFormat,
+    EpochSecondsFormat,
     PeriodFormat,
     TimeFormat,
 )
@@ -64,6 +66,7 @@ from ._options import Octets
 from ._values import (
     Date,
     Duration,
+    EpochInstant,
     OffsetDateTime,
     OffsetTime,
     Period,
@@ -87,6 +90,8 @@ __all__ = [
     "DateTimeTextReason",
     "Duration",
     "DurationFormat",
+    "EpochInstant",
+    "EpochSecondsFormat",
     "Limit",
     "Octets",
     "OffsetDateTime",
@@ -119,6 +124,8 @@ for _public in (
     DateTimeTextError,
     Duration,
     DurationFormat,
+    EpochInstant,
+    EpochSecondsFormat,
     OffsetDateTime,
     OffsetTime,
     Period,

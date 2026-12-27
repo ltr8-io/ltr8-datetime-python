@@ -48,6 +48,12 @@ class SyntaxFault(NamedTuple):
     at: int
 
 
+class DigitsFault(NamedTuple):
+    """A digit of a count past ``max_digits``, at its place."""
+
+    at: int
+
+
 class LimitFault(NamedTuple):
     """Why a text is refused for a limit that no option moves: the limit, its figure, the index."""
 
@@ -444,3 +450,31 @@ def scan_period(text: Text, start: int, end: int) -> int | ScanFault:
         if total > (-MIN_MONTHS if negative else MAX_MONTHS):
             return LimitFault("MONTHS_RANGE", MIN_MONTHS if negative else MAX_MONTHS, part.start)
     return -total if negative else total
+
+
+def scan_epoch_seconds(
+    text: Text, start: int, end: int, leading_zeros: bool, max_digits: int | None
+) -> int | SyntaxFault | DigitsFault:
+    """
+    The count of ``["-"] 1*DIGIT``, with no leading zero unless ``leading_zeros``, and at most
+    ``max_digits`` digits, the zeros among them and the sign not: ``DIGIT`` where a digit belongs
+    and is not, or at the character after a leading 0 that more follow, and a ``DigitsFault`` at the
+    first digit past the bound.
+    """
+    at = start
+    negative = at < end and _at(text, at) == "-"
+    if negative:
+        at += 1
+    if at == end or _at(text, at) not in _DIGITS:
+        return SyntaxFault("DIGIT", at)
+    if not leading_zeros and _at(text, at) == "0":
+        # 0 alone is a count; whatever follows it, a digit among them, is refused where it stands.
+        return SyntaxFault("DIGIT", at + 1) if at + 1 < end else 0
+    stop = end if max_digits is None else min(end, at + max_digits)
+    run = _run(text, at, stop)
+    if run < stop:
+        return SyntaxFault("DIGIT", run)
+    if stop < end:
+        return DigitsFault(stop) if _at(text, stop) in _DIGITS else SyntaxFault("DIGIT", stop)
+    count = number(text, at, stop)
+    return -count if negative else count

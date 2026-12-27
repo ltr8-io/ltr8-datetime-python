@@ -3,7 +3,7 @@
 import datetime as host
 from typing import Any, Literal, Self, final
 
-from ._calendar import days_from_civil, days_in_month
+from ._calendar import civil_from_days, days_from_civil, days_in_month
 from ._scan import MAX_MONTHS, MAX_NANOSECONDS, MIN_MONTHS
 
 _MINUTE = host.timedelta(minutes=1)
@@ -813,6 +813,25 @@ class OffsetDateTime:
         """
         return epoch_nanoseconds(*self._key()[:8])
 
+    @classmethod
+    def from_epoch_seconds(cls, seconds: int, /) -> Self:
+        """
+        The date-time of a count of seconds from 1970-01-01T00:00:00Z, leap seconds not counted,
+        at the unknown offset: a bare instant names no local offset. ``DateTimeFormat`` writes it
+        with ``Z`` under its default reading.
+
+        Raises:
+            TypeError: if the count is no ``int``, which a ``bool`` is not.
+            ValueError: if the instant is outside the years 0000 to 9999.
+        """
+        count = _whole("seconds", seconds)
+        days, rest = divmod(count, 86400)
+        year, month, day = civil_from_days(days)
+        check(0 <= year <= 9999, "the count is of an instant outside the years 0000 to 9999")
+        hour, rest = divmod(rest, 3600)
+        minute, second = divmod(rest, 60)
+        return cls._of(year, month, day, hour, minute, second, 0, 0, True)
+
     def text(self, z_reading: ZReading = "rfc9557") -> str:
         """
         The text, with ``T`` and ``Z`` in upper case and a fraction in the fewest digits, written
@@ -1133,3 +1152,149 @@ class Period:
 
     def __reduce__(self) -> tuple[Any, ...]:
         return Period, (self._months,)
+
+
+_NANOSECONDS = 10**9
+
+
+@final
+class EpochInstant:
+    """
+    An instant, a signed count of nanoseconds from 1970-01-01T00:00:00Z, leap seconds not counted,
+    as POSIX counts them: what ``EpochSecondsFormat.read_epoch_instant`` answers. The count is an
+    ``int`` of any size. It is immutable and hashable, and ``==`` and the order are the count's.
+
+    The standard library's ``datetime.datetime`` begins at year 1 and holds six places of a
+    second, and a count of seconds reaches past both, so the library has a type of its own:
+    ``to_datetime`` and ``from_datetime`` convert, and refuse what they cannot hold.
+
+    Raises:
+        TypeError: if the count is no ``int``.
+    """
+
+    __slots__ = ("_nanoseconds",)
+
+    _nanoseconds: int
+
+    def __init_subclass__(cls, **kwargs: object) -> None:
+        _no_subclass(cls)
+
+    def __new__(cls, nanoseconds: int) -> Self:
+        return cls._of(_whole("nanoseconds", nanoseconds))
+
+    @classmethod
+    def _of(cls, nanoseconds: int) -> Self:
+        instant = object.__new__(cls)
+        object.__setattr__(instant, "_nanoseconds", nanoseconds)
+        return instant
+
+    @classmethod
+    def from_datetime(cls, value: host.datetime, /) -> Self:
+        """
+        The instant of a ``datetime.datetime`` that has an offset, to the nanosecond of its
+        microsecond. Its offset says where the instant is, and is not kept.
+
+        Raises:
+            TypeError: if the value is no ``datetime.datetime``.
+            ValueError: if it has no offset.
+        """
+        if not isinstance(value, host.datetime):
+            raise TypeError(f"a datetime.datetime is wanted, not a {type(value).__name__}")
+        offset = host.datetime.utcoffset(value)
+        if offset is None:
+            raise ValueError("the value has no offset, and an instant needs one")
+        days = days_from_civil(
+            host.date.year.__get__(value),
+            host.date.month.__get__(value),
+            host.date.day.__get__(value),
+        )
+        seconds = (
+            days * 86400
+            + host.datetime.hour.__get__(value) * 3600
+            + host.datetime.minute.__get__(value) * 60
+            + host.datetime.second.__get__(value)
+        )
+        micros = (seconds * 1_000_000 + host.datetime.microsecond.__get__(value)) - offset // (
+            host.timedelta(microseconds=1)
+        )
+        return cls._of(micros * 1000)
+
+    def to_datetime(self) -> host.datetime:
+        """
+        The ``datetime.datetime`` of the instant, at ``timezone.utc``.
+
+        Raises:
+            ValueError: if the instant is outside the years 1 to 9999, which ``datetime.datetime``
+                holds, or holds a digit past the microsecond.
+        """
+        check(
+            self._nanoseconds % 1000 == 0, "datetime.datetime holds no digit past the microsecond"
+        )
+        days, rest = divmod(self._nanoseconds // 1000, 86_400_000_000)
+        year, month, day = civil_from_days(days)
+        check(host.MINYEAR <= year <= host.MAXYEAR, "datetime.datetime holds the years 1 to 9999")
+        hour, rest = divmod(rest, 3_600_000_000)
+        minute, rest = divmod(rest, 60_000_000)
+        second, micro = divmod(rest, 1_000_000)
+        return host.datetime(year, month, day, hour, minute, second, micro, tzinfo=host.UTC)
+
+    @property
+    def nanoseconds(self) -> int:
+        """The signed count of nanoseconds from the epoch."""
+        return self._nanoseconds
+
+    @property
+    def epoch_seconds(self) -> int:
+        """The whole seconds from the epoch, toward the past: -1.5 seconds is -2."""
+        return self._nanoseconds // _NANOSECONDS
+
+    @property
+    def nanosecond(self) -> int:
+        """The nanoseconds after ``epoch_seconds``, 0 to 999999999: -1.5 seconds holds 500000000."""
+        return self._nanoseconds % _NANOSECONDS
+
+    def __repr__(self) -> str:
+        return f"EpochInstant({self._nanoseconds})"
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, EpochInstant):
+            return NotImplemented
+        return self._nanoseconds == other._nanoseconds
+
+    def __hash__(self) -> int:
+        return hash((EpochInstant, self._nanoseconds))
+
+    def __lt__(self, other: object) -> bool:
+        if not isinstance(other, EpochInstant):
+            return NotImplemented
+        return self._nanoseconds < other._nanoseconds
+
+    def __le__(self, other: object) -> bool:
+        if not isinstance(other, EpochInstant):
+            return NotImplemented
+        return self._nanoseconds <= other._nanoseconds
+
+    def __gt__(self, other: object) -> bool:
+        if not isinstance(other, EpochInstant):
+            return NotImplemented
+        return self._nanoseconds > other._nanoseconds
+
+    def __ge__(self, other: object) -> bool:
+        if not isinstance(other, EpochInstant):
+            return NotImplemented
+        return self._nanoseconds >= other._nanoseconds
+
+    def __setattr__(self, name: str, value: object) -> None:
+        raise AttributeError("an EpochInstant does not change")
+
+    def __delattr__(self, name: str) -> None:
+        raise AttributeError("an EpochInstant does not change")
+
+    def __copy__(self) -> Self:
+        return self
+
+    def __deepcopy__(self, memo: object) -> Self:
+        return self
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        return EpochInstant, (self._nanoseconds,)

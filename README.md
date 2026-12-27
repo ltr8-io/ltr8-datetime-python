@@ -1,15 +1,17 @@
 # ltr8-datetime-python
 
 `ltr8-datetime` reads and writes the dates, times and date-times of [RFC
-3339](https://www.rfc-editor.org/rfc/rfc3339) section 5.6, and the durations and periods that [XML
+3339](https://www.rfc-editor.org/rfc/rfc3339) section 5.6, the durations and periods that [XML
 Schema 1.1 Part 2](https://www.w3.org/TR/xmlschema11-2/) cuts from ISO 8601's duration (sections
-3.4.26 and 3.4.27). It reads a text strictly, says why and where it refuses one, and writes a value
-as one canonical text. It reads no other format: a date without an offset, a week date, a basic
-form without separators and the rest of ISO 8601 are not here.
+3.4.26 and 3.4.27), and a count of seconds from the epoch, as POSIX counts them. It reads a text
+strictly, says why and where it refuses one, and writes a value as one canonical text. It reads no
+other format: a date without an offset, a week date, a basic form without separators and the rest of
+ISO 8601 are not here.
 
 The standard library's `datetime` begins at year 1, holds no digit past the microsecond, and has no
 duration of years and months. So the five values are small immutable types of this library's own:
-`Date`, `OffsetTime`, `OffsetDateTime`, `Duration` and `Period`. A conversion to and from the
+`Date`, `OffsetTime`, `OffsetDateTime`, `Duration` and `Period`, and an instant of a count of
+seconds is a sixth, `EpochInstant`. A conversion to and from the
 host's types is beside each, and refuses a value that would lose a digit or a year. A format reads
 a text to a value and writes a value back as text, under one set of options. The text is a `str`,
 or octets: `bytes`, a `bytearray` or a `memoryview`.
@@ -51,10 +53,10 @@ DurationFormat.STANDARD.write_int(93600000000000)  # 'PT26H'
 PeriodFormat.STANDARD.write_period(PeriodFormat.STANDARD.read_period("P18M"))  # 'P1Y6M'
 ```
 
-Each of the five formats, `DateFormat`, `TimeFormat`, `DateTimeFormat`, `DurationFormat` and
-`PeriodFormat`, is made by its constructor, every option by keyword, and `STANDARD` is the one of
-no option. A format is immutable, may be shared between threads, and is equal to another of the same
-options.
+Each of the six formats, `DateFormat`, `TimeFormat`, `DateTimeFormat`, `DurationFormat`,
+`PeriodFormat` and `EpochSecondsFormat`, is made by its constructor, every option by keyword, and
+`STANDARD` is the one of no option. A format is immutable, may be shared between threads, and is
+equal to another of the same options.
 
 A text that is refused raises a `ValueError` that says why and where. The message holds no
 character of the text:
@@ -255,42 +257,87 @@ OffsetDateTime.from_datetime(
 ).text()  # '2026-01-31T00:00:00+00:00'
 ```
 
+## A count of seconds
+
+`EpochSecondsFormat` reads a count of seconds from 1970-01-01T00:00:00Z, leap seconds not counted,
+of the form `["-"] 1*DIGIT`: no `+`, fraction, exponent or space, and no leading zero but `0`
+itself unless `allow_leading_zeros`. `-0` is 0. A text that is no count is refused for one reason,
+`DIGIT`, at the first character where a digit belongs and is not. `read_int` answers the count,
+an `int`, and `read_epoch_instant` an `EpochInstant`, an instant of a count of nanoseconds. A
+write answers the count's one spelling, and refuses an instant with a fraction of a second as a
+`DateTimeTextError` of `FRACTION`.
+
+```python
+from ltr8.datetime import EpochInstant, EpochSecondsFormat
+
+counts = EpochSecondsFormat.STANDARD
+counts.read_int("1659578233")  # 1659578233
+counts.read_epoch_instant("-1")  # EpochInstant(-1000000000)
+counts.is_valid("007")  # False
+counts.write_int(-0)  # '0'
+str(OffsetDateTime.from_epoch_seconds(1659578233))  # '2022-08-04T01:57:13Z'
+EpochInstant(1_500_000_000).to_datetime().isoformat()  # '1970-01-01T00:00:01.500000+00:00'
+```
+
+A count is held to the years 0000 to 9999 of the other formats, -62167219200 to 253402300799, on a
+side where no bound is set, and a bound that is set may reach 999999999999999 either side. It is
+held first to a length, 64 code points by default and 512 at most, then to its form, and
+`max_digits` bounds its digits, its leading zeros among them, refused at the first digit past it.
+RFC 9651's Date after its `@` is read by `allow_leading_zeros=True`, `max_digits=15` and the widest
+bounds:
+
+```python
+dates = EpochSecondsFormat(
+    allow_leading_zeros=True, max_digits=15, min=-999_999_999_999_999, max=999_999_999_999_999
+)
+dates.read_int("0001659578233")  # 1659578233
+dates.is_valid("1000000000000000")  # False
+counts.is_valid("253402300800")  # False
+```
+
+An `OffsetDateTime` of a count is at the unknown offset, since a bare instant names no local one,
+and `epoch_nanoseconds()` is the way back. An `EpochInstant` is of any size: `to_datetime` and
+`from_datetime` convert to the host's type, and refuse an instant outside the years 1 to 9999 or a
+digit past the microsecond.
+
 ## The public surface
 
 | Name | What it is |
 |---|---|
 | `Date` | The value: immutable, hashable, ordered. `year`, `month`, `day`; `Date(year, month, day)`; `from_date`, `to_date`; `str()` |
 | `OffsetTime` | A time of day with its offset. `hour`, `minute`, `second`, `nanosecond`, `offset_minutes`, `unknown_offset`; `from_time(value, zero_offset=...)`, `to_time`; `text(z_reading)` |
-| `OffsetDateTime` | A date and an `OffsetTime`'s fields. `from_datetime(value, zero_offset=...)`, `to_datetime`; `text(z_reading)`; `epoch_nanoseconds()` |
+| `OffsetDateTime` | A date and an `OffsetTime`'s fields. `from_datetime(value, zero_offset=...)`, `to_datetime`; `from_epoch_seconds(seconds)`; `text(z_reading)`; `epoch_nanoseconds()` |
 | `Duration` | A signed count of `nanoseconds`, held to 2^63 - 1 either way. `from_timedelta`, `to_timedelta`; ordered |
 | `Period` | A signed count of `months`, held to 32 bits. Ordered |
+| `EpochInstant` | A signed count of `nanoseconds` from the epoch, of any size: `epoch_seconds`, toward the past, and the `nanosecond` after it; `from_datetime`, `to_datetime`; ordered |
 | `compare_times`, `compare_date_times` | `-1`, `0` or `1`: a time as the time of day at UTC, and a date-time as the instant |
-| `DateFormat`, `TimeFormat`, `DateTimeFormat`, `DurationFormat`, `PeriodFormat` | A format of one set of options, made by keyword. `STANDARD`; each option a property; `read_date`, `read_offset_time`, `read_offset_date_time`, `read_duration`, `read_period` to the value, and a span's `read_int` to its count; `read_str` of the text as given; `read_value(text, value)`; each with `try_`, and `is_valid`; `write_` of each of them, `write_value(*fields)` and `write_str`, each with `is_writable_`; `ReadRefusal`, `WriteRefusal`, `DEFAULT_READ_REFUSAL`, `DEFAULT_WRITE_REFUSAL` |
+| `DateFormat`, `TimeFormat`, `DateTimeFormat`, `DurationFormat`, `PeriodFormat`, `EpochSecondsFormat` | A format of one set of options, made by keyword. `STANDARD`; each option a property; `read_date`, `read_offset_time`, `read_offset_date_time`, `read_duration`, `read_period`, `read_epoch_instant` to the value, and the `read_int` of a span and of a count of seconds to its count; `read_str` of the text as given; `read_value(text, value)`; each with `try_`, and `is_valid`; `write_` of each of them, `write_value(*fields)` and `write_str`, each with `is_writable_`; `ReadRefusal`, `WriteRefusal`, `DEFAULT_READ_REFUSAL`, `DEFAULT_WRITE_REFUSAL` |
 | `Octets` | The type of the octets a read takes: `bytes`, `bytearray` or `memoryview` |
 | `ZReading`, `ZeroOffset` | The types of the strings that name a reading of `Z` (`"rfc9557"` or `"rfc3339"`) and what a host's zero offset is (`"known"` or `"unknown"`), for a caller to annotate |
-| `DateTimeParserError`, `SpanParserError` | A `ValueError`, and the base of every refusal of a date, a time or a date-time, and of a duration or a period: a syntax, a constraint or a limit error, and no other. A later version may add a kind, so a caller keeps a default arm |
+| `DateTimeParserError`, `SpanParserError` | A `ValueError`, and the base of every refusal of a date, a time, a date-time or a count of seconds, and of a duration or a period: a syntax, a constraint or a limit error, and no other. A later version may add a kind, so a caller keeps a default arm |
 | `DateTimeSyntaxError`, `SpanSyntaxError` | The text is none of them: `reason`, a `DateTimeReason` or a `SpanReason`, and `index`, an `int` |
 | `DateTimeConstraintError`, `SpanConstraintError` | The length of the text or the value read breaks an option: `constraint`, a `Constraint`, and `bound`, the figure a length was held to, or `None` for every other constraint |
 | `DateTimeLimitError`, `SpanLimitError` | The text passes a limit that no option moves: `limit`, a `Limit`; `bound`, the figure, an `int`; and `index`, an `int` |
-| `DateTimeTextError`, `SpanTextError` | A `ValueError` and no refusal of a text: a write's fields that the form has no text for. `reason`, a `DateTimeTextReason` or a `SpanTextReason` |
+| `DateTimeTextError`, `SpanTextError` | A `ValueError` and no refusal of a text: a write's fields that the form has no text for, or an instant with a fraction of a second that no count spells. `reason`, a `DateTimeTextReason` or a `SpanTextReason` |
 | `DateTimeReason`, `SpanReason`, `Constraint`, `Limit`, `DateTimeTextReason`, `SpanTextReason` | The types of the strings they carry, for a caller to annotate. A minor version may add a reason, a constraint or a limit; a caller that matches every one keeps a default arm |
 
 The text of every read, the value function, each value or field a write takes, and the one argument
-of each conversion, is by place alone, so that its name is no promise. Every option is by keyword. `==` compares what was written:
-`01:00:00+01:00` and `00:00:00Z` are two times, and `compare_times` finds them equal; so are `Z` and
-`+00:00`, which differ in the offset, unknown or known. Only `Date`, `Duration` and `Period` have an
-order of their own (`<`); a time and a date-time have the functions, since the order of two of them
-is a choice that the type should not make for a caller. A value is made by a read, and also by its
-constructor, which raises a `ValueError` where a field is out of its range and a `TypeError` where
-it is no `int`. A `bool` is no number.
+of each conversion, is by place alone, so that its name is no promise. Every option is by keyword.
+`==` compares what was written: `01:00:00+01:00` and `00:00:00Z` are two times, and `compare_times`
+finds them equal; so are `Z` and `+00:00`, which differ in the offset, unknown or known. Only
+`Date`, `Duration` and `Period` have an order of their own (`<`); a time and a date-time have the
+functions, since the order of two of them is a choice that the type should not make for a caller. A
+value is made by a read, and also by its constructor, which raises a `ValueError` where a field is
+out of its range and a `TypeError` where it is no `int`. A `bool` is no number.
 
 ## Conformance
 
-The tests read the project's conformance suite at the hub commit that `SUITE_PIN` names: 5,364
-cases of 26 files. The port lacks no capability, and runs every case: the 488 of octets, the 20 of a
-lone surrogate, which a `str` holds, and the 14 that state fields of a value that no text holds, a
-year outside 0000 to 9999, a duration of more than 2^63 - 1 nanoseconds or a period of more than 32
-bits of months, which `write_value` takes and refuses. Each case is asked of the format of no option
+The tests read the project's conformance suite at the hub commit that `SUITE_PIN` names: 6,815
+cases of 33 files. The port lacks no capability, and runs every case: the 511 of octets, the 27 of a
+lone surrogate, which a `str` holds, the 1,451 of a count of seconds, 360 of them of `max_digits`,
+and the 29 that state fields of a value that no text holds, a year outside 0000 to 9999, a duration
+of more than 2^63 - 1 nanoseconds, a period of more than 32 bits of months, or an instant with a
+fraction of a second, which a write takes and refuses. Each case is asked of the format of no option
 and of one made with the case's options, through every read: to the value, to the fields, to a
 span's count, and of the text as given; of the read that answers `None`, of the one that answers
 whether, of a range of a larger text, of the text's UTF-8 as octets, of the write of the text as
@@ -300,7 +347,8 @@ state.
 
 ## The limits
 
-A duration and a period are held to a length before any character of them is read, in code points
+A duration, a period and a count of seconds are held to a length before any character of them is
+read, in code points
 of the text: a character counts one however many octets its UTF-8 takes, and so does a lone
 surrogate, which UTF-8 does not encode. The count is ltr8-unicode-units', the library's one
 dependency.
@@ -309,6 +357,7 @@ dependency.
 |---|---:|---:|
 | A duration | 64 | 512 |
 | A period | 64 | 512 |
+| A count of seconds | 64 | 512 |
 
 These limits are the library's own: neither RFC 3339 nor XML Schema 1.1 bounds the length of a text.
 A date, a time and a date-time have a form of a length of their own, and no maximum: a text that
@@ -355,6 +404,8 @@ runs on: the 3.11 column for 3.11, and the 3.15 column for 3.12 and later.
 | A short period, `P1Y2M` | 5 | 3.5 us | 3.0 us | 2.1 KB | 2.1 KB |
 | A date-time, `2026-01-31T23:59:59.5Z` | 22 | 5.7 us | 5.5 us | 1.7 KB | 2.0 KB |
 | Seconds of 509 zeros | 512 | 3.8 us | 3.3 us | 2.1 KB | 1.9 KB |
+| A count of seconds, `1659578233` | 10 | 2.2 us | 1.7 us | 1.5 KB | 1.5 KB |
+| A count of 511 zeros and a 1, led by zeros | 512 | 2.9 us | 2.4 us | 1.6 KB | 1.5 KB |
 | A text of 100 million characters, refused for its length | 100,000,000 | 2.2 us | 1.9 us | 2.0 KB | 2.3 KB |
 
 | The dearest refusals | Octets | Time, 3.11 | Time, 3.15 | Memory, 3.11 | Memory, 3.15 |
@@ -364,6 +415,7 @@ runs on: the 3.11 column for 3.11, and the 3.15 column for 3.12 and later.
 | A fraction of 507 zeros | 512 | 4.1 us | 3.8 us | 2.2 KB | 2.4 KB |
 | Zeros, and no designator | 512 | 3.4 us | 3.1 us | 2.1 KB | 2.3 KB |
 | A day count of 482 ones, then `T1H1M1.` and 9 digits | 512 | 8.3 us | 8.0 us | 2.6 KB | 2.6 KB |
+| A count of 512 nines | 512 | 5.4 us | 5.0 us | 1.8 KB | 2.1 KB |
 | A time with a fraction of 1,000,000 digits | 1,000,010 | 1.4 ms | 1.4 ms | 2.1 KB | 2.6 KB |
 | A time with a fraction of 1,000,000 digits, then U+20AC | 1,000,012 | 1.9 ms | 2.5 ms | 2.1 KB | 2.3 KB |
 | A date-time with a fraction of 10,000,000 digits | 10,000,021 | 14 ms | 14 ms | 2.1 KB | 2.6 KB |
@@ -381,6 +433,9 @@ runs on: the 3.11 column for 3.11, and the 3.15 column for 3.12 and later.
   ones, nines and zeros, and asserts that nothing it tries peaks more than 64 bytes higher: every
   read peaks within a few hundred bytes of every other, so the order of the dearest few is that of
   the noise of a Python's allocations.
+- **A count of seconds** is held to 512 code points as a duration is, and its digits are made an
+  `int` once, at most 512 of them, before the bounds judge it: 5 us for 512 nines, refused as past
+  `max`, under the widest bounds.
 - **A format costs a read a microsecond or two** over the parsers of 1.0, in the judging of the
   text's type and range and the call of its refusal. The memory is within a few hundred bytes of
   theirs.

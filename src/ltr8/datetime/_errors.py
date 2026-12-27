@@ -31,7 +31,7 @@ SpanReason: TypeAlias = Literal[
 # A minor version may add a limit; a caller that matches every limit keeps a default arm.
 Limit: TypeAlias = Literal["FRACTION_LENGTH", "MAGNITUDE", "MONTHS_RANGE"]
 # A minor version may add a reason; a caller that matches every reason keeps a default arm.
-DateTimeTextReason: TypeAlias = Literal["YEAR"]
+DateTimeTextReason: TypeAlias = Literal["YEAR", "FRACTION"]
 # A minor version may add a reason; a caller that matches every reason keeps a default arm.
 SpanTextReason: TypeAlias = Literal["MAGNITUDE", "MONTHS_RANGE"]
 # A minor version may add a constraint; a caller that matches every constraint keeps a default arm.
@@ -145,16 +145,18 @@ class SpanSyntaxError(SpanParserError):
 
 class DateTimeConstraintError(DateTimeParserError):
     """
-    Raised when a format reads or writes a date, a time or a date-time that its options refuse.
-    The refusal holds nothing of the text and no value: a caller who wants the value reads the text
-    with a format of no option on it, and asks ``is_writable_`` of the value of the format that has
-    the options, or makes the format with a refusal of their own, which is handed the text.
+    Raised when a format reads or writes a date, a time, a date-time or a count of seconds that its
+    options refuse, and a count's text of a length they refuse. The refusal holds nothing of the
+    text and no value: a caller who wants the value reads the text with a format of no option on
+    it, and asks ``is_writable_`` of the value of the format that has the options, or makes the
+    format with a refusal of their own, which is handed the text.
 
     Attributes:
         constraint: The option broken, one of ``'FRACTION_DIGITS'``, ``'MIN'``,
-            ``'EXCLUSIVE_MIN'``, ``'MAX'`` and ``'EXCLUSIVE_MAX'``.
-        bound: The figure a length was held to. A format of a date, a time or a date-time has no
-            length option, so it is ``None``.
+            ``'EXCLUSIVE_MIN'``, ``'MAX'`` and ``'EXCLUSIVE_MAX'``, and of a count of seconds
+            ``'MIN_LENGTH'`` and ``'MAX_LENGTH'``.
+        bound: The figure a count's text's length was held to, in code points, for
+            ``'MIN_LENGTH'`` and ``'MAX_LENGTH'``; ``None`` for every other constraint.
     """
 
     constraint: Constraint
@@ -267,8 +269,11 @@ class DateTimeTextError(ValueError):
     read. It holds nothing of the value, and ``str(error)`` is safe to log.
 
     Attributes:
-        reason: Why: ``'YEAR'``, a year outside 0000 to 9999, which the form's four digits cannot
-            write.
+        reason: Why.
+
+            - ``'YEAR'``: a year outside 0000 to 9999, which the form's four digits cannot write.
+            - ``'FRACTION'``: an ``EpochInstant`` with a fraction of a second, which a count of
+              seconds cannot write.
     """
 
     reason: DateTimeTextReason
@@ -317,6 +322,7 @@ def span_unwritable(reason: SpanTextReason) -> SpanTextError:
 
 _DATE_TIME_TEXT_MESSAGES: dict[DateTimeTextReason, str] = {
     "YEAR": "the value has no RFC 3339 text: its year is outside 0000 to 9999",
+    "FRACTION": "the value has no text of a count of seconds: it holds a fraction of a second",
 }
 _SPAN_TEXT_MESSAGES: dict[SpanTextReason, str] = {
     "MAGNITUDE": "the value has no text of the form: its magnitude is past 2^63 - 1 nanoseconds",
@@ -385,17 +391,42 @@ _SPAN_MESSAGES: dict[SpanReason, str] = {
 }
 
 
-def date_time_constraint(name: Constraint) -> DateTimeConstraintError:
-    """The refusal of a date, a time or a date-time by an option, raised where it is made."""
+def date_time_constraint(name: Constraint, limit: int = 0) -> DateTimeConstraintError:
+    """
+    The refusal of a date, a time, a date-time or a count of seconds by an option, raised where it
+    is made: of a count's lengths, with the figure.
+    """
+    if name in ("MIN_LENGTH", "MAX_LENGTH"):
+        return DateTimeConstraintError(_length_message(name, limit), name, limit)
     return DateTimeConstraintError(_VALUE_MESSAGES[name], name)
+
+
+def epoch_syntax(at: int) -> DateTimeSyntaxError:
+    """The refusal of a text that is no count of seconds, ``DIGIT`` its one reason."""
+    return DateTimeSyntaxError(_EPOCH_MESSAGE.format(at), "DIGIT", at)
+
+
+def epoch_digits(at: int) -> DateTimeSyntaxError:
+    """The refusal of a count whose digit at ``at`` is past ``max_digits``: ``DIGIT`` there."""
+    return DateTimeSyntaxError(_EPOCH_DIGITS_MESSAGE.format(at), "DIGIT", at)
+
+
+_EPOCH_MESSAGE = (
+    "the character at index {0} is not a digit where a count has one, or follows a leading 0"
+)
+_EPOCH_DIGITS_MESSAGE = "the digit at index {0} is past max_digits"
+
+
+def _length_message(name: Constraint, limit: int) -> str:
+    if name == "MIN_LENGTH":
+        return f"the text is of fewer code points than min_length {limit}"
+    return f"the text is of more code points than max_length {limit}"
 
 
 def span_constraint(name: Constraint, limit: int = 0) -> SpanConstraintError:
     """The refusal of a duration or a period by an option, raised where it is made."""
-    if name == "MIN_LENGTH":
-        message = f"the text is of fewer code points than min_length {limit}"
-    elif name == "MAX_LENGTH":
-        message = f"the text is of more code points than max_length {limit}"
+    if name in ("MIN_LENGTH", "MAX_LENGTH"):
+        message = _length_message(name, limit)
     else:
         message = _VALUE_MESSAGES[name]
     bound = limit if name in ("MIN_LENGTH", "MAX_LENGTH") else None

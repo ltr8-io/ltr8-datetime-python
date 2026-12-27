@@ -48,6 +48,8 @@ from ltr8.datetime import (
     DateTimeParserError,
     DateTimeSyntaxError,
     DurationFormat,
+    EpochSecondsFormat,
+    OffsetDateTime,
     PeriodFormat,
     SpanSyntaxError,
 )
@@ -79,6 +81,12 @@ else:
     sys.exit("a character beyond ASCII was read")
 if DurationFormat(max_length=3).is_valid("PT\U0001f600S") or not DurationFormat(max_length=4).is_valid("PT0S"):
     sys.exit("a length was not counted in code points")
+if EpochSecondsFormat.STANDARD.read_int(b"-1659578233") != -1659578233:
+    sys.exit("wrong count of seconds")
+if str(OffsetDateTime.from_epoch_seconds(253402300799)) != "9999-12-31T23:59:59Z":
+    sys.exit("wrong date-time of a count")
+if EpochSecondsFormat.STANDARD.is_valid("007"):
+    sys.exit("a leading zero was read")
 try:
     DateFormat.STANDARD.read_date("2026-02-30")
 except DateTimeSyntaxError as error:

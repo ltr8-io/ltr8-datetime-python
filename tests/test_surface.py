@@ -17,6 +17,8 @@ from ltr8.datetime import (
     DateTimeSyntaxError,
     Duration,
     DurationFormat,
+    EpochInstant,
+    EpochSecondsFormat,
     OffsetDateTime,
     OffsetTime,
     Period,
@@ -41,6 +43,8 @@ NAMES = [
     "DateTimeTextReason",
     "Duration",
     "DurationFormat",
+    "EpochInstant",
+    "EpochSecondsFormat",
     "Limit",
     "Octets",
     "OffsetDateTime",
@@ -86,6 +90,7 @@ VALUE_MEMBERS: dict[type, list[str]] = {
     ],
     OffsetDateTime: [
         "from_datetime",
+        "from_epoch_seconds",
         "to_datetime",
         "text",
         "epoch_nanoseconds",
@@ -101,6 +106,7 @@ VALUE_MEMBERS: dict[type, list[str]] = {
     ],
     Duration: ["from_timedelta", "to_timedelta", "nanoseconds"],
     Period: ["months"],
+    EpochInstant: ["from_datetime", "to_datetime", "nanoseconds", "epoch_seconds", "nanosecond"],
 }
 CONSTANTS = ["STANDARD", "DEFAULT_READ_REFUSAL", "DEFAULT_WRITE_REFUSAL", "ReadRefusal"]
 BOUND_NAMES = ["min", "exclusive_min", "max", "exclusive_max"]
@@ -130,6 +136,9 @@ FORMAT_MEMBERS: dict[type, list[str]] = {
         [*_LENGTHS, *BOUND_NAMES, "fraction_digits", "multiple_of"], "duration", "int"
     ),
     PeriodFormat: _members([*_LENGTHS, *BOUND_NAMES, "multiple_of"], "period", "int"),
+    EpochSecondsFormat: _members(
+        ["allow_leading_zeros", *_LENGTHS, "max_digits", *BOUND_NAMES], "epoch_instant", "int"
+    ),
 }
 # What each refusal of each format answers, by the name of its method.
 READ_REFUSALS: dict[type, list[str]] = {
@@ -138,6 +147,7 @@ READ_REFUSALS: dict[type, list[str]] = {
     DateTimeFormat: ["bound", "fraction_digits", "limit", "syntax"],
     DurationFormat: ["bound", "fraction_digits", "length", "limit", "syntax"],
     PeriodFormat: ["bound", "length", "limit", "syntax"],
+    EpochSecondsFormat: ["bound", "length", "max_digits", "syntax"],
 }
 WRITE_REFUSALS: dict[type, list[str]] = {
     DateFormat: ["bound", "syntax", "unwritable"],
@@ -145,6 +155,7 @@ WRITE_REFUSALS: dict[type, list[str]] = {
     DateTimeFormat: ["bound", "fraction_digits", "limit", "syntax", "unwritable"],
     DurationFormat: ["bound", "fraction_digits", "length", "limit", "syntax", "unwritable"],
     PeriodFormat: ["bound", "length", "limit", "syntax", "unwritable"],
+    EpochSecondsFormat: ["bound", "length", "max_digits", "syntax", "unwritable"],
 }
 FORMATS: list[Any] = list(FORMAT_MEMBERS)
 
@@ -268,6 +279,7 @@ def test_write_value_takes_the_fields_that_read_value_hands_in_their_order() -> 
         ],
         DurationFormat: ["nanoseconds"],
         PeriodFormat: ["months"],
+        EpochSecondsFormat: ["seconds"],
     }
     for cls, names in fields.items():
         for name in ("write_value", "is_writable_value"):
@@ -284,11 +296,10 @@ def test_the_formats_take_their_options_by_keyword_alone() -> None:
     for cls in FORMATS:
         parameters = inspect.signature(cls).parameters
         assert all(p.kind is inspect.Parameter.KEYWORD_ONLY for p in parameters.values()), cls
-        # Each option is unset where it is None, but the reading of Z, which holds RFC 9557's.
-        assert all(
-            p.default == ("rfc9557" if name == "z_reading" else None)
-            for name, p in parameters.items()
-        ), cls
+        # Each option is unset where it is None, but the reading of Z, which holds RFC 9557's, and a
+        # boolean, which is off.
+        unset = {"z_reading": "rfc9557", "allow_leading_zeros": False}
+        assert all(p.default is unset.get(name) for name, p in parameters.items()), cls
         assert list(parameters)[-2:] == ["read_refusal", "write_refusal"]
     assert list(inspect.signature(DurationFormat).parameters) == [
         "max_length",
@@ -325,6 +336,15 @@ def test_the_formats_take_their_options_by_keyword_alone() -> None:
         "read_refusal",
         "write_refusal",
     ]
+    assert list(inspect.signature(EpochSecondsFormat).parameters) == [
+        "allow_leading_zeros",
+        "max_length",
+        "min_length",
+        "max_digits",
+        *BOUND_NAMES,
+        "read_refusal",
+        "write_refusal",
+    ]
 
 
 def test_a_value_is_made_of_its_fields_in_order() -> None:
@@ -350,6 +370,7 @@ def test_a_value_is_made_of_its_fields_in_order() -> None:
     ]
     assert list(inspect.signature(Duration).parameters) == ["nanoseconds"]
     assert list(inspect.signature(Period).parameters) == ["months"]
+    assert list(inspect.signature(EpochInstant).parameters) == ["nanoseconds"]
     for cls in (OffsetTime, OffsetDateTime):
         parameters = inspect.signature(cls).parameters
         assert parameters["offset_minutes"].kind is inspect.Parameter.KEYWORD_ONLY
@@ -419,7 +440,7 @@ def test_every_type_hint_resolves() -> None:
         hints = get_type_hints(cls.__init__)
         assert hints["read_refusal"] == cls.ReadRefusal | None
         assert hints["write_refusal"] == cls.WriteRefusal | None
-    spans: tuple[Any, ...] = (DurationFormat, PeriodFormat)
+    spans: tuple[Any, ...] = (DurationFormat, PeriodFormat, EpochSecondsFormat)
     for span in spans:
         assert get_type_hints(span.read_int)["return"] is int
         assert get_type_hints(span.try_read_int)["return"] == int | None
@@ -436,6 +457,7 @@ _written = {
     "offset_date_time": "date_time",
     "duration": "duration",
     "period": "period",
+    "epoch_instant": "instant",
 }
 
 
@@ -465,7 +487,7 @@ def test_names_the_values_a_caller_may_meet() -> None:
         "EMPTY",
     )
     assert get_args(library.Limit) == ("FRACTION_LENGTH", "MAGNITUDE", "MONTHS_RANGE")
-    assert get_args(library.DateTimeTextReason) == ("YEAR",)
+    assert get_args(library.DateTimeTextReason) == ("YEAR", "FRACTION")
     assert get_args(library.SpanTextReason) == ("MAGNITUDE", "MONTHS_RANGE")
     assert get_args(library.Constraint) == (
         "MIN_LENGTH",
@@ -480,7 +502,7 @@ def test_names_the_values_a_caller_may_meet() -> None:
 
 
 def test_the_values_are_the_librarys_own_and_hold_no_host_type() -> None:
-    for cls in (Date, OffsetTime, OffsetDateTime, Duration, Period):
+    for cls in (Date, OffsetTime, OffsetDateTime, Duration, Period, EpochInstant):
         assert cls.__bases__ == (object,)
         assert cls.__slots__
 

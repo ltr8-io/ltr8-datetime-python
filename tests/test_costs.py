@@ -60,7 +60,7 @@ def test_every_text_of_the_script_is_a_row_of_the_readme_and_the_other_way() -> 
     # The script holds texts that the README does not tabulate: a read of a text of a few octets
     # stands for none of them, and the table has the rest.
     assert in_the_readme <= labels, in_the_readme - labels
-    assert len(in_the_readme) == 14
+    assert len(in_the_readme) == 17
     assert labels - in_the_readme == set()
 
 
