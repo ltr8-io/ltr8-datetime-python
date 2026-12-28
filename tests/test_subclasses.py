@@ -14,7 +14,7 @@ import operator
 import sys
 from collections.abc import Callable
 from functools import partial
-from typing import Any
+from typing import Any, NamedTuple
 
 import pytest
 
@@ -360,6 +360,16 @@ _CLAIMS_STR = _claiming(bytes, str)
 _CLAIMS_INT = _claiming(object, int)
 _CLAIMS_BOOL = _claiming(object, bool)
 _CLAIMS_BYTES = _claiming(object, bytes)
+_CLAIMS_BOOL_INT = _claiming(int, bool)
+
+
+class _Answers(NamedTuple):
+    """The value a place answers, where it takes the object as the type it is."""
+
+    value: Any
+
+
+_PLUS_ONE = host.timezone(host.timedelta(hours=1))
 
 
 def _claims(claimed: type) -> Any:
@@ -373,8 +383,10 @@ _STAMP = OffsetDateTime(2026, 1, 31, 1, 2, 3, offset_minutes=0)
 
 # Each place the library tells a caller's object by its type, with an object of another type whose
 # ``__class__`` claims the type wanted, and what the library answers: its own ``TypeError``, whose
-# message names the real type, or for ``==`` no equality.
-_TOLD: list[tuple[str, Callable[[], Any], str]] = [
+# message names the real type, or for ``==`` no equality. Then each place that tells a type
+# apart from one it takes, with an object of the type taken whose ``__class__`` claims the other,
+# and the value the library answers of it.
+_TOLD: list[tuple[str, Callable[[], Any], Any]] = [
     # A text to write as given, and a named option: ``check_str``, ``z_reading_of`` and the reading
     # of ``zero_offset``.
     ("write_str", lambda: DurationFormat.STANDARD.write_str(_CLAIMS_STR(b"PT1S")), "text"),
@@ -454,19 +466,104 @@ _TOLD: list[tuple[str, Callable[[], Any], str]] = [
         lambda: compare_date_times(_STAMP, _claims(OffsetDateTime)),
         "OffsetDateTime",
     ),
+    ("compare_times first", lambda: compare_times(_claims(OffsetTime), _TIME), "OffsetTime"),
+    (
+        "compare_date_times first",
+        lambda: compare_date_times(_claims(OffsetDateTime), _STAMP),
+        "OffsetDateTime",
+    ),
+    # A value to write, of each format, and a flag.
+    ("DateFormat write", lambda: DateFormat.STANDARD.write(_claims(Date)), "must be a Date"),
+    ("DateFormat is_writable", lambda: DateFormat.STANDARD.is_writable(_claims(Date)), "a Date"),
+    ("TimeFormat write", lambda: TimeFormat.STANDARD.write(_claims(OffsetTime)), "OffsetTime"),
+    (
+        "TimeFormat is_writable",
+        lambda: TimeFormat.STANDARD.is_writable(_claims(OffsetTime)),
+        "OffsetTime",
+    ),
+    (
+        "DateTimeFormat write",
+        lambda: DateTimeFormat.STANDARD.write(_claims(OffsetDateTime)),
+        "OffsetDateTime",
+    ),
+    (
+        "DateTimeFormat is_writable",
+        lambda: DateTimeFormat.STANDARD.is_writable(_claims(OffsetDateTime)),
+        "OffsetDateTime",
+    ),
+    ("DurationFormat write", lambda: DurationFormat.STANDARD.write(_claims(Duration)), "Duration"),
+    (
+        "DurationFormat is_writable",
+        lambda: DurationFormat.STANDARD.is_writable(_claims(Duration)),
+        "Duration",
+    ),
+    ("PeriodFormat write", lambda: PeriodFormat.STANDARD.write(_claims(Period)), "Period"),
+    (
+        "PeriodFormat is_writable",
+        lambda: PeriodFormat.STANDARD.is_writable(_claims(Period)),
+        "Period",
+    ),
+    (
+        "write_epoch_instant",
+        lambda: EpochSecondsFormat.STANDARD.write_epoch_instant(_claims(EpochInstant)),
+        "EpochInstant",
+    ),
+    (
+        "is_writable_epoch_instant",
+        lambda: EpochSecondsFormat.STANDARD.is_writable_epoch_instant(_claims(EpochInstant)),
+        "EpochInstant",
+    ),
+    (
+        "allow_leading_zeros",
+        lambda: EpochSecondsFormat(allow_leading_zeros=_CLAIMS_BOOL()),
+        "allow_leading_zeros",
+    ),
+    # An object of the type taken that claims one refused: an ``int`` that claims a ``bool``, a
+    # host's ``date`` or ``time`` that claims a ``datetime``. ``isinstance`` would refuse it, or
+    # read a time's offset by the method of a ``datetime``.
+    (
+        "Date field claims bool",
+        lambda: Date(_CLAIMS_BOOL_INT(2026), 1, 31),
+        _Answers(Date(2026, 1, 31)),
+    ),
+    (
+        "max_length claims bool",
+        lambda: DurationFormat(max_length=_CLAIMS_BOOL_INT(64)),
+        _Answers(DurationFormat.STANDARD),
+    ),
+    (
+        "write_int claims bool",
+        lambda: DurationFormat.STANDARD.write_int(_CLAIMS_BOOL_INT(10**9)),
+        _Answers("PT1S"),
+    ),
+    (
+        "from_date claims datetime",
+        lambda: Date.from_date(_claiming(host.date, host.datetime)(2026, 1, 31)),
+        _Answers(Date(2026, 1, 31)),
+    ),
+    (
+        "from_time claims datetime",
+        lambda: OffsetTime.from_time(
+            _claiming(host.time, host.datetime)(1, 2, tzinfo=_PLUS_ONE), zero_offset="known"
+        ),
+        _Answers(OffsetTime(1, 2, 0, offset_minutes=60)),
+    ),
 ]
 
 
 @pytest.mark.parametrize("told", _TOLD, ids=lambda told: told[0])
 def test_an_object_is_told_by_its_own_type_and_never_by_the_class_it_claims(
-    told: tuple[str, Callable[[], Any], str],
+    told: tuple[str, Callable[[], Any], Any],
 ) -> None:
     # ``isinstance`` would ask the object's ``__class__`` and take its word: then a ``bytes`` is
     # judged a text to write, and a stranger's attributes are read as a value's.
-    _, call, named = told
+    _, call, answer = told
     CALLED.clear()
-    with pytest.raises(TypeError, match=named):
-        call()
+    if type(answer) is _Answers:
+        assert call() == answer.value
+    else:
+        with pytest.raises(TypeError, match=answer):
+            call()
     assert CALLED == []
 
 
