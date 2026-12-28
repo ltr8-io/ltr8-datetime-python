@@ -78,11 +78,13 @@ def test_states_the_limits_and_the_conformance_counts() -> None:
     assert "| A duration | 64 | 512 |" in PROSE
     assert "| A period | 64 | 512 |" in PROSE
     assert "| A count of seconds | 64 | 512 |" in PROSE
-    assert "6,815 cases of 33 files" in PROSE
+    assert "6,932 cases of 34 files, written to version 3 of the case format" in PROSE
     assert "The port lacks no capability, and runs every case: the 511 of octets" in PROSE
     assert "the 27 of a lone surrogate" in PROSE
-    assert "the 1,451 of a count of seconds, 360 of them of `max_digits`" in PROSE
-    assert "the 29 that state fields of a value that no text holds" in PROSE
+    assert "the 1,481 of a count of seconds, 368 of them of `max_digits`" in PROSE
+    assert "the 312 that write a value, 117 of them under options and 114 refused" in PROSE
+    assert "36 state a value that no text holds" in PROSE
+    assert "the 178 that state a count among them" in PROSE
     # The figures are those the library holds.
     for kind in (DurationFormat, PeriodFormat, EpochSecondsFormat):
         assert kind(max_length=512).max_length == 512

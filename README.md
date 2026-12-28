@@ -331,18 +331,21 @@ out of its range and a `TypeError` where it is no `int`. A `bool` is no number.
 
 ## Conformance
 
-The tests read the project's conformance suite at the hub commit that `SUITE_PIN` names: 6,815
-cases of 33 files. The port lacks no capability, and runs every case: the 511 of octets, the 27 of a
-lone surrogate, which a `str` holds, the 1,451 of a count of seconds, 360 of them of `max_digits`,
-and the 29 that state fields of a value that no text holds, a year outside 0000 to 9999, a duration
-of more than 2^63 - 1 nanoseconds, a period of more than 32 bits of months, or an instant with a
-fraction of a second, which a write takes and refuses. Each case is asked of the format of no option
-and of one made with the case's options, through every read: to the value, to the fields, to a
-span's count, and of the text as given; of the read that answers `None`, of the one that answers
-whether, of a range of a larger text, of the text's UTF-8 as octets, of the write of the text as
-given, of the judgement of the value by the options through the write, and of every write. A wrong
-answer planted in a copy of the cases is shown to fail the reader, in each member that a case can
-state.
+The tests read the project's conformance suite at the hub commit that `SUITE_PIN` names: 6,932
+cases of 34 files, written to version 3 of the case format. The port lacks no capability, and runs
+every case: the 511 of octets, the 27 of a lone surrogate, which a `str` holds, the 1,481 of a count
+of seconds, 368 of them of `max_digits`, and the 312 that write a value, 117 of them under options
+and 114 refused. Of those refused, 36 state a value that no text holds, a year outside 0000 to 9999,
+a duration of more than 2^63 - 1 nanoseconds, a period of more than 32 bits of months, or an
+instant with a fraction of a second, which a write takes and refuses. Every refusal for a length is
+held to its count and its bound, the 178 that state a count among them. Each case is asked of the
+format of no option and of one made with the case's options, through every read: to the value, to
+the fields, to a span's count, and of the text as given; of the read that answers `None`, of the one
+that answers whether, of a range of a larger text, of the text's UTF-8 as octets, of the write of
+the text as given, of the judgement of the value by the options through the write, and of every
+write and its check. A wrong answer planted in a copy of the cases, or in the library's refusals, is
+shown to fail the reader, in each member that a case can state and in the kind of the refusal, and
+a judgement that leaves out an entry point or a count fails the case.
 
 ## The limits
 
