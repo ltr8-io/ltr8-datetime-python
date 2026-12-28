@@ -180,6 +180,43 @@ def test_judges_the_length_then_the_form_then_the_bounds() -> None:
     assert _refused(lambda: WIDE.read("9" * 512)) == ("MAX", None)
 
 
+def test_a_write_holds_a_count_to_the_range_its_read_holds() -> None:
+    # A write of no option is held to the default range, the years 0000 to 9999, as its read is.
+    fmt = EpochSecondsFormat.STANDARD
+    for count, broken in (
+        (LEAST - 1, "MIN"),
+        (GREATEST + 1, "MAX"),
+        (WIDEST, "MAX"),
+        (-WIDEST, "MIN"),
+        (WIDEST + 1, "MAX"),
+        (-WIDEST - 1, "MIN"),
+        (2**53 - 1, "MAX"),
+        (-(2**53 - 1), "MIN"),
+    ):
+        for write in (fmt.write, fmt.write_value):
+            assert _refused(lambda w=write, n=count: w(n)) == (broken, None), count
+        instant = EpochInstant(count * 10**9)
+        assert _refused(lambda i=instant: fmt.write_epoch_instant(i)) == (broken, None)
+        assert not fmt.is_writable(count)
+        assert not fmt.is_writable_value(count)
+        assert not fmt.is_writable_epoch_instant(instant)
+    assert fmt.write(LEAST) == str(LEAST)
+    assert fmt.write(GREATEST) == str(GREATEST)
+    # A bound set on a side replaces that side's default, for a write as for a read.
+    assert EpochSecondsFormat(max=WIDEST).write(GREATEST + 1) == "253402300800"
+    assert EpochSecondsFormat(min=-WIDEST).write(LEAST - 1) == "-62167219201"
+    upper = EpochSecondsFormat(exclusive_max=300_000_000_000)
+    assert upper.write(GREATEST + 1) == "253402300800"
+    assert _refused(lambda: upper.write(300_000_000_000)) == ("EXCLUSIVE_MAX", None)
+    assert _refused(lambda: upper.write(LEAST - 1)) == ("MIN", None)
+    # A write makes no leading zero, so a least length that a text reaches by its zeros alone
+    # refuses the write of the count it reads.
+    zeros = EpochSecondsFormat(allow_leading_zeros=True, min_length=3)
+    assert zeros.read("007") == 7
+    assert _refused(lambda: zeros.write(7)) == ("MIN_LENGTH", 3, 1)
+    assert zeros.write_str("007") == "007"
+
+
 def test_the_length_of_a_count_is_counted_at_every_size() -> None:
     fmt = EpochSecondsFormat(min_length=0, max_length=512, min=-WIDEST, max=WIDEST)
     for digits in range(1, 700):

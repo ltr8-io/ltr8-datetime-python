@@ -227,7 +227,10 @@ broken.
 - **A read holds the memory its README row states**, the same for a text of 12 octets as one of 10
   million, and nothing that `scripts/measure.py` searches for peaks more than 64 bytes higher than
   its dearest text (`test_costs.py`, each test). Each figure of the README's tables is held within
-  5% or 0.4 KB.
+  5% or 0.4 KB. A refused read of 100,000 octets, its quiet read and its check, of each format and
+  of the worst runs of digits, of a character of four octets and of each kind of ill-formed UTF-8,
+  make fewer than 1,000 calls, and none a character or a subpart
+  (`::test_a_refused_read_of_octets_makes_a_few_calls_and_none_a_character`).
 - **No pattern has a group, a look, a possessive run or a class of the host's, and none names a
   character beyond `~`** (`test_host.py::
   test_the_patterns_of_the_library_have_no_group_look_or_possessive_run`), and the guard finds each
@@ -287,7 +290,11 @@ broken.
   no exception; what a format writes it reads back to the same fields, and a write refuses where a
   read would; a check of fields is false of a date the calendar or a time the clock holds none of;
   a value function is called once, and None from it is a `TypeError`; octets are read in place and
-  let go (`test_format.py`, each test).
+  let go (`test_format.py`, each test). A write judges a writer's reason, `YEAR`, `MAGNITUDE`,
+  `MONTHS_RANGE` or `FRACTION`, before the lengths and every option
+  (`::test_a_writers_reason_is_judged_before_the_lengths_and_every_option`), and holds a count of
+  seconds to the range its read holds, the default range where no bound is set
+  (`test_epoch.py::test_a_write_holds_a_count_to_the_range_its_read_holds`).
 - **The bounds of a time are the time of day at UTC and of a date-time the instant**, and the
   options are judged in the contract's order (`test_options.py::
   test_a_time_bound_is_the_time_of_day_at_utc_and_a_date_time_bound_is_the_instant`,
