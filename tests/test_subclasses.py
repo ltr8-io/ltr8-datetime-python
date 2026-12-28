@@ -491,3 +491,86 @@ def test_a_value_is_equal_to_no_object_that_claims_its_class_and_has_no_order_wi
             with pytest.raises(TypeError, match="not supported"):
                 order(claiming, value)
     assert CALLED == []
+
+
+def _lying_delta_method(name: str) -> Callable[..., Any]:
+    def method(self: Any, *args: Any) -> Any:
+        CALLED.append(name)
+        return 7
+
+    return method
+
+
+# A ``timedelta`` subclass whose arithmetic, comparisons and fields all lie, and record each call.
+_LyingDelta: Any = type(
+    "LyingDelta",
+    (host.timedelta,),
+    {
+        **{
+            name: _lying_delta_method(name)
+            for name in (
+                "__floordiv__",
+                "__truediv__",
+                "__mod__",
+                "__divmod__",
+                "__mul__",
+                "__add__",
+                "__sub__",
+                "__neg__",
+                "__abs__",
+                "__bool__",
+                "__eq__",
+                "__lt__",
+                "__gt__",
+                "__hash__",
+                "total_seconds",
+            )
+        },
+        "days": property(_lying_delta_method("days")),
+        "seconds": property(_lying_delta_method("seconds")),
+        "microseconds": property(_lying_delta_method("microseconds")),
+    },
+)
+
+
+class _LyingZone(host.tzinfo):
+    """A caller's zone whose offset is a ``timedelta`` subclass that lies."""
+
+    def __init__(self, offset: host.timedelta) -> None:
+        self._offset = offset
+
+    def utcoffset(self, moment: object) -> host.timedelta:
+        return self._offset
+
+    def dst(self, moment: object) -> None:
+        return None
+
+    def tzname(self, moment: object) -> str:
+        return "lying"
+
+
+def test_a_timedelta_of_a_subclass_is_read_by_its_fields_and_none_of_its_methods() -> None:
+    CALLED.clear()
+    assert Duration.from_timedelta(_LyingDelta(seconds=1)) == Duration(10**9)
+    assert Duration.from_timedelta(_LyingDelta(days=-1, microseconds=1)).nanoseconds == (
+        -86_400 * 10**9 + 1000
+    )
+    # An offset a caller's zone answers, of a time, a date-time and an instant.
+    zone = _LyingZone(_LyingDelta(minutes=90))
+    assert OffsetTime.from_time(host.time(1, 2, 3, tzinfo=zone), zero_offset="known") == (
+        OffsetTime(1, 2, 3, offset_minutes=90)
+    )
+    moment = host.datetime(2026, 1, 31, 1, 2, 3, 4, tzinfo=zone)
+    assert OffsetDateTime.from_datetime(moment, zero_offset="known") == OffsetDateTime(
+        2026, 1, 31, 1, 2, 3, 4000, offset_minutes=90
+    )
+    assert EpochInstant.from_datetime(moment) == EpochInstant(
+        OffsetDateTime(2026, 1, 31, 1, 2, 3, 4000, offset_minutes=90).epoch_nanoseconds()
+    )
+    behind = host.datetime(2026, 1, 31, tzinfo=_LyingZone(_LyingDelta(minutes=-90)))
+    assert OffsetDateTime.from_datetime(behind, zero_offset="known").offset_minutes == -90
+    # An offset of no whole number of minutes is refused by its own fields too.
+    half = host.datetime(2026, 1, 31, tzinfo=_LyingZone(_LyingDelta(seconds=30)))
+    with pytest.raises(ValueError, match="whole number of minutes"):
+        OffsetDateTime.from_datetime(half, zero_offset="known")
+    assert CALLED == []

@@ -6,7 +6,6 @@ from typing import Any, Literal, Self, cast, final
 from ._calendar import civil_from_days, days_from_civil, days_in_month
 from ._scan import MAX_MONTHS, MAX_NANOSECONDS, MIN_MONTHS
 
-_MINUTE = host.timedelta(minutes=1)
 _NANOSECONDS_A_DAY = 86_400 * 10**9
 _NANOSECONDS_A_MINUTE = 60 * 10**9
 ZReading = Literal["rfc9557", "rfc3339"]
@@ -237,6 +236,19 @@ def _no_subclass(cls: type) -> None:
     raise TypeError(f"a {cls.__name__} cannot be subclassed")
 
 
+def micros_of(value: host.timedelta) -> int:
+    """
+    The microseconds of a host's ``timedelta``, of a subclass or not, as a plain ``int``: each
+    field read by the host's own descriptor, which a subclass cannot override, so that no
+    ``__floordiv__``, ``__mod__`` or other method of a subclass is called. A caller's ``tzinfo``
+    may answer a subclass.
+    """
+    days: int = host.timedelta.days.__get__(value)
+    seconds: int = host.timedelta.seconds.__get__(value)
+    micros: int = host.timedelta.microseconds.__get__(value)
+    return (days * 86_400 + seconds) * 1_000_000 + micros
+
+
 def _host_offset(value: host.time | host.datetime) -> int:
     """The offset of a host's time or date-time in minutes, which it must have and hold whole."""
     # By the host's own method, which a subclass cannot override.
@@ -247,9 +259,10 @@ def _host_offset(value: host.time | host.datetime) -> int:
     )
     if offset is None:
         raise ValueError("the value has no offset, and the library's values all have one")
-    if offset % _MINUTE:
+    minutes, rest = divmod(micros_of(offset), 60_000_000)
+    if rest:
         raise ValueError("the offset is not a whole number of minutes")
-    return offset // _MINUTE
+    return minutes
 
 
 def _host_zone(offset_minutes: int) -> host.timezone:
@@ -998,7 +1011,7 @@ class Duration:
         """
         if not issubclass(type(value), host.timedelta):
             raise TypeError(f"a datetime.timedelta is wanted, not a {type(value).__name__}")
-        return cls(value // host.timedelta(microseconds=1) * 1000)
+        return cls(micros_of(value) * 1000)
 
     def to_timedelta(self) -> host.timedelta:
         """
@@ -1217,8 +1230,8 @@ class EpochInstant:
             + host.datetime.minute.__get__(value) * 60
             + host.datetime.second.__get__(value)
         )
-        micros = (seconds * 1_000_000 + host.datetime.microsecond.__get__(value)) - offset // (
-            host.timedelta(microseconds=1)
+        micros = (seconds * 1_000_000 + host.datetime.microsecond.__get__(value)) - micros_of(
+            offset
         )
         return cls._of(micros * 1000)
 

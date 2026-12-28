@@ -84,6 +84,11 @@ What it fixes of 1.0.0's answers:
   methods were then called, so that `==` and the order of a value with it raised `AttributeError`
   or answered as the object's attributes said. Each is now the library's `TypeError`; a value is
   equal to no such object, and has no order with one.
+- A `timedelta` of a subclass is read by its fields alone: `Duration.from_timedelta`, and the
+  offset that a caller's `tzinfo` answers to `from_time` and `from_datetime`. In 1.0.0 the
+  subclass's own `__floordiv__` and `__mod__` were called, so that one whose `__floordiv__`
+  answered 7 gave `Duration(7000)` for a second, and an offset of such a subclass was the minutes
+  its methods answered. `EpochInstant.from_datetime` reads the offset so too.
 
 The values' other members, `compare_times` and `compare_date_times`, the refusals but for the
 `count` of a constraint, their reasons, constraints and limits are unchanged but for the fixes
