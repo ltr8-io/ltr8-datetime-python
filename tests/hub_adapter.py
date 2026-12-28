@@ -482,7 +482,7 @@ def _read_again(options: Options) -> Options:
     }
 
 
-def _digit_run(option: str, text: str) -> int | None:
+def _digit_run(option: str, text: str, options: Options | None) -> int | None:
     return len(text.removeprefix("-")) if option == "max_digits" else None
 
 
