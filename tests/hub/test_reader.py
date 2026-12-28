@@ -9,7 +9,9 @@ One file in every Python port, the same bytes in each (``__init__.py``).
 """
 
 import copy
+import itertools
 import re
+import time
 from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import replace
@@ -37,6 +39,7 @@ from .suite import (
     Plant,
     PortRefusal,
     Source,
+    Write,
     _held_faults,
     _words_faults,
     altered_text,
@@ -53,6 +56,7 @@ from .suite import (
     leak_faults,
     lifted_options,
     marks,
+    notes,
     open_hub,
     partner_of,
     partners_of,
@@ -859,7 +863,8 @@ def test_each_section_of_the_readme_is_read_or_stated(tmp_path: Path) -> None:
     line = run(_hub(tmp_path, counts=FIGURES))
     assert "the section The names of digits is asked through digit_name 2 times" in line.notes
     claimed = [n for n in line.notes if n.startswith("NOT HELD: ")]
-    assert claimed[0].startswith("NOT HELD: 3 sections of the README are claimed to ask")
+    assert claimed[0].startswith("NOT HELD: 4 claims of the adapter and objects the run read")
+    assert "NOT HELD: count: write: 2 values declined by the adapter" in claimed
     assert line.notes[: len(claimed)] == claimed
     assert "NOT HELD: the section The reasons: its table of the reasons, read and held to the" in (
         "\n".join(claimed)
@@ -1176,6 +1181,83 @@ def test_the_walk_reaches_a_depth_of_eight_and_no_further() -> None:
     nine = [made_up._nested("secret", 9)]
     assert any(held == "secret" for _, held in held_objects(eight[0], "args[3]"))
     assert not any(held == "secret" for _, held in held_objects(nine[0], "args[3]"))
+
+
+def test_a_range_is_three_integers_and_a_long_container_is_read_in_part() -> None:
+    """A ``range`` is read as its ``start``, ``stop`` and ``step`` and spells no run, however
+    long; a container past the bound is read to its first 4,096 items, and noted by where."""
+    given = Input(
+        (("123", "the whole text"),),
+        frozenset(),
+        "{}",
+        frozenset(),
+        runs=frozenset({b"123"}),
+        code_points=frozenset({(49, 50, 51)}),
+    )
+    TALLY.cut = Counter()
+    started = time.monotonic()
+    assert _held_faults("args[3]", range(-(2**63), 2**63), given, False) == []
+    assert _held_faults("args[3]", range(49, 52), given, False) == []
+    assert time.monotonic() - started < 1
+    assert not TALLY.cut
+    assert _held_faults("args[3]", [49, 50, 51], given, False) != []
+    long = [0] * 4096 + [49, 50, 51]
+    assert _held_faults("args[3]", long, given, False) == []
+    assert TALLY.cut == Counter({"a list at args[3]": 1})
+    assert _held_faults("args[3]", [0] * 4093 + [49, 50, 51], given, False) != []
+    assert TALLY.cut == Counter({"a list at args[3]": 1})
+    assert [at for at, _ in held_objects(range(49, 52), "r")] == [
+        "r",
+        "r.start",
+        "r.stop",
+        "r.step",
+    ]
+    assert len(list(held_objects([0] * 5000, "a"))) == 1 + 4096
+
+
+def test_a_container_read_in_part_is_noted_as_not_held(tmp_path: Path) -> None:
+    """Each container the walk read in part is listed under the heading of what is not held, by
+    where, with the times."""
+    hub = _hub(tmp_path)
+    line = run(hub, figures=False)
+    TALLY.cut = Counter({"a list at args[3]": 2})
+    assert (
+        "NOT HELD: a list at args[3] held more than 4096 items, and was read to them, 2 times"
+        in notes(hub, line)
+    )
+    TALLY.cut = Counter()
+
+
+def test_a_write_the_adapter_declines_is_noted_by_its_format(tmp_path: Path) -> None:
+    """A value a write's ``args`` declines is the adapter's claim that the host type cannot hold
+    it: the run's notes give, under the heading of what is not held, the count of the values each
+    format's write declined, each time a value is written, and nothing of a write that declines
+    none."""
+    declining = Write(
+        "write_value", lambda f, h: None if f["n"] > 2 else (f["n"],), "is_writable_value"
+    )
+    count = adapter(tmp_path).formats["count"]
+    writes = (count.writes[0], declining)
+    hub = _hub(tmp_path, formats=_formats(tmp_path, "count", writes=writes))
+    line = run(hub, figures=False)
+    declined = [n for n in line.notes if "declined by the adapter" in n]
+    assert declined == [
+        "NOT HELD: count: write: 1 values declined by the adapter",
+        "NOT HELD: count: write_value: 14 values declined by the adapter",
+    ]
+    first = list(itertools.takewhile(lambda n: n.startswith("NOT HELD: "), line.notes))
+    assert declined[0] in first
+
+    def unmade(options: Any, callers: Any) -> Any:
+        raise TypeError("no format")
+
+    unasked = _formats(tmp_path, "count", writes=writes, make=unmade)
+    faulted = run(_hub(tmp_path, formats=unasked), figures=False)
+    assert not [n for n in faulted.notes if "declined by the adapter" in n]
+    plain = run(_hub(tmp_path), figures=False)
+    assert [n for n in plain.notes if "declined by the adapter" in n] == [
+        "NOT HELD: count: write: 2 values declined by the adapter"
+    ]
 
 
 def test_the_source_of_a_range_of_octets_holds_its_surroundings_and_its_buffer(

@@ -104,30 +104,36 @@ by another hold fails (``test_each_plant_fails_by_the_hold_that_catches_it``):
     ``why-`` and ``unnamed-`` plants).
 
 Each hold the contract's "A reader's own tests" lists is proved in ``test_reader.py``, by a test
-whose name says it. 231 mutants of the holds were run, each alone, against ``test_reader.py``
-alone, and 230 were killed. The one that survives is equivalent: it holds no ``str`` or ``bytes``
+whose name says it. 243 mutants of the holds were run, each alone, against ``test_reader.py``
+alone, and 242 were killed. The one that survives is equivalent: it holds no ``str`` or ``bytes``
 by identity, and a ``str`` or ``bytes`` of three or more is found by its words or its octets in any
 case, while one shorter is not held on purpose. Of the five mutants of ``hub_tests.py`` among them,
 run also against a port's ``tests/test_hub_suite.py``, four survive there: three weaken an
 assertion of ``_held_by`` and so pass a correct reader, and one counts a difference once where
-ltr8-datetime lists none; ``test_reader.py`` kills each.
+the port lists none; ``test_reader.py`` kills each.
 
 What the reader does not hold, its stated limits:
 
 - A string of the input is found in a refusal by substring alone, and only where it is of three
   code points or more; a character outside printable ASCII is found alone, and with its escape as
-  ``ascii`` writes it. A shorter string is not looked for whole: 207 refused cases of
-  ltr8-datetime's suite at its pin have a text of one or two code points, which a refusal may
-  hold whole and pass where it is ASCII. Nor is a string spelt another way found: its octets in
+  ``ascii`` writes it. A shorter string is not looked for whole: a refused case whose text is of
+  one or two code points may be held whole by its refusal and pass where it is ASCII; a port's
+  ``CLAUDE.md`` gives how many its suite has. Nor is a string spelt another way found: its octets in
   hexadecimal, its characters reversed, or the one ASCII character at the fault, as a message's
   "unexpected 'x'". Octets are found as an object of octets or an ordered run of integers, and not
   spelt in a string.
 - An unordered container (a set, a mapping's keys) is held item by item, and is not read as a run
   of integers; an iterator and a generator are not walked, since reading one changes it; a weak
-  reference is not followed; and the walk stops at a depth of eight.
+  reference is not followed; and the walk stops at a depth of eight. Of a container it reads the
+  first 4,096 items (``_BOUND``), and the run's notes list, under ``NOT HELD:``, each container
+  held past it, by where; a ``range`` is read as its ``start``, ``stop`` and ``step``.
 - A section of the README the adapter states as a string is a claim that it asks a port nothing,
   which no reader can hold: the run's notes list each under ``NOT HELD:``, first, for the port's
   assessor to read against the README.
+- A write whose ``args`` answers None for a value is the adapter's claim that the write's host
+  type cannot hold it, and the count of the case files takes the same claim: the run's notes give,
+  under ``NOT HELD:``, the values each format's write declined, for the port's assessor to read
+  against the hub's capability declarations.
 - A string of the input that is the decimal text of a figure the refusal carries as data (its
   bound, its count) or of a figure the README states for its limit or its length is not held: the
   message may write its bound. The string must equal that text whole.
@@ -2057,6 +2063,10 @@ class _Tally:
         self.on = True
         self.methods: set[str] = set()
         self.plant: Plant | None = None
+        # Of each format and write, the values the adapter's ``args`` declined.
+        self.declined: Counter[str] = Counter()
+        # Of each container a refusal holds past ``_BOUND`` items, by where: the times.
+        self.cut: Counter[str] = Counter()
 
     def note(self, name: str) -> None:
         if self.on:
@@ -2555,17 +2565,22 @@ def _parts_of(value: Any) -> Iterator[tuple[str, Any]]:
     ``partial``'s function and arguments, a bound method's ``__self__``, the fields of a
     dataclass, and the attributes and slots of any other object. An iterator is not walked, since
     reading it would change it, and nor is a weak reference."""
+    if isinstance(value, range):
+        yield ".start", value.start
+        yield ".stop", value.stop
+        yield ".step", value.step
+        return
     if isinstance(value, Mapping):
-        for at, (key, item) in enumerate(value.items()):
+        for at, (key, item) in enumerate(itertools.islice(value.items(), _BOUND)):
             yield f"[key {at}]", key
             yield f"[{key!a}]", item
         return
     if isinstance(value, Sequence) and not isinstance(value, _TEXTS):
-        for at, item in enumerate(value):
+        for at, item in enumerate(itertools.islice(value, _BOUND)):
             yield f"[{at}]", item
         return
     if isinstance(value, Set):
-        for item in sorted(value, key=repr):
+        for item in sorted(itertools.islice(value, _BOUND), key=repr):
             yield "[an item]", item
         return
     if isinstance(value, partial):
@@ -2602,10 +2617,24 @@ def _parts_of(value: Any) -> Iterator[tuple[str, Any]]:
             yield f".{name}", read.value
 
 
+_BOUND = 4096
+"""The items of a container the walk reads: the first 4,096, well past what any refusal's ``args``
+holds. A container longer than it is noted (``TALLY.cut``), and a ``range`` is read as its
+``start``, ``stop`` and ``step``."""
+
+
+def _cut_short(value: Any) -> int | None:
+    """The length of a container the walk reads to its first ``_BOUND`` items alone."""
+    if isinstance(value, (range, *_TEXTS)) or not isinstance(value, (Sequence, Set, Mapping)):
+        return None
+    length = outcome_of(partial(len, value))
+    return length.value if length.ok and length.value > _BOUND else None
+
+
 def held_objects(value: Any, where: str) -> Iterator[tuple[str, Any]]:
     """Every object reachable from ``value``, by where it is held, each once, to a depth of
     eight: into sequences, sets, mappings, dataclasses and other objects, short of the host's
-    modules, classes, functions and exceptions."""
+    modules, classes, functions and exceptions; of a container, its first ``_BOUND`` items."""
     seen: set[int] = set()
     stack: list[tuple[str, Any, int]] = [(where, value, 0)]
     while stack:
@@ -2613,6 +2642,8 @@ def held_objects(value: Any, where: str) -> Iterator[tuple[str, Any]]:
         if id(held) in seen and not isinstance(held, _SCALARS):
             continue
         seen.add(id(held))
+        if _cut_short(held) is not None:
+            TALLY.cut[f"a {type(held).__name__} at {at}"] += 1
         yield at, held
         if depth < _DEPTH:
             stack += [(at + part, item, depth + 1) for part, item in _parts_of(held)][::-1]
@@ -2635,11 +2666,14 @@ def _octets_of(value: Any) -> bytes | None:
 
 
 def _items_of(value: Any) -> list[Any] | None:
-    """The items of an ordered container that is no text: a ``list``, a ``tuple``, a ``deque``, a
-    ``range``, an ``array`` and any other ``Sequence``; None of any other. A set has no order, so
-    it spells no run, and its items are held one by one."""
+    """The first ``_BOUND`` items of an ordered container that is no text: a ``list``, a
+    ``tuple``, a ``deque``, an ``array`` and any other ``Sequence``; None of any other. A set has
+    no order, so it spells no run, and its items are held one by one; a ``range`` is three
+    integers, and spells no run."""
+    if isinstance(value, range):
+        return None
     if isinstance(value, Sequence) and not isinstance(value, _TEXTS):
-        read = outcome_of(lambda: list(value))
+        read = outcome_of(lambda: list(itertools.islice(value, _BOUND)))
         return read.value if read.ok else None
     return None
 
@@ -3348,6 +3382,11 @@ def judge_writes(
     text ``expected`` or to its refusal."""
     suffix = " again" if again else ""
     verdict_alone = WRITE_REASONS in hub.adapter.declared
+    if writers:
+        fname = next(k for k, v in hub.adapter.formats.items() if v is fa)
+        for entry in fa.writes:
+            if entry.args(fields, held) is None:
+                TALLY.declined[f"{fname}: {entry.name}"] += 1
     for asked in writers:
         for entry in fa.writes:
             args = entry.args(fields, held)
@@ -4108,6 +4147,8 @@ def run(hub: Hub, figures: bool = True, whole: bool = True) -> Line:
     line.files = len(hub.families)
     TALLY.run = Counter()
     TALLY.methods = set()
+    TALLY.declined = Counter()
+    TALLY.cut = Counter()
     for family in hub.families:
         line.faults += [f"{family.name}: {fault}" for fault in family.faults]
         for case in family.cases:
@@ -4219,18 +4260,33 @@ def export_faults(hub: Hub, line: Line) -> list[str]:
 
 
 def notes(hub: Hub, line: Line) -> list[str]:
-    """What the adapter leaves unset or unasked, each a line a reader of the run can check. The
-    sections the adapter claims ask a port nothing come first, under a heading of their own: no
-    reader can hold that claim, and the port's assessor reads each against the hub's README."""
+    """What the adapter leaves unset or unasked, each a line a reader of the run can check. First,
+    under a heading of their own, what no reader can hold, for the port's assessor to read against
+    the hub's README and its capability declarations: the sections the adapter claims ask a port
+    nothing, the values each write's ``args`` declined, and each container a refusal held that the
+    walk read in part."""
     out: list[str] = []
     adapter = hub.adapter
-    claimed = sorted((h, s) for h, s in adapter.sections.items() if isinstance(s, str))
+    claimed = [
+        f"NOT HELD: the section {heading}: {why}"
+        for heading, why in sorted(adapter.sections.items())
+        if isinstance(why, str)
+    ]
+    claimed += [
+        f"NOT HELD: {name}: {n} values declined by the adapter"
+        for name, n in sorted(TALLY.declined.items())
+    ]
+    claimed += [
+        f"NOT HELD: {where} held more than {_BOUND} items, and was read to them, {n} times"
+        for where, n in sorted(TALLY.cut.items())
+    ]
     if claimed:
         out.append(
-            f"NOT HELD: {len(claimed)} sections of the README are claimed to ask a port nothing;"
-            " no reader can hold the claim, and an assessor reads each against the README:"
+            f"NOT HELD: {len(claimed)} claims of the adapter and objects the run read in part;"
+            " no reader can hold them, and an assessor reads each against the hub's README and"
+            " its capability declarations:"
         )
-        out += [f"NOT HELD: the section {heading}: {why}" for heading, why in claimed]
+        out += claimed
     for name, why in sorted(adapter.declared.items()):
         out.append(f"declared {name}: {why}")
     for fname, fa in sorted(adapter.formats.items()):

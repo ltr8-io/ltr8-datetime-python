@@ -185,7 +185,12 @@ broken.
   A case is never changed to fit the port. The ten cases of a length, `fraction_digits` or
   `max_digits` below 0 are run, and each is refused. A refusal is compared exactly, its kind, its
   reason or constraint, its index, its count and its bound, of a read and of a write, and holds
-  nothing of the caller's text, its surroundings in a range, or its octets.
+  nothing of the caller's text, its surroundings in a range, or its octets. A text of one or two
+  code points is not looked for whole, and 207 refused cases of the suite at `SUITE_PIN` have one.
+  The run's notes list first, under `NOT HELD:`, what the adapter claims and no reader can hold:
+  the sections stated as asking a port nothing, and the values each write declines, which are of
+  a year past 9999 or a span past its range for `write`, and of a fraction of a second for the
+  epoch's `write` and `write_value`.
 - **A suite that is not fetched, or is of another commit, fails** and never skips
   (`::test_a_checkout_at_another_commit_or_none_is_a_fault` and
   `::test_the_environment_names_a_checkout_held_to_the_pin`). Each plant the hub's tool makes, and
