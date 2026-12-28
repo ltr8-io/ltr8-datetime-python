@@ -1173,12 +1173,18 @@ class Period:
 _NANOSECONDS = 10**9
 
 
+_REPR_BITS = 2048
+
+
 @final
 class EpochInstant:
     """
     An instant, a signed count of nanoseconds from 1970-01-01T00:00:00Z, leap seconds not counted,
     as POSIX counts them: what ``EpochSecondsFormat.read_epoch_instant`` answers. The count is an
     ``int`` of any size. It is immutable and hashable, and ``==`` and the order are the count's.
+    Its ``repr`` is ``EpochInstant(count)`` for a count of 2048 bits at the most, which evaluates to
+    it, and past them names the count's size alone, so that it never meets the host's limit on the
+    digits of an ``int``.
 
     The standard library's ``datetime.datetime`` begins at year 1 and holds six places of a
     second, and a count of seconds reaches past both, so the library has a type of its own:
@@ -1270,7 +1276,15 @@ class EpochInstant:
         return self._nanoseconds % _NANOSECONDS
 
     def __repr__(self) -> str:
-        return f"EpochInstant({self._nanoseconds})"
+        # Shown by its digits to 2048 bits, which are 617 digits at the most: below 640, the least
+        # limit ``sys.set_int_max_str_digits`` takes, so that no ``repr`` raises the host's
+        # ``ValueError``. Past it, by the count's size alone, which no reader evaluates.
+        count = self._nanoseconds
+        bits = int.bit_length(count)
+        if bits <= _REPR_BITS:
+            return f"EpochInstant({int.__repr__(count)})"
+        sign = "a negative" if count < 0 else "an"
+        return f"EpochInstant(<{sign} int of {bits} bits>)"
 
     def __eq__(self, other: object) -> bool:
         if type(other) is not EpochInstant:

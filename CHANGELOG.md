@@ -59,7 +59,9 @@ What it gains:
   `WriteRefusal` have a method of their own, `max_digits`, handed the bound and the index of the
   first digit past it.
 - `EpochInstant`, an instant of a count of nanoseconds from the epoch of any size, with
-  `epoch_seconds`, `nanosecond`, `to_datetime` and `from_datetime`; and
+  `epoch_seconds`, `nanosecond`, `to_datetime` and `from_datetime`, and a `repr` that shows the
+  count to 2048 bits and past them its size alone, so that it never meets the host's limit on the
+  digits of an `int`; and
   `OffsetDateTime.from_epoch_seconds`, the date-time of a count at the unknown offset.
 - The type `Octets`.
 - `count` of `DateTimeConstraintError` and `SpanConstraintError`, the code points of the text
