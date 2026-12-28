@@ -1,7 +1,8 @@
 """
 What a read costs, as the README states it: each text of its tables is the one that
 ``scripts/measure.py`` builds, and the memory of its read is held to the figure of its row. No test
-holds a clock, so the times are the README's own.
+holds a clock, so the times are the README's own; the calls a refused read of octets makes are held
+in their place.
 """
 
 import gc
@@ -15,6 +16,14 @@ from typing import Any
 
 import pytest
 
+from ltr8.datetime import (
+    DateFormat,
+    DateTimeFormat,
+    DurationFormat,
+    EpochSecondsFormat,
+    PeriodFormat,
+    TimeFormat,
+)
 from tests.test_readme import README
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -153,3 +162,62 @@ def test_a_value_kept_holds_no_room_for_the_zeros_that_its_text_began_with() -> 
     ):
         # A block of the reader's is a small int or a tuple, 72 bytes at the most.
         assert _largest_block_of_the_reader(read, padded) <= 128, (plain, padded)
+
+
+# A valid head of each format, after which the worst run of octets follows: a span and a count of
+# seconds count every code point of a range refused for its length, and a time scans its fraction.
+_HEADS: dict[str, tuple[Any, bytes]] = {
+    "date": (DateFormat.STANDARD, b"2026-01-01"),
+    "time": (TimeFormat.STANDARD, b"12:00:00."),
+    "date-time": (DateTimeFormat.STANDARD, b"2026-01-01T12:00:00."),
+    "duration": (DurationFormat.STANDARD, b"PT1"),
+    "duration at 512": (DurationFormat(max_length=512), b"PT1"),
+    "period": (PeriodFormat.STANDARD, b"P1"),
+    "epoch-seconds": (EpochSecondsFormat.STANDARD, b"1"),
+    "epoch-seconds at 512": (EpochSecondsFormat(max_length=512), b"1"),
+}
+# Each run is of one unit: digits, a character of four octets, and each kind of ill-formed subpart,
+# a lone FF, a cut E2 82, an encoded surrogate, an octet past U+10FFFF and an overlong.
+_UNITS = {
+    "digits": b"7",
+    "U+1F600": b"\xf0\x9f\x98\x80",
+    "FF": b"\xff",
+    "E2 82": b"\xe2\x82",
+    "ED A0 80": b"\xed\xa0\x80",
+    "F4 90 80 80": b"\xf4\x90\x80\x80",
+    "C0 AF": b"\xc0\xaf",
+    "a FF": b"a\xff",
+}
+
+
+def _calls_of_a_refused_read(read: Any, octets: Any) -> int:
+    """The calls a refused read makes, of Python's functions and of the host's."""
+    made = 0
+
+    def count(frame: Any, event: str, arg: object) -> None:
+        nonlocal made
+        if event in {"call", "c_call"}:
+            made += 1
+
+    sys.setprofile(count)
+    try:
+        try:
+            answer = read(octets)
+        except ValueError:
+            answer = None
+    finally:
+        sys.setprofile(None)
+    assert answer is None or answer is False, "the octets were read"
+    return made
+
+
+@pytest.mark.parametrize("form", _HEADS)
+def test_a_refused_read_of_octets_makes_a_few_calls_and_none_a_character(form: str) -> None:
+    fmt, head = _HEADS[form]
+    for unit, octets in _UNITS.items():
+        text = head + octets * ((100_000 - len(head)) // len(octets))
+        for holder in (text, bytearray(text)):
+            # About 150 at the most today, for 100,000 octets: one a character or a subpart would
+            # be tens of thousands.
+            for read in (fmt.read, fmt.try_read, fmt.is_valid):
+                assert _calls_of_a_refused_read(read, holder) < 1_000, (form, unit, read)

@@ -579,3 +579,121 @@ def test_a_length_refusal_counts_code_points_of_a_read_and_of_a_write() -> None:
         error = caught.value
         assert (error.constraint, error.bound, error.count) == (constraint, bound, count)
         assert error.args[1:] == (constraint, bound, count)
+
+
+def _leaks(error: BaseException, secret: str) -> list[str]:
+    """Each place of the error, and of every error chained to it, that holds the secret."""
+    found = []
+    seen: list[BaseException] = []
+    chained: BaseException | None = error
+    while chained is not None and all(chained is not other for other in seen):
+        seen.append(chained)
+        places = {
+            "str": str(chained),
+            "repr": repr(chained),
+            "args": repr(chained.args),
+            "attributes": repr(getattr(chained, "__dict__", {})),
+            "notes": repr(getattr(chained, "__notes__", [])),
+            "the traceback's text": "".join(traceback.format_exception_only(chained)),
+            # Protocol 0 writes an int's digits and a str's characters as they are.
+            "pickle": pickle.dumps(chained, protocol=0).decode("latin-1"),
+        }
+        found += [
+            f"{place} of {type(chained).__name__}"
+            for place, held in places.items()
+            if secret in held
+        ]
+        chained = chained.__cause__ or chained.__context__
+    return found
+
+
+class Planted(ValueError):
+    """An error of the test's own, made to leak, which pickles as the library's do."""
+
+
+def test_the_check_of_a_leak_finds_one_planted_in_each_place() -> None:
+    secret = "SECRETx"
+    in_message = Planted(f"the text {secret} is refused")
+    in_args = Planted("refused", secret)
+    in_attribute = Planted("refused")
+    in_attribute.text = secret  # type: ignore[attr-defined]
+    in_notes = Planted("refused")
+    in_notes.add_note(secret)
+    in_cause = Planted("refused")
+    in_cause.__cause__ = UnicodeDecodeError("utf-8", secret.encode(), 0, 1, "invalid")
+    in_context = Planted("refused")
+    in_context.__context__ = KeyError(secret)
+    digits = Planted("refused", 1_234_567_891)
+    for planted in (in_message, in_args, in_attribute, in_notes, in_cause, in_context):
+        assert _leaks(planted, secret), planted
+    assert _leaks(digits, "1234567891")
+    assert not _leaks(Planted("refused", "MONTH", 5), secret)
+
+
+def test_no_refusal_holds_any_kind_of_text_a_caller_gives() -> None:
+    class Loud(str):
+        __slots__ = ()
+
+    refused: list[tuple[Any, str]] = [
+        (DateFormat.STANDARD, "2026-01-0SECRETx"),
+        (TimeFormat.STANDARD, "12:00:0SECRETx"),
+        (DateTimeFormat.STANDARD, "2026-01-01T12:00:0SECRETx"),
+        (DurationFormat.STANDARD, "PTSECRETx"),
+        (DurationFormat(max_length=3), "PT1SECRETx"),
+        (PeriodFormat.STANDARD, "PSECRETx"),
+        (PeriodFormat(min_length=50), "P1SECRETx"),
+        (library.EpochSecondsFormat.STANDARD, "1SECRETx"),
+        (library.EpochSecondsFormat(max_length=3), "SECRETx9"),
+    ]
+    checked = 0
+    for fmt, text in refused:
+        octets = text.encode()
+        wider = f"{SECRET}{text}{SECRET}"
+        holders: list[tuple[Any, ...]] = [
+            (text,),
+            (Loud(text),),
+            (octets,),
+            (bytearray(octets),),
+            (memoryview(octets),),
+            (wider, len(SECRET), len(SECRET) + len(text)),
+            (wider.encode(), len(SECRET), len(SECRET) + len(text)),
+        ]
+        for given in holders:
+            with pytest.raises(ValueError) as raised:  # noqa: PT011
+                fmt.read(*given)
+            assert _leaks(raised.value, SECRET) == [], (fmt, given)
+            checked += 1
+        with pytest.raises(ValueError) as raised:  # noqa: PT011
+            fmt.write_str(text)
+        assert _leaks(raised.value, SECRET) == [], (fmt, text)
+        checked += 1
+    # A value refused by a write, whose digits would be in the text it would have written.
+    writes: list[tuple[Callable[[], object], str]] = [
+        (lambda: DurationFormat(max_length=3).write(Duration(4_444_444_444_444)), "4444"),
+        (lambda: PeriodFormat.STANDARD.write_int(2**40), "1099511627776"),
+        (lambda: PeriodFormat(max=Period(5)).write(Period(987_654)), "987654"),
+        (
+            lambda: DateTimeFormat.STANDARD.write_value(12_345, 1, 1, 0, 0, 0, 0, 0, False),
+            "12345",
+        ),
+        (
+            lambda: TimeFormat(fraction_digits=0).write(
+                OffsetTime(12, 0, 0, 777_777_777, offset_minutes=0)
+            ),
+            "777777777",
+        ),
+        (lambda: library.EpochSecondsFormat(max=5).write(1_234_567_891), "1234567891"),
+        (lambda: library.EpochSecondsFormat(max_digits=3).write(1_234_567_891), "1234567891"),
+        (
+            lambda: library.EpochSecondsFormat.STANDARD.write_epoch_instant(
+                library.EpochInstant(1_234_567_891 * 10**9 + 1)
+            ),
+            "1234567891",
+        ),
+    ]
+    for write, secret in writes:
+        with pytest.raises(ValueError) as raised:  # noqa: PT011
+            write()
+        assert _leaks(raised.value, secret) == [], secret
+        checked += 1
+    assert checked == 9 * 8 + 8

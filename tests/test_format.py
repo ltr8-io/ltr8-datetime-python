@@ -10,6 +10,7 @@ import sys
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
 from types import FrameType
 from typing import Any, get_type_hints
@@ -500,6 +501,62 @@ def test_a_write_judges_the_fields_and_the_text_before_the_options() -> None:
         duration.write_int(True)
     with pytest.raises(TypeError):
         duration.write(Period(1))  # type: ignore[arg-type]
+
+
+def test_a_writers_reason_is_judged_before_the_lengths_and_every_option() -> None:
+    refusal = Refusal()
+    # Each text, were one written, would break the option beside it: 2^63 nanoseconds are
+    # PT2562047H47M16.854775808S, of 26 code points, and 2^31 months P178956970Y8M, of 13.
+    shorter = DurationFormat(max_length=5, write_refusal=refusal)
+    longer = DurationFormat(min_length=30, write_refusal=refusal)
+    durations: list[tuple[DurationFormat, int]] = [
+        (shorter, 2**63),
+        (shorter, -(2**63)),
+        (longer, 2**63),
+    ]
+    for duration, nanoseconds in durations:
+        assert _caught(partial(duration.write_int, nanoseconds)) == (
+            "unwritable",
+            duration,
+            "MAGNITUDE",
+        )
+        assert not duration.is_writable_int(nanoseconds)
+    period = PeriodFormat(max_length=12, write_refusal=refusal)
+    for months in (2**31, -(2**31) - 1):
+        assert _caught(partial(period.write_int, months)) == ("unwritable", period, "MONTHS_RANGE")
+        assert not period.is_writable_int(months)
+    date = DateFormat(max=Date(2026, 12, 31), write_refusal=refusal)
+    assert _caught(lambda: date.write_value(10_000, 1, 1)) == ("unwritable", date, "YEAR")
+    late = DateTimeFormat(
+        max=OffsetDateTime(2026, 12, 31, 23, 59, 59, offset_minutes=0), write_refusal=refusal
+    )
+    early = DateTimeFormat(
+        min=OffsetDateTime(2026, 1, 1, 0, 0, 0, offset_minutes=0), write_refusal=refusal
+    )
+    date_times: list[tuple[DateTimeFormat, tuple[int, int, int, int, int, int, int, int, bool]]] = [
+        (late, (10_000, 1, 1, 0, 0, 0, 0, 0, False)),
+        (early, (-1, 12, 31, 23, 59, 59, 0, 0, False)),
+    ]
+    for date_time, fields in date_times:
+        assert _caught(partial(date_time.write_value, *fields)) == ("unwritable", date_time, "YEAR")
+        assert not date_time.is_writable_value(*fields)
+    # A fraction of a second, before a length, max_digits and the default range, which ends at
+    # 253402300799.
+    counts = [
+        EpochSecondsFormat(min_length=30, write_refusal=refusal),
+        EpochSecondsFormat(max_digits=1, write_refusal=refusal),
+        EpochSecondsFormat(write_refusal=refusal),
+    ]
+    for count in counts:
+        for nanoseconds in (1_700_000_000 * 10**9 + 1, 253_402_300_800 * 10**9 + 500_000_000):
+            instant = EpochInstant(nanoseconds)
+            assert _caught(partial(count.write_epoch_instant, instant)) == (
+                "unwritable",
+                count,
+                "FRACTION",
+            )
+            assert not count.is_writable_epoch_instant(instant)
+    assert refusal.calls == 14
 
 
 def test_the_librarys_refusals_hold_nothing_of_what_they_are_handed() -> None:
