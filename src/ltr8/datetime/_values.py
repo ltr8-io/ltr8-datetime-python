@@ -1,69 +1,125 @@
 """The five values: a date, a time with its offset, a date-time, a duration and a period."""
 
 import datetime as host
-import sys
-from typing import Any, Literal, Self, final
+from typing import Any, Literal, Self, cast, final
 
-from ltr8.unicode_units import is_longer_than_code_points, is_shorter_than_code_points
+from ._calendar import civil_from_days, days_from_civil, days_in_month
+from ._scan import MAX_MONTHS, MAX_NANOSECONDS, MIN_MONTHS
 
-from ._calendar import days_from_civil, days_in_month
-from ._errors import DateTimeParserError, SpanParserError, span_constraint
-from ._scan import (
-    MAX_MONTHS,
-    MAX_NANOSECONDS,
-    MIN_MONTHS,
-    read_date,
-    read_date_time,
-    read_duration,
-    read_period,
-    read_time,
-    span,
-)
-
-_MINUTE = host.timedelta(minutes=1)
 _NANOSECONDS_A_DAY = 86_400 * 10**9
 _NANOSECONDS_A_MINUTE = 60 * 10**9
 ZReading = Literal["rfc9557", "rfc3339"]
 """How ``Z`` is read and written: RFC 9557's, the default, or RFC 3339 as first written."""
 ZeroOffset = Literal["known", "unknown"]
 """What a host value of offset 0 says: a known 0, or the unknown offset."""
-MAX_LENGTH = 64
-UPPER_BOUND = 8 * MAX_LENGTH
 
 
 def _whole(name: str, given: object) -> int:
     """An integer field as a plain ``int``: a ``bool`` is no number, and a subclass may lie."""
-    if not isinstance(given, int) or isinstance(given, bool):
+    if not issubclass(type(given), int) or type(given) is bool:
         raise TypeError(f"{name} must be an int, not {type(given).__name__}")
-    return int.__index__(given)
+    return int.__index__(cast(int, given))
 
 
-def _check(holds: bool, message: str) -> None:
+def check(holds: bool, message: str) -> None:
     if not holds:
         raise ValueError(message)
 
 
 def z_reading_of(given: object) -> ZReading:
     """The reading that the argument names, as a plain ``str``, or the refusal of it."""
-    if not isinstance(given, str):
+    if not issubclass(type(given), str):
         raise TypeError(f"z_reading must be a str, not {type(given).__name__}")
-    # Compared as the plain strings that they are, and answered as a literal of the library's own.
-    if str.__eq__(given, "rfc9557"):
+    # Made a plain ``str`` first, by ``str``'s own method, so that no ``__eq__``, ``__hash__`` or
+    # ``__str__`` of a subclass is called; then answered as a literal of the library's own.
+    plain = str.__str__(given)
+    if plain == "rfc9557":
         return "rfc9557"
-    if str.__eq__(given, "rfc3339"):
+    if plain == "rfc3339":
         return "rfc3339"
     raise ValueError("z_reading is not 'rfc9557' or 'rfc3339'")
 
 
 def _zero_offset_of(given: object) -> bool:
     """Whether the argument says that a zero offset is the unknown offset."""
-    if not isinstance(given, str):
+    if not issubclass(type(given), str):
         raise TypeError(f"zero_offset must be a str, not {type(given).__name__}")
-    if str.__eq__(given, "known"):
+    plain = str.__str__(given)
+    if plain == "known":
         return False
-    if str.__eq__(given, "unknown"):
+    if plain == "unknown":
         return True
     raise ValueError("zero_offset is not 'known' or 'unknown'")
+
+
+def date_text(year: int, month: int, day: int) -> str:
+    """The text of a date's fields, its year within 0000 to 9999."""
+    return f"{year:04d}-{month:02d}-{day:02d}"
+
+
+def time_text(
+    hour: int,
+    minute: int,
+    second: int,
+    nanosecond: int,
+    offset_minutes: int,
+    unknown: bool,
+    z_reading: ZReading,
+) -> str:
+    """The text of a time's fields, a fraction in the fewest digits, under the reading of ``Z``."""
+    return _clock_text(hour, minute, second, nanosecond) + _offset_text(
+        offset_minutes, unknown, z_reading
+    )
+
+
+def date_time_text(
+    year: int,
+    month: int,
+    day: int,
+    hour: int,
+    minute: int,
+    second: int,
+    nanosecond: int,
+    offset_minutes: int,
+    unknown: bool,
+    z_reading: ZReading,
+) -> str:
+    """The text of a date-time's fields, with ``T`` and ``Z`` in upper case."""
+    clock = time_text(hour, minute, second, nanosecond, offset_minutes, unknown, z_reading)
+    return f"{date_text(year, month, day)}T{clock}"
+
+
+def duration_text(nanoseconds: int) -> str:
+    """The text of a count of nanoseconds: hours, minutes and seconds, ``PT0S`` for zero."""
+    magnitude = abs(nanoseconds)
+    hours, rest = divmod(magnitude, 3_600 * 10**9)
+    minutes, rest = divmod(rest, 60 * 10**9)
+    seconds, fraction = divmod(rest, 10**9)
+    text = ("-" if nanoseconds < 0 else "") + "P"
+    if not magnitude:
+        return text + "T0S"
+    text += "T"
+    if hours:
+        text += f"{hours}H"
+    if minutes:
+        text += f"{minutes}M"
+    if seconds or fraction:
+        text += f"{seconds}"
+        if fraction:
+            text += "." + f"{fraction:09d}".rstrip("0")
+        text += "S"
+    return text
+
+
+def period_text(months: int) -> str:
+    """The text of a count of months: years and months, ``P0M`` for zero."""
+    years, rest = divmod(abs(months), 12)
+    text = ("-" if months < 0 else "") + "P"
+    if years:
+        text += f"{years}Y"
+    if rest or not years:
+        text += f"{rest}M"
+    return text
 
 
 def _offset_text(offset_minutes: int, unknown: bool, z_reading: ZReading) -> str:
@@ -83,7 +139,7 @@ def _clock_text(hour: int, minute: int, second: int, nanosecond: int) -> str:
     return text
 
 
-def _check_clock(
+def check_clock(
     hour: object,
     minute: object,
     second: object,
@@ -91,6 +147,22 @@ def _check_clock(
     offset: object,
     unknown: object,
 ) -> tuple[int, int, int, int, int, bool]:
+    fields = clock_fields(hour, minute, second, nanosecond, offset, unknown)
+    fault = clock_fault(fields)
+    if fault is not None:
+        raise ValueError(fault)
+    return fields
+
+
+def clock_fields(
+    hour: object,
+    minute: object,
+    second: object,
+    nanosecond: object,
+    offset: object,
+    unknown: object,
+) -> tuple[int, int, int, int, int, bool]:
+    """The fields of a time as plain ``int``s, each of its type, not yet judged."""
     fields = (
         _whole("hour", hour),
         _whole("minute", minute),
@@ -98,18 +170,61 @@ def _check_clock(
         _whole("nanosecond", nanosecond),
         _whole("offset_minutes", offset),
     )
-    if not isinstance(unknown, bool):
+    if type(unknown) is not bool:
         raise TypeError(f"unknown_offset must be a bool, not {type(unknown).__name__}")
-    _check(0 <= fields[0] <= 23, "hour is not 0 to 23")
-    _check(0 <= fields[1] <= 59, "minute is not 0 to 59")
-    _check(0 <= fields[2] <= 59, "second is not 0 to 59, and a leap second is refused")
-    _check(0 <= fields[3] <= 999_999_999, "nanosecond is not 0 to 999999999")
-    _check(-1439 <= fields[4] <= 1439, "offset_minutes is not -1439 to 1439")
-    _check(not unknown or fields[4] == 0, "unknown_offset is true, and offset_minutes is not 0")
     return (*fields, bool(unknown))
 
 
-def _utc_time_of_day(
+def clock_fault(fields: tuple[int, int, int, int, int, bool]) -> str | None:
+    """Why the fields make no time, or None: answered, so that a check raises nothing."""
+    hour, minute, second, nanosecond, offset, unknown = fields
+    if not 0 <= hour <= 23:
+        return "hour is not 0 to 23"
+    if not 0 <= minute <= 59:
+        return "minute is not 0 to 59"
+    if not 0 <= second <= 59:
+        return "second is not 0 to 59, and a leap second is refused"
+    if not 0 <= nanosecond <= 999_999_999:
+        return "nanosecond is not 0 to 999999999"
+    if not -1439 <= offset <= 1439:
+        return "offset_minutes is not -1439 to 1439"
+    if unknown and offset != 0:
+        return "unknown_offset is true, and offset_minutes is not 0"
+    return None
+
+
+def date_fields(year: object, month: object, day: object) -> tuple[int, int, int]:
+    """The fields of a date as plain ``int``s, each of its type, not yet judged."""
+    return _whole("year", year), _whole("month", month), _whole("day", day)
+
+
+def calendar_fault(fields: tuple[int, int, int]) -> str | None:
+    """Why the fields are of no month or day, whatever the year, or None."""
+    year, month, day = fields
+    if not 1 <= month <= 12:
+        return "month is not 1 to 12"
+    if not 1 <= day <= days_in_month(year, month):
+        return "day is not in the month"
+    return None
+
+
+def epoch_nanoseconds(
+    year: int,
+    month: int,
+    day: int,
+    hour: int,
+    minute: int,
+    second: int,
+    nanosecond: int,
+    offset_minutes: int,
+) -> int:
+    """The instant of a date-time's fields, in nanoseconds from the epoch."""
+    days = days_from_civil(year, month, day)
+    local = ((days * 24 + hour) * 60 + minute) * 60 + second
+    return local * 10**9 + nanosecond - offset_minutes * _NANOSECONDS_A_MINUTE
+
+
+def utc_time_of_day(
     hour: int, minute: int, second: int, nanosecond: int, offset_minutes: int
 ) -> int:
     """The nanoseconds of the time of day at UTC, modulo a day."""
@@ -121,19 +236,33 @@ def _no_subclass(cls: type) -> None:
     raise TypeError(f"a {cls.__name__} cannot be subclassed")
 
 
+def micros_of(value: host.timedelta) -> int:
+    """
+    The microseconds of a host's ``timedelta``, of a subclass or not, as a plain ``int``: each
+    field read by the host's own descriptor, which a subclass cannot override, so that no
+    ``__floordiv__``, ``__mod__`` or other method of a subclass is called. A caller's ``tzinfo``
+    may answer a subclass.
+    """
+    days: int = host.timedelta.days.__get__(value)
+    seconds: int = host.timedelta.seconds.__get__(value)
+    micros: int = host.timedelta.microseconds.__get__(value)
+    return (days * 86_400 + seconds) * 1_000_000 + micros
+
+
 def _host_offset(value: host.time | host.datetime) -> int:
     """The offset of a host's time or date-time in minutes, which it must have and hold whole."""
     # By the host's own method, which a subclass cannot override.
     offset = (
-        host.datetime.utcoffset(value)
-        if isinstance(value, host.datetime)
-        else host.time.utcoffset(value)
+        host.datetime.utcoffset(cast(host.datetime, value))
+        if issubclass(type(value), host.datetime)
+        else host.time.utcoffset(cast(host.time, value))
     )
     if offset is None:
         raise ValueError("the value has no offset, and the library's values all have one")
-    if offset % _MINUTE:
+    minutes, rest = divmod(micros_of(offset), 60_000_000)
+    if rest:
         raise ValueError("the offset is not a whole number of minutes")
-    return offset // _MINUTE
+    return minutes
 
 
 def _host_zone(offset_minutes: int) -> host.timezone:
@@ -168,9 +297,9 @@ class Date:
 
     def __new__(cls, year: int, month: int, day: int) -> Self:
         fields = (_whole("year", year), _whole("month", month), _whole("day", day))
-        _check(0 <= fields[0] <= 9999, "year is not 0 to 9999")
-        _check(1 <= fields[1] <= 12, "month is not 1 to 12")
-        _check(1 <= fields[2] <= days_in_month(fields[0], fields[1]), "day is not in the month")
+        check(0 <= fields[0] <= 9999, "year is not 0 to 9999")
+        check(1 <= fields[1] <= 12, "month is not 1 to 12")
+        check(1 <= fields[2] <= days_in_month(fields[0], fields[1]), "day is not in the month")
         return cls._of(*fields)
 
     @classmethod
@@ -183,36 +312,6 @@ class Date:
         return date
 
     @classmethod
-    def parse(cls, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> Self:
-        """
-        Reads a date, ``YYYY-MM-DD``, as RFC 3339 section 5.6 writes ``full-date``: ASCII digits
-        alone, a month 01 to 12 and a day that the month has, year 0000 a leap year.
-
-        ``pos`` and ``endpos`` read a part of a larger text with no copy of the rest, as
-        ``re.Pattern.match`` takes them: a negative one is 0 and one past the text is its end. The
-        whole part has to be a date, and an index counts from the start of the text.
-
-        Raises:
-            DateTimeSyntaxError: if the text is no date.
-            TypeError: if the text is not a ``str``, which bytes are not, or an index is no
-                ``int``.
-        """
-        return cls._of(*read_date(text, *span(text, pos, endpos)))
-
-    @classmethod
-    def try_parse(cls, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> Self | None:
-        """As ``parse``, with None in place of the refusal. A wrong type still raises."""
-        try:
-            return cls.parse(text, pos, endpos)
-        except DateTimeParserError:
-            return None
-
-    @classmethod
-    def is_valid(cls, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> bool:
-        """Whether ``parse`` reads the text, or the part of it, without a refusal."""
-        return cls.try_parse(text, pos, endpos) is not None
-
-    @classmethod
     def from_date(cls, value: host.date, /) -> Self:
         """
         The date of a ``datetime.date``.
@@ -221,7 +320,7 @@ class Date:
             TypeError: if the value is no ``datetime.date``, a ``datetime.datetime`` included: it
                 is a ``date`` by inheritance, and its time would be dropped.
         """
-        if not isinstance(value, host.date) or isinstance(value, host.datetime):
+        if not issubclass(type(value), host.date) or issubclass(type(value), host.datetime):
             raise TypeError(f"a datetime.date is wanted, not a {type(value).__name__}")
         # Each field is read by the host's own descriptor, which a subclass cannot override, and
         # the value is made by the constructor that checks it.
@@ -238,7 +337,7 @@ class Date:
         Raises:
             ValueError: for year 0000, which ``datetime.date`` does not begin so early to hold.
         """
-        _check(self._year >= host.MINYEAR, "datetime.date has no year before 1")
+        check(self._year >= host.MINYEAR, "datetime.date has no year before 1")
         return host.date(self._year, self._month, self._day)
 
     @property
@@ -258,7 +357,7 @@ class Date:
 
     def __str__(self) -> str:
         """The text, ``YYYY-MM-DD``."""
-        return f"{self._year:04d}-{self._month:02d}-{self._day:02d}"
+        return date_text(self._year, self._month, self._day)
 
     def __repr__(self) -> str:
         return f"Date({self._year}, {self._month}, {self._day})"
@@ -267,7 +366,7 @@ class Date:
         return self._year, self._month, self._day
 
     def __eq__(self, other: object) -> bool:
-        if not isinstance(other, Date):
+        if type(other) is not Date:
             return NotImplemented
         return self._key() == other._key()
 
@@ -275,22 +374,22 @@ class Date:
         return hash((Date, *self._key()))
 
     def __lt__(self, other: object) -> bool:
-        if not isinstance(other, Date):
+        if type(other) is not Date:
             return NotImplemented
         return self._key() < other._key()
 
     def __le__(self, other: object) -> bool:
-        if not isinstance(other, Date):
+        if type(other) is not Date:
             return NotImplemented
         return self._key() <= other._key()
 
     def __gt__(self, other: object) -> bool:
-        if not isinstance(other, Date):
+        if type(other) is not Date:
             return NotImplemented
         return self._key() > other._key()
 
     def __ge__(self, other: object) -> bool:
-        if not isinstance(other, Date):
+        if type(other) is not Date:
             return NotImplemented
         return self._key() >= other._key()
 
@@ -320,10 +419,10 @@ class OffsetTime:
 
     ``unknown_offset`` is a time known in UTC whose local offset is not known: it holds
     ``offset_minutes`` 0. RFC 9557 section 2.2 reads ``Z`` so, and ``-00:00`` too, and ``+00:00`` as
-    a known 0, which says that UTC is the preferred reference. That is how ``parse`` reads, and
-    ``str`` writes the unknown offset ``Z`` and a known 0 ``+00:00``. RFC 3339 as first written
-    reads ``Z`` as a known 0: ``OffsetTimeParser(z_reading="rfc3339")`` reads so, and ``text``
-    writes so.
+    a known 0, which says that UTC is the preferred reference. That is how ``TimeFormat.STANDARD``
+    reads, and ``str`` writes the unknown offset ``Z`` and a known 0 ``+00:00``. RFC 3339 as first
+    written reads ``Z`` as a known 0: ``TimeFormat(z_reading="rfc3339")`` reads and writes so, and
+    ``text`` writes so.
 
     ``==`` compares what was written: ``10:00:00Z`` and ``11:00:00+01:00`` are one time of day and
     two values, and so are ``Z`` and ``+00:00``. The order is ``compare_times``, which answers that
@@ -357,7 +456,7 @@ class OffsetTime:
         unknown_offset: bool = False,
     ) -> Self:
         return cls._of(
-            *_check_clock(hour, minute, second, nanosecond, offset_minutes, unknown_offset)
+            *check_clock(hour, minute, second, nanosecond, offset_minutes, unknown_offset)
         )
 
     @classmethod
@@ -381,37 +480,6 @@ class OffsetTime:
         return time
 
     @classmethod
-    def parse(cls, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> Self:
-        """
-        Reads a time with its offset, ``HH:MM:SS``, a fraction of one to nine digits where a ``.``
-        follows, and ``Z``, ``z`` or ``+HH:MM`` or ``-HH:MM``, as RFC 3339 section 5.6 writes
-        ``full-time``. The offset runs to ``23:59``. ``Z``, ``z`` and ``-00:00`` are the unknown
-        offset, and ``+00:00`` is a known 0, as RFC 9557 section 2.2 reads them;
-        ``OffsetTimeParser`` takes ``z_reading`` to read as RFC 3339 does. Second 60 is refused, as
-        a leap second, and ten fraction digits or more are refused.
-
-        ``pos`` and ``endpos`` read a part of a larger text, as ``Date.parse`` does.
-
-        Raises:
-            DateTimeSyntaxError: if the text is no time.
-            TypeError: if the text is not a ``str``, or an index is no ``int``.
-        """
-        return cls._of(*read_time(text, *span(text, pos, endpos)))
-
-    @classmethod
-    def try_parse(cls, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> Self | None:
-        """As ``parse``, with None in place of the refusal. A wrong type still raises."""
-        try:
-            return cls.parse(text, pos, endpos)
-        except DateTimeParserError:
-            return None
-
-    @classmethod
-    def is_valid(cls, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> bool:
-        """Whether ``parse`` reads the text, or the part of it, without a refusal."""
-        return cls.try_parse(text, pos, endpos) is not None
-
-    @classmethod
     def from_time(cls, value: host.time, /, *, zero_offset: ZeroOffset) -> Self:
         """
         The time of a ``datetime.time`` that has an offset, to the nanosecond of its microsecond.
@@ -427,7 +495,7 @@ class OffsetTime:
             ValueError: if it has no offset, or an offset that is not whole minutes, or
                 ``zero_offset`` is neither ``"known"`` nor ``"unknown"``.
         """
-        if not isinstance(value, host.time):
+        if not issubclass(type(value), host.time):
             raise TypeError(f"a datetime.time is wanted, not a {type(value).__name__}")
         unknown = _zero_offset_of(zero_offset)
         offset = _host_offset(value)
@@ -449,7 +517,7 @@ class OffsetTime:
             ValueError: if the nanosecond is not a whole number of microseconds, which is all that
                 ``datetime.time`` holds.
         """
-        _check(self._nanosecond % 1000 == 0, "datetime.time holds no digit past the microsecond")
+        check(self._nanosecond % 1000 == 0, "datetime.time holds no digit past the microsecond")
         return host.time(
             self._hour,
             self._minute,
@@ -493,15 +561,14 @@ class OffsetTime:
         The text, with a fraction in the fewest digits that state it, written under ``z_reading``:
         under ``"rfc9557"``, the default, the unknown offset is ``Z`` and a known 0 is ``+00:00``;
         under ``"rfc3339"``, a known 0 is ``Z`` and the unknown offset is ``-00:00``. A value does
-        not keep the reading it was read under, so pass the parser's to give back the meaning of
+        not keep the reading it was read under, so pass the format's to give back the meaning of
         the text.
 
         Raises:
             TypeError: if ``z_reading`` is no ``str``.
             ValueError: if it is neither ``"rfc9557"`` nor ``"rfc3339"``.
         """
-        clock = _clock_text(self._hour, self._minute, self._second, self._nanosecond)
-        return clock + _offset_text(self._offset, self._unknown, z_reading_of(z_reading))
+        return time_text(*self._key(), z_reading_of(z_reading))
 
     def __str__(self) -> str:
         """The text under ``rfc9557``: ``text()``."""
@@ -525,12 +592,12 @@ class OffsetTime:
         )
 
     def _utc(self) -> int:
-        return _utc_time_of_day(
+        return utc_time_of_day(
             self._hour, self._minute, self._second, self._nanosecond, self._offset
         )
 
     def __eq__(self, other: object) -> bool:
-        if not isinstance(other, OffsetTime):
+        if type(other) is not OffsetTime:
             return NotImplemented
         return self._key() == other._key()
 
@@ -567,10 +634,10 @@ class OffsetDateTime:
     of an ``OffsetTime``. It is immutable and hashable. ``==`` compares what was written, so that
     ``2026-01-01T10:00:00Z`` and ``2026-01-01T11:00:00+01:00``, one instant, are two values, and so
     are ``Z`` and ``+00:00``, which differ in the offset, unknown or known; the order is
-    ``compare_date_times``, which answers that they are level. ``parse`` and ``text`` read and write
-    ``Z`` as RFC 9557 does, and ``OffsetDateTimeParser`` and ``text`` take ``z_reading`` for RFC
-    3339's reading (see ``OffsetTime``). ``epoch_nanoseconds`` is
-    the instant, which takes more than 64 bits over years 0000 to 9999. A leap second is refused.
+    ``compare_date_times``, which answers that they are level. ``DateTimeFormat.STANDARD`` and
+    ``text`` read and write ``Z`` as RFC 9557 does, and ``DateTimeFormat`` and ``text`` take
+    ``z_reading`` for RFC 3339's reading (see ``OffsetTime``). ``epoch_nanoseconds`` is the instant,
+    which takes more than 64 bits over years 0000 to 9999. A leap second is refused.
 
     The standard library's ``datetime.datetime`` begins at year 1 and holds six places of a second,
     so the library has a type of its own: ``to_datetime`` and ``from_datetime`` convert, and refuse
@@ -620,7 +687,7 @@ class OffsetDateTime:
         unknown_offset: bool = False,
     ) -> Self:
         date = Date(year, month, day)
-        time = _check_clock(hour, minute, second, nanosecond, offset_minutes, unknown_offset)
+        time = check_clock(hour, minute, second, nanosecond, offset_minutes, unknown_offset)
         return cls._of(date.year, date.month, date.day, *time)
 
     @classmethod
@@ -657,31 +724,6 @@ class OffsetDateTime:
         return value
 
     @classmethod
-    def parse(cls, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> Self:
-        """
-        Reads a date-time, a date, ``T`` or ``t``, and a time with its offset, as RFC 3339 section
-        5.6 writes ``date-time``. See ``Date.parse`` and ``OffsetTime.parse``.
-
-        Raises:
-            DateTimeSyntaxError: if the text is no date-time.
-            TypeError: if the text is not a ``str``, or an index is no ``int``.
-        """
-        return cls._of(*read_date_time(text, *span(text, pos, endpos)))
-
-    @classmethod
-    def try_parse(cls, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> Self | None:
-        """As ``parse``, with None in place of the refusal. A wrong type still raises."""
-        try:
-            return cls.parse(text, pos, endpos)
-        except DateTimeParserError:
-            return None
-
-    @classmethod
-    def is_valid(cls, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> bool:
-        """Whether ``parse`` reads the text, or the part of it, without a refusal."""
-        return cls.try_parse(text, pos, endpos) is not None
-
-    @classmethod
     def from_datetime(cls, value: host.datetime, /, *, zero_offset: ZeroOffset) -> Self:
         """
         The date-time of a ``datetime.datetime`` that has an offset, to the nanosecond of its
@@ -697,7 +739,7 @@ class OffsetDateTime:
             ValueError: if it has no offset, or an offset that is not whole minutes, or
                 ``zero_offset`` is neither ``"known"`` nor ``"unknown"``.
         """
-        if not isinstance(value, host.datetime):
+        if not issubclass(type(value), host.datetime):
             raise TypeError(f"a datetime.datetime is wanted, not a {type(value).__name__}")
         unknown = _zero_offset_of(zero_offset)
         offset = _host_offset(value)
@@ -722,10 +764,8 @@ class OffsetDateTime:
             ValueError: for year 0000, which ``datetime.datetime`` does not hold, or a nanosecond
                 that is not a whole number of microseconds.
         """
-        _check(self._year >= host.MINYEAR, "datetime.datetime has no year before 1")
-        _check(
-            self._nanosecond % 1000 == 0, "datetime.datetime holds no digit past the microsecond"
-        )
+        check(self._year >= host.MINYEAR, "datetime.datetime has no year before 1")
+        check(self._nanosecond % 1000 == 0, "datetime.datetime holds no digit past the microsecond")
         return host.datetime(
             self._year,
             self._month,
@@ -787,9 +827,26 @@ class OffsetDateTime:
         The instant, in nanoseconds from 1970-01-01T00:00:00Z, negative before it. It is an
         ``int`` of any size: years 0000 to 9999 are 3.2 x 10^20 of them, past 64 bits.
         """
-        days = days_from_civil(self._year, self._month, self._day)
-        local = ((days * 24 + self._hour) * 60 + self._minute) * 60 + self._second
-        return local * 10**9 + self._nanosecond - self._offset * _NANOSECONDS_A_MINUTE
+        return epoch_nanoseconds(*self._key()[:8])
+
+    @classmethod
+    def from_epoch_seconds(cls, seconds: int, /) -> Self:
+        """
+        The date-time of a count of seconds from 1970-01-01T00:00:00Z, leap seconds not counted,
+        at the unknown offset: a bare instant names no local offset. ``DateTimeFormat`` writes it
+        with ``Z`` under its default reading.
+
+        Raises:
+            TypeError: if the count is no ``int``, which a ``bool`` is not.
+            ValueError: if the instant is outside the years 0000 to 9999.
+        """
+        count = _whole("seconds", seconds)
+        days, rest = divmod(count, 86400)
+        year, month, day = civil_from_days(days)
+        check(0 <= year <= 9999, "the count is of an instant outside the years 0000 to 9999")
+        hour, rest = divmod(rest, 3600)
+        minute, second = divmod(rest, 60)
+        return cls._of(year, month, day, hour, minute, second, 0, 0, True)
 
     def text(self, z_reading: ZReading = "rfc9557") -> str:
         """
@@ -800,9 +857,7 @@ class OffsetDateTime:
             TypeError: if ``z_reading`` is no ``str``.
             ValueError: if it is neither ``"rfc9557"`` nor ``"rfc3339"``.
         """
-        date = f"{self._year:04d}-{self._month:02d}-{self._day:02d}"
-        clock = _clock_text(self._hour, self._minute, self._second, self._nanosecond)
-        return f"{date}T{clock}{_offset_text(self._offset, self._unknown, z_reading_of(z_reading))}"
+        return date_time_text(*self._key(), z_reading_of(z_reading))
 
     def __str__(self) -> str:
         """The text under ``rfc9557``: ``text()``."""
@@ -830,7 +885,7 @@ class OffsetDateTime:
         )
 
     def __eq__(self, other: object) -> bool:
-        if not isinstance(other, OffsetDateTime):
+        if type(other) is not OffsetDateTime:
             return NotImplemented
         return self._key() == other._key()
 
@@ -887,7 +942,7 @@ def compare_times(first: OffsetTime, second: OffsetTime, /) -> int:
     Raises:
         TypeError: if an argument is no ``OffsetTime``.
     """
-    if not isinstance(first, OffsetTime) or not isinstance(second, OffsetTime):
+    if type(first) is not OffsetTime or type(second) is not OffsetTime:
         raise TypeError("two OffsetTime are wanted")
     one, other = first._utc(), second._utc()
     return (one > other) - (one < other)
@@ -901,19 +956,10 @@ def compare_date_times(first: OffsetDateTime, second: OffsetDateTime, /) -> int:
     Raises:
         TypeError: if an argument is no ``OffsetDateTime``.
     """
-    if not isinstance(first, OffsetDateTime) or not isinstance(second, OffsetDateTime):
+    if type(first) is not OffsetDateTime or type(second) is not OffsetDateTime:
         raise TypeError("two OffsetDateTime are wanted")
     one, other = first.epoch_nanoseconds(), second.epoch_nanoseconds()
     return (one > other) - (one < other)
-
-
-def _read_span(text: str, pos: int, endpos: int, least: int, most: int) -> tuple[str, int, int]:
-    start, end = span(text, pos, endpos)
-    if is_shorter_than_code_points(text, least, start, end):
-        raise span_constraint("MIN_LENGTH", least)
-    if is_longer_than_code_points(text, most, start, end):
-        raise span_constraint("MAX_LENGTH", most)
-    return text, start, end
 
 
 @final
@@ -944,7 +990,7 @@ class Duration:
 
     def __new__(cls, nanoseconds: int) -> Self:
         count = _whole("nanoseconds", nanoseconds)
-        _check(-MAX_NANOSECONDS <= count <= MAX_NANOSECONDS, "nanoseconds is past 2^63 - 1")
+        check(-MAX_NANOSECONDS <= count <= MAX_NANOSECONDS, "nanoseconds is past 2^63 - 1")
         return cls._of(count)
 
     @classmethod
@@ -955,38 +1001,6 @@ class Duration:
         return duration
 
     @classmethod
-    def parse(cls, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> Self:
-        """
-        Reads a duration: an optional ``-``, ``P``, then a week alone, or a day and a time part,
-        or a time part alone, ``T`` and hours, minutes and seconds in that order, the seconds
-        alone with a fraction of one to nine digits. A component may be left out whatever follows
-        it (``PT1H1S``), the week stands alone, and ``P1DT`` is refused. Letters are upper case.
-
-        The text is held to the default maximum, 64 code points, before any character is read:
-        ``DurationParser`` raises it, to 512 at most. ``pos`` and ``endpos`` read a part of a
-        larger text, as ``Date.parse`` does, and the length is the part's.
-
-        Raises:
-            SpanSyntaxError: if the text is no duration.
-            SpanConstraintError: if it is of more code points than the default maximum.
-            TypeError: if the text is not a ``str``, or an index is no ``int``.
-        """
-        return cls._of(read_duration(*_read_span(text, pos, endpos, 0, MAX_LENGTH)))
-
-    @classmethod
-    def try_parse(cls, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> Self | None:
-        """As ``parse``, with None in place of either refusal. A wrong type still raises."""
-        try:
-            return cls.parse(text, pos, endpos)
-        except SpanParserError:
-            return None
-
-    @classmethod
-    def is_valid(cls, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> bool:
-        """Whether ``parse`` reads the text, or the part of it, without a refusal."""
-        return cls.try_parse(text, pos, endpos) is not None
-
-    @classmethod
     def from_timedelta(cls, value: host.timedelta, /) -> Self:
         """
         The duration of a ``datetime.timedelta``.
@@ -995,9 +1009,9 @@ class Duration:
             TypeError: if the value is no ``datetime.timedelta``.
             ValueError: if it is past 2^63 - 1 nanoseconds either side of zero.
         """
-        if not isinstance(value, host.timedelta):
+        if not issubclass(type(value), host.timedelta):
             raise TypeError(f"a datetime.timedelta is wanted, not a {type(value).__name__}")
-        return cls(value // host.timedelta(microseconds=1) * 1000)
+        return cls(micros_of(value) * 1000)
 
     def to_timedelta(self) -> host.timedelta:
         """
@@ -1007,7 +1021,7 @@ class Duration:
             ValueError: if the count is not a whole number of microseconds, which is all that
                 ``datetime.timedelta`` holds.
         """
-        _check(
+        check(
             self._nanoseconds % 1000 == 0, "datetime.timedelta holds no digit past the microsecond"
         )
         return host.timedelta(microseconds=self._nanoseconds // 1000)
@@ -1019,30 +1033,13 @@ class Duration:
 
     def __str__(self) -> str:
         """The text: hours, minutes and seconds, zero components left out, ``PT0S`` for zero."""
-        magnitude = abs(self._nanoseconds)
-        hours, rest = divmod(magnitude, 3_600 * 10**9)
-        minutes, rest = divmod(rest, 60 * 10**9)
-        seconds, fraction = divmod(rest, 10**9)
-        text = ("-" if self._nanoseconds < 0 else "") + "P"
-        if not magnitude:
-            return text + "T0S"
-        text += "T"
-        if hours:
-            text += f"{hours}H"
-        if minutes:
-            text += f"{minutes}M"
-        if seconds or fraction:
-            text += f"{seconds}"
-            if fraction:
-                text += "." + f"{fraction:09d}".rstrip("0")
-            text += "S"
-        return text
+        return duration_text(self._nanoseconds)
 
     def __repr__(self) -> str:
         return f"Duration({self._nanoseconds})"
 
     def __eq__(self, other: object) -> bool:
-        if not isinstance(other, Duration):
+        if type(other) is not Duration:
             return NotImplemented
         return self._nanoseconds == other._nanoseconds
 
@@ -1050,22 +1047,22 @@ class Duration:
         return hash((Duration, self._nanoseconds))
 
     def __lt__(self, other: object) -> bool:
-        if not isinstance(other, Duration):
+        if type(other) is not Duration:
             return NotImplemented
         return self._nanoseconds < other._nanoseconds
 
     def __le__(self, other: object) -> bool:
-        if not isinstance(other, Duration):
+        if type(other) is not Duration:
             return NotImplemented
         return self._nanoseconds <= other._nanoseconds
 
     def __gt__(self, other: object) -> bool:
-        if not isinstance(other, Duration):
+        if type(other) is not Duration:
             return NotImplemented
         return self._nanoseconds > other._nanoseconds
 
     def __ge__(self, other: object) -> bool:
-        if not isinstance(other, Duration):
+        if type(other) is not Duration:
             return NotImplemented
         return self._nanoseconds >= other._nanoseconds
 
@@ -1107,7 +1104,7 @@ class Period:
 
     def __new__(cls, months: int) -> Self:
         count = _whole("months", months)
-        _check(MIN_MONTHS <= count <= MAX_MONTHS, "months is outside -2^31 to 2^31 - 1")
+        check(MIN_MONTHS <= count <= MAX_MONTHS, "months is outside -2^31 to 2^31 - 1")
         return cls._of(count)
 
     @classmethod
@@ -1117,36 +1114,6 @@ class Period:
         object.__setattr__(period, "_months", months)
         return period
 
-    @classmethod
-    def parse(cls, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> Self:
-        """
-        Reads a period: an optional ``-``, ``P``, then years and months, or years or months alone.
-        Letters are upper case.
-
-        The text is held to the default maximum, 64 code points, before any character is read:
-        ``PeriodParser`` raises it, to 512 at most. ``pos`` and ``endpos`` read a part of a larger
-        text, as ``Date.parse`` does, and the length is the part's.
-
-        Raises:
-            SpanSyntaxError: if the text is no period.
-            SpanConstraintError: if it is of more code points than the default maximum.
-            TypeError: if the text is not a ``str``, or an index is no ``int``.
-        """
-        return cls._of(read_period(*_read_span(text, pos, endpos, 0, MAX_LENGTH)))
-
-    @classmethod
-    def try_parse(cls, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> Self | None:
-        """As ``parse``, with None in place of either refusal. A wrong type still raises."""
-        try:
-            return cls.parse(text, pos, endpos)
-        except SpanParserError:
-            return None
-
-    @classmethod
-    def is_valid(cls, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> bool:
-        """Whether ``parse`` reads the text, or the part of it, without a refusal."""
-        return cls.try_parse(text, pos, endpos) is not None
-
     @property
     def months(self) -> int:
         """The signed count of months."""
@@ -1154,19 +1121,13 @@ class Period:
 
     def __str__(self) -> str:
         """The text: years and months, years carrying every twelve months, ``P0M`` for zero."""
-        years, months = divmod(abs(self._months), 12)
-        text = ("-" if self._months < 0 else "") + "P"
-        if years:
-            text += f"{years}Y"
-        if months or not years:
-            text += f"{months}M"
-        return text
+        return period_text(self._months)
 
     def __repr__(self) -> str:
         return f"Period({self._months})"
 
     def __eq__(self, other: object) -> bool:
-        if not isinstance(other, Period):
+        if type(other) is not Period:
             return NotImplemented
         return self._months == other._months
 
@@ -1174,22 +1135,22 @@ class Period:
         return hash((Period, self._months))
 
     def __lt__(self, other: object) -> bool:
-        if not isinstance(other, Period):
+        if type(other) is not Period:
             return NotImplemented
         return self._months < other._months
 
     def __le__(self, other: object) -> bool:
-        if not isinstance(other, Period):
+        if type(other) is not Period:
             return NotImplemented
         return self._months <= other._months
 
     def __gt__(self, other: object) -> bool:
-        if not isinstance(other, Period):
+        if type(other) is not Period:
             return NotImplemented
         return self._months > other._months
 
     def __ge__(self, other: object) -> bool:
-        if not isinstance(other, Period):
+        if type(other) is not Period:
             return NotImplemented
         return self._months >= other._months
 
@@ -1207,3 +1168,163 @@ class Period:
 
     def __reduce__(self) -> tuple[Any, ...]:
         return Period, (self._months,)
+
+
+_NANOSECONDS = 10**9
+
+
+_REPR_BITS = 2048
+
+
+@final
+class EpochInstant:
+    """
+    An instant, a signed count of nanoseconds from 1970-01-01T00:00:00Z, leap seconds not counted,
+    as POSIX counts them: what ``EpochSecondsFormat.read_epoch_instant`` answers. The count is an
+    ``int`` of any size. It is immutable and hashable, and ``==`` and the order are the count's.
+    Its ``repr`` is ``EpochInstant(count)`` for a count of 2048 bits at the most, which evaluates to
+    it, and past them names the count's size alone, so that it never meets the host's limit on the
+    digits of an ``int``.
+
+    The standard library's ``datetime.datetime`` begins at year 1 and holds six places of a
+    second, and a count of seconds reaches past both, so the library has a type of its own:
+    ``to_datetime`` and ``from_datetime`` convert, and refuse what they cannot hold.
+
+    Raises:
+        TypeError: if the count is no ``int``.
+    """
+
+    __slots__ = ("_nanoseconds",)
+
+    _nanoseconds: int
+
+    def __init_subclass__(cls, **kwargs: object) -> None:
+        _no_subclass(cls)
+
+    def __new__(cls, nanoseconds: int) -> Self:
+        return cls._of(_whole("nanoseconds", nanoseconds))
+
+    @classmethod
+    def _of(cls, nanoseconds: int) -> Self:
+        instant = object.__new__(cls)
+        object.__setattr__(instant, "_nanoseconds", nanoseconds)
+        return instant
+
+    @classmethod
+    def from_datetime(cls, value: host.datetime, /) -> Self:
+        """
+        The instant of a ``datetime.datetime`` that has an offset, to the nanosecond of its
+        microsecond. Its offset says where the instant is, and is not kept.
+
+        Raises:
+            TypeError: if the value is no ``datetime.datetime``.
+            ValueError: if it has no offset.
+        """
+        if not issubclass(type(value), host.datetime):
+            raise TypeError(f"a datetime.datetime is wanted, not a {type(value).__name__}")
+        offset = host.datetime.utcoffset(value)
+        if offset is None:
+            raise ValueError("the value has no offset, and an instant needs one")
+        days = days_from_civil(
+            host.date.year.__get__(value),
+            host.date.month.__get__(value),
+            host.date.day.__get__(value),
+        )
+        seconds = (
+            days * 86400
+            + host.datetime.hour.__get__(value) * 3600
+            + host.datetime.minute.__get__(value) * 60
+            + host.datetime.second.__get__(value)
+        )
+        micros = (seconds * 1_000_000 + host.datetime.microsecond.__get__(value)) - micros_of(
+            offset
+        )
+        return cls._of(micros * 1000)
+
+    def to_datetime(self) -> host.datetime:
+        """
+        The ``datetime.datetime`` of the instant, at ``timezone.utc``.
+
+        Raises:
+            ValueError: if the instant is outside the years 1 to 9999, which ``datetime.datetime``
+                holds, or holds a digit past the microsecond.
+        """
+        check(
+            self._nanoseconds % 1000 == 0, "datetime.datetime holds no digit past the microsecond"
+        )
+        days, rest = divmod(self._nanoseconds // 1000, 86_400_000_000)
+        year, month, day = civil_from_days(days)
+        check(host.MINYEAR <= year <= host.MAXYEAR, "datetime.datetime holds the years 1 to 9999")
+        hour, rest = divmod(rest, 3_600_000_000)
+        minute, rest = divmod(rest, 60_000_000)
+        second, micro = divmod(rest, 1_000_000)
+        return host.datetime(year, month, day, hour, minute, second, micro, tzinfo=host.UTC)
+
+    @property
+    def nanoseconds(self) -> int:
+        """The signed count of nanoseconds from the epoch."""
+        return self._nanoseconds
+
+    @property
+    def epoch_seconds(self) -> int:
+        """The whole seconds from the epoch, toward the past: -1.5 seconds is -2."""
+        return self._nanoseconds // _NANOSECONDS
+
+    @property
+    def nanosecond(self) -> int:
+        """The nanoseconds after ``epoch_seconds``, 0 to 999999999: -1.5 seconds holds 500000000."""
+        return self._nanoseconds % _NANOSECONDS
+
+    def __repr__(self) -> str:
+        # Shown by its digits to 2048 bits, which are 617 digits at the most: below 640, the least
+        # limit ``sys.set_int_max_str_digits`` takes, so that no ``repr`` raises the host's
+        # ``ValueError``. Past it, by the count's size alone, which no reader evaluates.
+        count = self._nanoseconds
+        bits = int.bit_length(count)
+        if bits <= _REPR_BITS:
+            return f"EpochInstant({int.__repr__(count)})"
+        sign = "a negative" if count < 0 else "an"
+        return f"EpochInstant(<{sign} int of {bits} bits>)"
+
+    def __eq__(self, other: object) -> bool:
+        if type(other) is not EpochInstant:
+            return NotImplemented
+        return self._nanoseconds == other._nanoseconds
+
+    def __hash__(self) -> int:
+        return hash((EpochInstant, self._nanoseconds))
+
+    def __lt__(self, other: object) -> bool:
+        if type(other) is not EpochInstant:
+            return NotImplemented
+        return self._nanoseconds < other._nanoseconds
+
+    def __le__(self, other: object) -> bool:
+        if type(other) is not EpochInstant:
+            return NotImplemented
+        return self._nanoseconds <= other._nanoseconds
+
+    def __gt__(self, other: object) -> bool:
+        if type(other) is not EpochInstant:
+            return NotImplemented
+        return self._nanoseconds > other._nanoseconds
+
+    def __ge__(self, other: object) -> bool:
+        if type(other) is not EpochInstant:
+            return NotImplemented
+        return self._nanoseconds >= other._nanoseconds
+
+    def __setattr__(self, name: str, value: object) -> None:
+        raise AttributeError("an EpochInstant does not change")
+
+    def __delattr__(self, name: str) -> None:
+        raise AttributeError("an EpochInstant does not change")
+
+    def __copy__(self) -> Self:
+        return self
+
+    def __deepcopy__(self, memo: object) -> Self:
+        return self
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        return EpochInstant, (self._nanoseconds,)

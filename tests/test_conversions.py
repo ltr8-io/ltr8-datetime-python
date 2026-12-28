@@ -5,7 +5,12 @@ from typing import Any
 
 import pytest
 
-from ltr8.datetime import Date, Duration, OffsetDateTime, OffsetTime
+from ltr8.datetime import (
+    Date,
+    Duration,
+    OffsetDateTime,
+    OffsetTime,
+)
 
 UTC = host.UTC
 

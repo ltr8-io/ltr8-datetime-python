@@ -1,7 +1,7 @@
 """
 The reading of ``Z`` (ltr8-io/ltr8-datetime#24): what the suite states of a text and of a value
 fields, and what it cannot state: the plain writer, a round trip under each reading, the option of
-a parser, and the making of a value from a host's ``time`` or ``datetime``.
+a kind, and the making of a value from a host's ``time`` or ``datetime``.
 """
 
 import copy
@@ -14,16 +14,17 @@ import pytest
 
 from ltr8.datetime import (
     DateTimeConstraintError,
+    DateTimeFormat,
     DateTimeParserError,
     OffsetDateTime,
-    OffsetDateTimeParser,
     OffsetTime,
-    OffsetTimeParser,
+    TimeFormat,
     ZeroOffset,
     ZReading,
     compare_date_times,
     compare_times,
 )
+from tests.formats import read_of, try_read_of, violation
 
 UTC = host.UTC
 CHOICES: tuple[ZeroOffset, ...] = ("known", "unknown")
@@ -58,16 +59,20 @@ def test_a_text_of_offset_zero_is_read_as_each_reading_says(
     offset: str, rfc9557: bool, rfc3339: bool
 ) -> None:
     for read_time, read_date_time, expected in (
-        (OffsetTime.parse, OffsetDateTime.parse, rfc9557),
-        (OffsetTimeParser().parse, OffsetDateTimeParser().parse, rfc9557),
         (
-            OffsetTimeParser(z_reading="rfc9557").parse,
-            OffsetDateTimeParser(z_reading="rfc9557").parse,
+            TimeFormat.STANDARD.read,
+            DateTimeFormat.STANDARD.read,
+            rfc9557,
+        ),
+        (TimeFormat().read, DateTimeFormat().read, rfc9557),
+        (
+            TimeFormat(z_reading="rfc9557").read,
+            DateTimeFormat(z_reading="rfc9557").read,
             rfc9557,
         ),
         (
-            OffsetTimeParser(z_reading="rfc3339").parse,
-            OffsetDateTimeParser(z_reading="rfc3339").parse,
+            TimeFormat(z_reading="rfc3339").read,
+            DateTimeFormat(z_reading="rfc3339").read,
             rfc3339,
         ),
     ):
@@ -79,7 +84,7 @@ def test_a_text_of_offset_zero_is_read_as_each_reading_says(
 
 def test_a_text_that_names_no_zero_offset_is_the_same_under_both_readings() -> None:
     for text in ("10:00:00+01:30", "10:00:00-05:00", "10:00:00+23:59"):
-        values = [OffsetTimeParser(z_reading=reading).parse(text) for reading in READINGS]
+        values = [read_of(TimeFormat(z_reading=reading), text) for reading in READINGS]
         assert values[0] == values[1]
         assert not values[0].unknown_offset
         assert [value.text(reading) for value, reading in zip(values, READINGS, strict=True)] == [
@@ -100,14 +105,14 @@ def test_the_reading_refuses_nothing_and_moves_no_reason_index_or_order() -> Non
     for text in texts:
         answers = []
         for reading in READINGS:
-            parser = OffsetTimeParser(z_reading=reading)
+            kind = TimeFormat(z_reading=reading)
             with pytest.raises(DateTimeParserError) as raised:
-                parser.parse(text)
+                read_of(kind, text)
             answers.append(raised.value.args)
         assert answers[0] == answers[1], text
     # The instant and the order are one under either reading.
     for text in ("2026-01-31T10:00:00Z", "2026-01-31T10:00:00-00:00", "2026-01-31T10:00:00+00:00"):
-        a, b = (OffsetDateTimeParser(z_reading=reading).parse(text) for reading in READINGS)
+        a, b = (read_of(DateTimeFormat(z_reading=reading), text) for reading in READINGS)
         assert a.epoch_nanoseconds() == b.epoch_nanoseconds()
         assert compare_date_times(a, b) == 0
         assert (
@@ -124,10 +129,10 @@ def test_a_known_zero_and_the_unknown_offset_are_two_values_that_are_level() -> 
     unknown = OffsetDateTime(2026, 1, 31, 10, 0, 0, offset_minutes=0, unknown_offset=True)
     assert known != unknown
     assert compare_date_times(known, unknown) == 0
-    assert OffsetDateTime.parse("2026-01-31T10:00:00Z") == unknown
-    assert OffsetDateTime.parse("2026-01-31T10:00:00-00:00") == unknown
-    assert OffsetDateTime.parse("2026-01-31T10:00:00+00:00") == known
-    assert OffsetDateTime.parse("2026-01-31T10:00:00Z") != known
+    assert DateTimeFormat.STANDARD.read("2026-01-31T10:00:00Z") == unknown
+    assert DateTimeFormat.STANDARD.read("2026-01-31T10:00:00-00:00") == unknown
+    assert DateTimeFormat.STANDARD.read("2026-01-31T10:00:00+00:00") == known
+    assert DateTimeFormat.STANDARD.read("2026-01-31T10:00:00Z") != known
 
 
 # The plain writer.
@@ -135,8 +140,8 @@ def test_a_known_zero_and_the_unknown_offset_are_two_values_that_are_level() -> 
 
 @pytest.mark.parametrize(("offset", "rfc9557", "rfc3339"), ZERO_TEXTS)
 def test_the_plain_writer_writes_under_rfc9557(offset: str, rfc9557: bool, rfc3339: bool) -> None:
-    time = OffsetTime.parse("10:20:30.5" + offset)
-    stamp = OffsetDateTime.parse("2026-01-31T10:20:30.5" + offset)
+    time = TimeFormat.STANDARD.read("10:20:30.5" + offset)
+    stamp = DateTimeFormat.STANDARD.read("2026-01-31T10:20:30.5" + offset)
     written = "Z" if rfc9557 else "+00:00"
     assert str(time) == time.text() == time.text("rfc9557") == "10:20:30.5" + written
     assert str(stamp) == stamp.text() == stamp.text("rfc9557") == "2026-01-31T10:20:30.5" + written
@@ -173,18 +178,18 @@ def test_the_writer_refuses_a_reading_that_is_none() -> None:
         with pytest.raises(ValueError, match="z_reading"):
             stamp.text(bad)  # type: ignore[arg-type]
         with pytest.raises(ValueError, match="z_reading"):
-            OffsetTimeParser(z_reading=bad)  # type: ignore[arg-type]
+            TimeFormat(z_reading=bad)  # type: ignore[arg-type]
         with pytest.raises(ValueError, match="z_reading"):
-            OffsetDateTimeParser(z_reading=bad)  # type: ignore[arg-type]
+            DateTimeFormat(z_reading=bad)  # type: ignore[arg-type]
     for worse in (None, 1, b"rfc9557", True):
         with pytest.raises(TypeError, match="z_reading"):
             value.text(worse)  # type: ignore[arg-type]
         with pytest.raises(TypeError, match="z_reading"):
             stamp.text(worse)  # type: ignore[arg-type]
         with pytest.raises(TypeError, match="z_reading"):
-            OffsetTimeParser(z_reading=worse)  # type: ignore[arg-type]
+            TimeFormat(z_reading=worse)  # type: ignore[arg-type]
         with pytest.raises(TypeError, match="z_reading"):
-            OffsetDateTimeParser(z_reading=worse)  # type: ignore[arg-type]
+            DateTimeFormat(z_reading=worse)  # type: ignore[arg-type]
 
 
 def test_a_str_subclass_names_a_reading_as_the_str_it_holds() -> None:
@@ -201,7 +206,7 @@ def test_a_str_subclass_names_a_reading_as_the_str_it_holds() -> None:
     assert value.text(Lying("rfc3339")) == "01:02:03-00:00"  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="z_reading"):
         value.text(Lying("other"))  # type: ignore[arg-type]
-    assert OffsetTimeParser(z_reading=Lying("rfc3339")).z_reading == "rfc3339"  # type: ignore[arg-type]
+    assert TimeFormat(z_reading=Lying("rfc3339")).z_reading == "rfc3339"  # type: ignore[arg-type]
 
 
 # A round trip under each reading.
@@ -221,15 +226,15 @@ TEXTS = [
 def test_a_text_read_and_written_under_one_reading_gives_back_what_it_said(
     reading: Any, offset: str
 ) -> None:
-    time_parser = OffsetTimeParser(z_reading=reading)
-    stamp_parser = OffsetDateTimeParser(z_reading=reading)
-    for parser, text in (
-        (time_parser, "23:59:59.25" + offset),
-        (stamp_parser, "2026-01-31T23:59:59.25" + offset),
+    time_format = TimeFormat(z_reading=reading)
+    stamp_format = DateTimeFormat(z_reading=reading)
+    for kind, text in (
+        (time_format, "23:59:59.25" + offset),
+        (stamp_format, "2026-01-31T23:59:59.25" + offset),
     ):
-        value = parser.parse(text)
+        value = read_of(kind, text)
         written = value.text(reading)
-        again = parser.parse(written)
+        again = read_of(kind, written)
         assert again == value
         assert (again.offset_minutes, again.unknown_offset) == (
             value.offset_minutes,
@@ -247,10 +252,10 @@ def test_a_text_read_under_one_reading_and_written_under_the_other_changes_what_
         ("rfc9557", "rfc3339", "+00:00"),
         ("rfc3339", "rfc9557", "-00:00"),
     ):
-        parser = OffsetDateTimeParser(z_reading=reading)  # type: ignore[arg-type]
-        value = parser.parse("2026-01-31T10:00:00" + spelling)
-        assert parser.parse(value.text(reading)) == value  # type: ignore[arg-type]
-        assert parser.parse(value.text(other)) != value  # type: ignore[arg-type]
+        kind = DateTimeFormat(z_reading=reading)  # type: ignore[arg-type]
+        value = read_of(kind, "2026-01-31T10:00:00" + spelling)
+        assert read_of(kind, value.text(reading)) == value
+        assert read_of(kind, value.text(other)) != value
 
 
 def test_a_text_is_written_as_each_reading_writes_it_over_the_four_spellings() -> None:
@@ -266,56 +271,56 @@ def test_a_text_is_written_as_each_reading_writes_it_over_the_four_spellings() -
         ("rfc3339", "-00:00"): "-00:00",
     }
     for (reading, spelling), written in expected.items():
-        parser = OffsetDateTimeParser(z_reading=reading)  # type: ignore[arg-type]
+        kind = DateTimeFormat(z_reading=reading)  # type: ignore[arg-type]
         text = "2026-01-31T10:00:00" + spelling
-        assert parser.parse(text).text(reading) == "2026-01-31T10:00:00" + written  # type: ignore[arg-type]
+        assert read_of(kind, text).text(reading) == "2026-01-31T10:00:00" + written
 
 
-# The option of a parser.
+# The option of a format.
 
 
-def test_a_parser_holds_its_reading_and_defaults_to_rfc9557() -> None:
-    for parser in (OffsetTimeParser, OffsetDateTimeParser):
-        assert parser().z_reading == "rfc9557"
-        assert parser(z_reading="rfc3339").z_reading == "rfc3339"
-        assert parser() == parser(z_reading="rfc9557")
-        assert hash(parser()) == hash(parser(z_reading="rfc9557"))
-        assert parser() != parser(z_reading="rfc3339")
-        assert hash(parser()) != hash(parser(z_reading="rfc3339"))
-        assert repr(parser()) == f"{parser.__name__}()"
-        assert repr(parser(z_reading="rfc3339")) == f"{parser.__name__}(z_reading='rfc3339')"
-        assert repr(parser(z_reading="rfc3339", fraction_digits=3)) == (
-            f"{parser.__name__}(fraction_digits=3, z_reading='rfc3339')"
+def test_a_format_holds_its_reading_and_defaults_to_rfc9557() -> None:
+    for kind in (TimeFormat, DateTimeFormat):
+        assert kind().z_reading == "rfc9557"
+        assert kind(z_reading="rfc3339").z_reading == "rfc3339"
+        assert kind() == kind(z_reading="rfc9557")
+        assert hash(kind()) == hash(kind(z_reading="rfc9557"))
+        assert kind() != kind(z_reading="rfc3339")
+        assert hash(kind()) != hash(kind(z_reading="rfc3339"))
+        assert repr(kind()) == f"{kind.__name__}()"
+        assert repr(kind(z_reading="rfc3339")) == f"{kind.__name__}(z_reading='rfc3339')"
+        assert repr(kind(z_reading="rfc3339", fraction_digits=3)) == (
+            f"{kind.__name__}(fraction_digits=3, z_reading='rfc3339')"
         )
-        made = parser(z_reading="rfc3339", fraction_digits=3)
+        made = kind(z_reading="rfc3339", fraction_digits=3)
         for other in (copy.copy(made), copy.deepcopy(made), pickle.loads(pickle.dumps(made))):
             assert other == made
             assert other.z_reading == "rfc3339"
-        assert eval(repr(made), {parser.__name__: parser}) == made
-        parameters = inspect.signature(parser).parameters
+        assert eval(repr(made), {kind.__name__: kind}) == made
+        parameters = inspect.signature(kind).parameters
         assert parameters["z_reading"].kind is inspect.Parameter.KEYWORD_ONLY
         with pytest.raises(AttributeError):
             made.z_reading = "rfc9557"  # type: ignore[misc]
 
 
 def test_the_reading_moves_no_bound_and_no_constraint() -> None:
-    bound = OffsetDateTime.parse("2026-01-31T10:00:00Z")
+    bound = DateTimeFormat.STANDARD.read("2026-01-31T10:00:00Z")
     for reading in READINGS:
-        parser = OffsetDateTimeParser(z_reading=reading, min=bound, max=bound, fraction_digits=0)
+        kind = DateTimeFormat(z_reading=reading, min=bound, max=bound, fraction_digits=0)
         for text in (
             "2026-01-31T10:00:00Z",
             "2026-01-31T10:00:00+00:00",
             "2026-01-31T10:00:00-00:00",
         ):
-            assert parser.parse(text).epoch_nanoseconds() == bound.epoch_nanoseconds()
-        assert parser.try_parse("2026-01-31T10:00:00.5Z") is None
+            assert read_of(kind, text).epoch_nanoseconds() == bound.epoch_nanoseconds()
+        assert try_read_of(kind, "2026-01-31T10:00:00.5Z") is None
         with pytest.raises(DateTimeConstraintError) as raised:
-            parser.parse("2026-01-31T10:00:00.5Z")
+            read_of(kind, "2026-01-31T10:00:00.5Z")
         assert raised.value.constraint == "FRACTION_DIGITS"
         with pytest.raises(DateTimeConstraintError) as raised:
-            parser.parse("2026-01-31T09:59:59Z")
+            read_of(kind, "2026-01-31T09:59:59Z")
         assert raised.value.constraint == "MIN"
-        assert parser.violation(parser.parse("2026-01-31T10:00:00Z")) is None
+        assert violation(kind, read_of(kind, "2026-01-31T10:00:00Z")) is None
 
 
 def test_a_value_made_of_fields_has_a_known_zero_unless_it_says_otherwise() -> None:
@@ -399,12 +404,12 @@ def test_a_host_value_with_no_offset_is_refused_whatever_the_choice() -> None:
 
 
 def test_the_unknown_offset_goes_to_the_host_as_utc_and_comes_back_as_the_caller_says() -> None:
-    unknown = OffsetDateTime.parse("2026-01-31T10:00:00Z")
+    unknown = DateTimeFormat.STANDARD.read("2026-01-31T10:00:00Z")
     assert unknown.unknown_offset
     back = unknown.to_datetime()
     assert back == host.datetime(2026, 1, 31, 10, tzinfo=UTC)
     assert OffsetDateTime.from_datetime(back, zero_offset="unknown") == unknown
     assert OffsetDateTime.from_datetime(back, zero_offset="known") != unknown
-    assert OffsetDateTime.from_datetime(back, zero_offset="known") == OffsetDateTime.parse(
+    assert OffsetDateTime.from_datetime(back, zero_offset="known") == DateTimeFormat.STANDARD.read(
         "2026-01-31T10:00:00+00:00"
     )

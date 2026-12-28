@@ -30,6 +30,10 @@ SpanReason: TypeAlias = Literal[
 ]
 # A minor version may add a limit; a caller that matches every limit keeps a default arm.
 Limit: TypeAlias = Literal["FRACTION_LENGTH", "MAGNITUDE", "MONTHS_RANGE"]
+# A minor version may add a reason; a caller that matches every reason keeps a default arm.
+DateTimeTextReason: TypeAlias = Literal["YEAR", "FRACTION"]
+# A minor version may add a reason; a caller that matches every reason keeps a default arm.
+SpanTextReason: TypeAlias = Literal["MAGNITUDE", "MONTHS_RANGE"]
 # A minor version may add a constraint; a caller that matches every constraint keeps a default arm.
 Constraint: TypeAlias = Literal[
     "MIN_LENGTH",
@@ -45,18 +49,21 @@ Constraint: TypeAlias = Literal[
 
 class DateTimeParserError(ValueError):
     """
-    Raised by every read of a date, a time or a date-time that refuses, and by a parser that
-    refuses a value. It is always a ``DateTimeSyntaxError``, a ``DateTimeConstraintError`` or a
-    ``DateTimeLimitError``, and no other. A later version may add a kind, so a caller keeps a
-    default arm.
+    Raised by the library's refusal of every read of a date, a time or a date-time that refuses,
+    and of every write that its options refuse. It is always a ``DateTimeSyntaxError``, a
+    ``DateTimeConstraintError`` or a ``DateTimeLimitError``, and no other. A later version may add
+    a kind, so a caller keeps a default arm. Its name is the one released with the parsers, which
+    the formats replace; it is kept, so that a caller's ``except`` still holds.
     """
 
 
 class SpanParserError(ValueError):
     """
-    Raised by every read of a duration or a period that refuses, and by a parser that refuses a
-    value. It is always a ``SpanSyntaxError``, a ``SpanConstraintError`` or a ``SpanLimitError``,
-    and no other. A later version may add a kind, so a caller keeps a default arm.
+    Raised by the library's refusal of every read of a duration or a period that refuses, and of
+    every write that its options refuse. It is always a ``SpanSyntaxError``, a
+    ``SpanConstraintError`` or a ``SpanLimitError``, and no other. A later version may add a kind,
+    so a caller keeps a default arm. Its name is the one released with the parsers, which the
+    formats replace; it is kept, so that a caller's ``except`` still holds.
     """
 
 
@@ -138,24 +145,38 @@ class SpanSyntaxError(SpanParserError):
 
 class DateTimeConstraintError(DateTimeParserError):
     """
-    Raised when a parser reads a date, a time or a date-time that its options refuse. The refusal
-    holds nothing of the text and no value: a caller who wants the value reads the text with no
-    option on it and asks ``violation`` of the parser.
+    Raised when a format reads or writes a date, a time, a date-time or a count of seconds that its
+    options refuse, and a count's text of a length they refuse. The refusal holds nothing of the
+    text and no value: a caller who wants the value reads the text with a format of no option on
+    it, and asks ``is_writable_`` of the value of the format that has the options, or makes the
+    format with a refusal of their own, which is handed the text.
 
     Attributes:
         constraint: The option broken, one of ``'FRACTION_DIGITS'``, ``'MIN'``,
-            ``'EXCLUSIVE_MIN'``, ``'MAX'`` and ``'EXCLUSIVE_MAX'``.
-        bound: The figure a length was held to. A parser of a date, a time or a date-time has no
-            length option, so it is ``None``.
+            ``'EXCLUSIVE_MIN'``, ``'MAX'`` and ``'EXCLUSIVE_MAX'``, and of a count of seconds
+            ``'MIN_LENGTH'`` and ``'MAX_LENGTH'``.
+        bound: The figure a count's text's length was held to, in code points, for
+            ``'MIN_LENGTH'`` and ``'MAX_LENGTH'``; ``None`` for every other constraint.
+        count: The code points of the count's text refused, for ``'MIN_LENGTH'`` and
+            ``'MAX_LENGTH'``: of the range read, or of the text a write would have written.
+            ``None`` for every other constraint. It is a count and nothing of the text.
     """
 
     constraint: Constraint
     bound: int | None
+    count: int | None
 
-    def __init__(self, message: str, constraint: Constraint, bound: int | None = None) -> None:
-        super().__init__(message, constraint, bound)
+    def __init__(
+        self,
+        message: str,
+        constraint: Constraint,
+        bound: int | None = None,
+        count: int | None = None,
+    ) -> None:
+        super().__init__(message, constraint, bound, count)
         self.constraint = constraint
         self.bound = bound
+        self.count = count
 
     def __str__(self) -> str:
         return str(self.args[0])
@@ -163,11 +184,12 @@ class DateTimeConstraintError(DateTimeParserError):
 
 class SpanConstraintError(SpanParserError):
     """
-    Raised when a text is of fewer code points than the ``min_length`` of a parser or of more
-    than its ``max_length``, or than the default maximum where none is set, and when a duration or
-    a period that a parser reads is one that its other options refuse. The refusal holds nothing of
-    the text and no value: a caller who wants the value reads the text with no option on it and
-    asks ``violation`` of the parser.
+    Raised when a text, read or written, is of fewer code points than the ``min_length`` of a
+    format or of more than its ``max_length``, or than the default maximum where none is set, and
+    when a duration or a period that a format reads or writes is one that its other options refuse.
+    The refusal holds nothing of the text and no value: a caller who wants the value reads the text
+    with a format of no option on it, and asks ``is_writable_`` of the value of the format that has
+    the options, or makes the format with a refusal of their own, which is handed the text.
 
     Attributes:
         constraint: The option broken. ``'MAX_LENGTH'`` is also the default maximum, where no
@@ -175,15 +197,26 @@ class SpanConstraintError(SpanParserError):
         bound: The figure the text's length was held to, in code points, an ``int``, for
             ``'MIN_LENGTH'`` and ``'MAX_LENGTH'``; ``None`` for every other constraint. It is the
             bound and nothing of the text.
+        count: The code points of the text refused, an ``int``, for ``'MIN_LENGTH'`` and
+            ``'MAX_LENGTH'``: of the range read, or of the text a write would have written.
+            ``None`` for every other constraint. It is a count and nothing of the text.
     """
 
     constraint: Constraint
     bound: int | None
+    count: int | None
 
-    def __init__(self, message: str, constraint: Constraint, bound: int | None = None) -> None:
-        super().__init__(message, constraint, bound)
+    def __init__(
+        self,
+        message: str,
+        constraint: Constraint,
+        bound: int | None = None,
+        count: int | None = None,
+    ) -> None:
+        super().__init__(message, constraint, bound, count)
         self.constraint = constraint
         self.bound = bound
+        self.count = count
 
     def __str__(self) -> str:
         return str(self.args[0])
@@ -251,6 +284,76 @@ class SpanLimitError(SpanParserError):
         return str(self.args[0])
 
 
+class DateTimeTextError(ValueError):
+    """
+    Raised by a format's write, by default, where the fields given to ``write_value`` make a date
+    or a date-time that the form has no text for. It is no ``DateTimeParserError``: no text was
+    read. It holds nothing of the value, and ``str(error)`` is safe to log.
+
+    Attributes:
+        reason: Why.
+
+            - ``'YEAR'``: a year outside 0000 to 9999, which the form's four digits cannot write.
+            - ``'FRACTION'``: an ``EpochInstant`` with a fraction of a second, which a count of
+              seconds cannot write.
+    """
+
+    reason: DateTimeTextReason
+
+    def __init__(self, message: str, reason: DateTimeTextReason) -> None:
+        super().__init__(message, reason)
+        self.reason = reason
+
+    def __str__(self) -> str:
+        return str(self.args[0])
+
+
+class SpanTextError(ValueError):
+    """
+    Raised by a format's write, by default, where the count given to ``write_int`` or
+    ``write_value`` is a duration or a period that the library has no text for. It is no
+    ``SpanParserError``: no text was read. It holds nothing of the value, and ``str(error)`` is
+    safe to log.
+
+    Attributes:
+        reason: Why.
+
+            - ``'MAGNITUDE'``: a duration past 2^63 - 1 nanoseconds either side of zero.
+            - ``'MONTHS_RANGE'``: a period outside -2147483648 to 2147483647 months.
+    """
+
+    reason: SpanTextReason
+
+    def __init__(self, message: str, reason: SpanTextReason) -> None:
+        super().__init__(message, reason)
+        self.reason = reason
+
+    def __str__(self) -> str:
+        return str(self.args[0])
+
+
+def date_time_unwritable(reason: DateTimeTextReason) -> DateTimeTextError:
+    """The refusal of a value that the form has no text for."""
+    return DateTimeTextError(_DATE_TIME_TEXT_MESSAGES[reason], reason)
+
+
+def span_unwritable(reason: SpanTextReason) -> SpanTextError:
+    """The refusal of a count that the library has no text for."""
+    return SpanTextError(_SPAN_TEXT_MESSAGES[reason], reason)
+
+
+_DATE_TIME_TEXT_MESSAGES: dict[DateTimeTextReason, str] = {
+    "YEAR": "the value has no RFC 3339 text: its year is outside 0000 to 9999",
+    "FRACTION": "the value has no text of a count of seconds: it holds a fraction of a second",
+}
+_SPAN_TEXT_MESSAGES: dict[SpanTextReason, str] = {
+    "MAGNITUDE": "the value has no text of the form: its magnitude is past 2^63 - 1 nanoseconds",
+    "MONTHS_RANGE": (
+        "the value has no text of the form: its months are outside -2147483648 to 2147483647"
+    ),
+}
+
+
 def syntax(reason: DateTimeReason, at: int) -> DateTimeSyntaxError:
     """The refusal of a date, a time or a date-time. Raised where it is made and held by no name."""
     return DateTimeSyntaxError(_DATE_TIME_MESSAGES[reason].format(at), reason, at)
@@ -310,21 +413,46 @@ _SPAN_MESSAGES: dict[SpanReason, str] = {
 }
 
 
-def date_time_constraint(name: Constraint) -> DateTimeConstraintError:
-    """The refusal of a date, a time or a date-time by an option, raised where it is made."""
+def date_time_constraint(
+    name: Constraint, limit: int = 0, count: int = 0
+) -> DateTimeConstraintError:
+    """
+    The refusal of a date, a time, a date-time or a count of seconds by an option, raised where it
+    is made: of a count's lengths, with the figure and the count of the text.
+    """
+    if name in ("MIN_LENGTH", "MAX_LENGTH"):
+        return DateTimeConstraintError(_length_message(name, limit), name, limit, count)
     return DateTimeConstraintError(_VALUE_MESSAGES[name], name)
 
 
-def span_constraint(name: Constraint, limit: int = 0) -> SpanConstraintError:
-    """The refusal of a duration or a period by an option, raised where it is made."""
+def epoch_syntax(at: int) -> DateTimeSyntaxError:
+    """The refusal of a text that is no count of seconds, ``DIGIT`` its one reason."""
+    return DateTimeSyntaxError(_EPOCH_MESSAGE.format(at), "DIGIT", at)
+
+
+def epoch_digits(at: int) -> DateTimeSyntaxError:
+    """The refusal of a count whose digit at ``at`` is past ``max_digits``: ``DIGIT`` there."""
+    return DateTimeSyntaxError(_EPOCH_DIGITS_MESSAGE.format(at), "DIGIT", at)
+
+
+_EPOCH_MESSAGE = (
+    "the character at index {0} is not a digit where a count has one, or follows a leading 0"
+)
+_EPOCH_DIGITS_MESSAGE = "the digit at index {0} is past max_digits"
+
+
+def _length_message(name: Constraint, limit: int) -> str:
     if name == "MIN_LENGTH":
-        message = f"the text is of fewer code points than min_length {limit}"
-    elif name == "MAX_LENGTH":
-        message = f"the text is of more code points than max_length {limit}"
-    else:
-        message = _VALUE_MESSAGES[name]
-    bound = limit if name in ("MIN_LENGTH", "MAX_LENGTH") else None
-    return SpanConstraintError(message, name, bound)
+        return f"the text is of fewer code points than min_length {limit}"
+    return f"the text is of more code points than max_length {limit}"
+
+
+def span_constraint(name: Constraint, limit: int = 0, count: int = 0) -> SpanConstraintError:
+    """The refusal of a duration or a period by an option, raised where it is made: of a length,
+    with the figure and the count of the text."""
+    if name in ("MIN_LENGTH", "MAX_LENGTH"):
+        return SpanConstraintError(_length_message(name, limit), name, limit, count)
+    return SpanConstraintError(_VALUE_MESSAGES[name], name)
 
 
 _VALUE_MESSAGES: dict[Constraint, str] = {

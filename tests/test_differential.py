@@ -9,19 +9,25 @@ import pytest
 
 from ltr8.datetime import (
     Date,
+    DateFormat,
+    DateTimeFormat,
     Duration,
-    DurationParser,
+    DurationFormat,
     OffsetDateTime,
-    OffsetDateTimeParser,
     OffsetTime,
-    OffsetTimeParser,
     Period,
-    PeriodParser,
+    PeriodFormat,
+    TimeFormat,
 )
 from tests import reference
+from tests.formats import try_read_of
 
 DATE_FIELDS = ("year", "month", "day")
-_PARSERS: dict[Any, Any] = {OffsetTime: OffsetTimeParser, OffsetDateTime: OffsetDateTimeParser}
+_FORMATS: dict[Any, Any] = {
+    Date: DateFormat,
+    OffsetTime: TimeFormat,
+    OffsetDateTime: DateTimeFormat,
+}
 TIME_FIELDS = ("hour", "minute", "second", "nanosecond", "offset_minutes", "unknown_offset")
 
 
@@ -32,23 +38,23 @@ def _fields(value: Any, names: tuple[str, ...]) -> dict[str, Any]:
 def _read(
     cls: Any, names: tuple[str, ...], z_reading: str | None = None
 ) -> Callable[[str], dict[str, Any] | None]:
-    # A time and a date-time are read by a parser of the reading of Z, and the others as they are.
-    reader = cls if z_reading is None else _PARSERS[cls](z_reading=z_reading)
+    # A time and a date-time are read by a format of the reading of Z, and a date by its own.
+    reader = _FORMATS[cls]() if z_reading is None else _FORMATS[cls](z_reading=z_reading)
 
     def read(text: str) -> dict[str, Any] | None:
-        value = reader.try_parse(text)
+        value = try_read_of(reader, text)
         return None if value is None else _fields(value, names)
 
     return read
 
 
 def _duration(text: str) -> int | None:
-    value = DurationParser(max_length=512).try_parse(text)
+    value = try_read_of(DurationFormat(max_length=512), text)
     return None if value is None else value.nanoseconds
 
 
 def _period(text: str) -> int | None:
-    value = PeriodParser(max_length=512).try_parse(text)
+    value = try_read_of(PeriodFormat(max_length=512), text)
     return None if value is None else value.months
 
 
@@ -206,10 +212,10 @@ def test_the_written_text_of_a_value_is_read_back_as_the_value() -> None:
     for _ in range(5_000):
         nanoseconds = rng.randint(-(2**63 - 1), 2**63 - 1) >> rng.randint(0, 62)
         duration = Duration(nanoseconds)
-        assert Duration.parse(str(duration)) == duration
+        assert DurationFormat.STANDARD.read(str(duration)) == duration
         months = rng.randint(-(2**31), 2**31 - 1) >> rng.randint(0, 30)
         period = Period(months)
-        assert Period.parse(str(period)) == period
+        assert PeriodFormat.STANDARD.read(str(period)) == period
         stamp = OffsetDateTime(
             rng.randint(0, 9999),
             1,
@@ -220,5 +226,5 @@ def test_the_written_text_of_a_value_is_read_back_as_the_value() -> None:
             rng.choice([0, rng.randint(0, 10**9 - 1)]),
             offset_minutes=rng.randint(-1439, 1439),
         )
-        assert OffsetDateTime.parse(str(stamp)) == stamp
+        assert DateTimeFormat.STANDARD.read(str(stamp)) == stamp
         assert reference.read_date_time(str(stamp)) == _fields(stamp, (*DATE_FIELDS, *TIME_FIELDS))

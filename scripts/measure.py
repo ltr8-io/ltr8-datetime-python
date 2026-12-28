@@ -1,8 +1,9 @@
 """
 Prints the time and the memory of a read of the dearest texts at the greatest length, 512 octets,
-of a duration and a period, and of the texts of a time and a date-time whose fraction is the
-longest run, which have no limit of length. The README's What a read costs states them. No test
-holds a clock: this is run by hand, after the last change to the code. The memory is held by a test.
+of a duration, a period and a count of seconds, and of the texts of a time and a date-time whose
+fraction is the longest run, which have no limit of length. The README's What a read costs states
+them. No test holds a clock: this is run by hand, after the last change to the code. The memory is
+held by a test.
 
     python scripts/measure.py
 """
@@ -20,20 +21,23 @@ from typing import Any, NamedTuple
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "src"))
 
 from ltr8.datetime import (
-    Date,
+    DateFormat,
+    DateTimeFormat,
     DateTimeParserError,
-    Duration,
-    DurationParser,
-    OffsetDateTime,
-    OffsetTime,
-    Period,
-    PeriodParser,
+    DurationFormat,
+    EpochSecondsFormat,
+    PeriodFormat,
     SpanParserError,
+    TimeFormat,
 )
 
 SIZE = 512
-DURATION = DurationParser(max_length=SIZE).parse
-PERIOD = PeriodParser(max_length=SIZE).parse
+DURATION = DurationFormat(max_length=SIZE).read
+PERIOD = PeriodFormat(max_length=SIZE).read
+# A count of seconds at its greatest length, under the widest bounds, with zeros to lead it.
+COUNT = EpochSecondsFormat(
+    allow_leading_zeros=True, max_length=SIZE, min=-(10**15) + 1, max=10**15 - 1
+).read
 REFUSALS = (DateTimeParserError, SpanParserError)
 
 
@@ -48,8 +52,11 @@ class Shape(NamedTuple):
     digit: str
 
 
-# The dearest that ``search`` finds, which it is held to by ``search`` itself, on each Python.
+# The dearest that ``search`` finds, within ``NEAR`` octets of the most that any shape peaks at, on
+# each Python. Every read of the formats peaks within a few hundred octets of every other, so the
+# order of the dearest few is that of the noise of a Python's allocations, and differs between them.
 DEAREST = Shape("P{}DT{}H{}M{}.{}S", (0, 1, 1, 1), "1")
+NEAR = 64
 FORMS = (
     "P{}DT{}H{}M{}.{}S",
     "-P{}DT{}H{}M{}.{}S",
@@ -95,8 +102,8 @@ def slowest() -> tuple[float, tuple[str, str]]:
     """
     best: tuple[float, tuple[str, str]] | None = None
     for start, read in (
-        ("23:59:59.", OffsetTime.try_parse),
-        ("2026-01-31T23:59:59.", OffsetDateTime.try_parse),
+        ("23:59:59.", TimeFormat.STANDARD.try_read),
+        ("2026-01-31T23:59:59.", DateTimeFormat.STANDARD.try_read),
     ):
         for tail in TAILS:
             seconds = _time(read, _fraction(start, tail))
@@ -113,6 +120,9 @@ def search() -> tuple[int, Shape]:
     """
     best: tuple[int, Shape] | None = None
     cuts = (0, 1, 9, 50, 100, 170, 250, 400)
+    # What a first read makes once, of the formats and of the host, is no cost of a text.
+    for read in (DURATION, PERIOD):
+        _peak(read, _text(DEAREST))
     for form in FORMS:
         slots = form.count("{}")
         read = PERIOD if "Y" in form or form.endswith("M") else DURATION
@@ -152,15 +162,28 @@ DEAREST_LABEL = "A day count of 482 ones, then `T1H1M1.` and 9 digits"
 def rows() -> list[Row]:
     """The texts of the README's table, by the label of the row."""
     return [
-        _row("A short duration, `P1DT2H3M4.5S`", "P1DT2H3M4.5S", "read", Duration.parse),
-        _row("A short period, `P1Y2M`", "P1Y2M", "read", Period.parse),
+        _row(
+            "A short duration, `P1DT2H3M4.5S`",
+            "P1DT2H3M4.5S",
+            "read",
+            DurationFormat.STANDARD.read,
+        ),
+        _row("A short period, `P1Y2M`", "P1Y2M", "read", PeriodFormat.STANDARD.read),
         _row(
             "A date-time, `2026-01-31T23:59:59.5Z`",
             "2026-01-31T23:59:59.5Z",
             "read",
-            OffsetDateTime.parse,
+            DateTimeFormat.STANDARD.read,
         ),
         _row("Seconds of 509 zeros", "PT" + "0" * 509 + "S", "read", DURATION),
+        _row(
+            "A count of seconds, `1659578233`",
+            "1659578233",
+            "read",
+            EpochSecondsFormat.STANDARD.read,
+        ),
+        _row("A count of 511 zeros and a 1, led by zeros", "0" * 511 + "1", "read", COUNT),
+        _row("A count of 512 nines", "9" * 512, "MAX", COUNT),
         _row("A day count of 510 ones", "P" + "1" * 510 + "D", "MAGNITUDE at 1", DURATION),
         _row("A month count of 510 ones", "P" + "1" * 510 + "M", "MONTHS_RANGE at 1", PERIOD),
         _row(
@@ -175,26 +198,31 @@ def rows() -> list[Row]:
             "A text of 100 million characters, refused for its length",
             "a" * 100_000_000,
             "MAX_LENGTH",
-            Duration.parse,
+            DurationFormat.STANDARD.read,
         ),
         _row(
             "A time with a fraction of 1,000,000 digits",
             "23:59:59." + "1" * 1_000_000 + "Z",
             "FRACTION_LENGTH at 18",
-            OffsetTime.parse,
+            TimeFormat.STANDARD.read,
         ),
-        _row(SLOWEST_LABEL, _fraction(*SLOWEST), "OFFSET at 1000009", OffsetTime.parse),
+        _row(
+            SLOWEST_LABEL,
+            _fraction(*SLOWEST),
+            "OFFSET at 1000009",
+            TimeFormat.STANDARD.read,
+        ),
         _row(
             "A date-time with a fraction of 10,000,000 digits",
             "2026-01-31T23:59:59." + "1" * 10_000_000 + "Z",
             "FRACTION_LENGTH at 29",
-            OffsetDateTime.parse,
+            DateTimeFormat.STANDARD.read,
         ),
         _row(
             "A date, and 10,000,000 characters after it",
             "2026-01-31" + "1" * 10_000_000,
             "TRAILING at 10",
-            Date.parse,
+            DateFormat.STANDARD.read,
         ),
     ]
 
@@ -237,13 +265,13 @@ def result_of(read: Callable[[str], object], text: str) -> str:
 def main() -> None:
     print(sys.version.split()[0])
     print(f"{'text':58} {'octets':>10} {'result':22} {'time':>12} {'peak':>7}")
-    # The text that the README calls the dearest is the dearest that the search finds.
+    # The text that the README calls the dearest is the dearest that the search finds, within NEAR.
     found = search()
-    assert found[1] == DEAREST, found
+    assert _peak(DURATION, _text(DEAREST)) >= found[0] - NEAR, found
     # The slowest by time is the slowest that the search finds, within the noise of a clock: its
     # own time is within a tenth of the best.
     seconds, shape = slowest()
-    own = _time(OffsetTime.try_parse, _fraction(*SLOWEST))
+    own = _time(TimeFormat.STANDARD.try_read, _fraction(*SLOWEST))
     assert own >= 0.9 * seconds, (seconds, shape, own)
     for row in rows():
         # What the README says of each text is checked before it is timed.
