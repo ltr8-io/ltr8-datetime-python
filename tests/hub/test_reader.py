@@ -19,6 +19,7 @@ from typing import Any
 import pytest
 
 from . import made_up
+from .hub_tests import _held_by, _past_the_end, _run_alone, by_faults, counted
 from .made_up import CASES, PIN, adapter, planted, write_hub
 from .suite import (
     ABSENT,
@@ -36,6 +37,7 @@ from .suite import (
     Plant,
     PortRefusal,
     Source,
+    _held_faults,
     _words_faults,
     altered_text,
     bound_of,
@@ -45,6 +47,7 @@ from .suite import (
     file_text,
     form_fault,
     givens,
+    held_objects,
     judge_case,
     judged,
     leak_faults,
@@ -58,6 +61,7 @@ from .suite import (
     required_handed,
     run,
     same_json,
+    source_of,
     spelling_out_of_bounds,
     value_read,
     within,
@@ -214,6 +218,22 @@ PLANTS: dict[str, tuple[str, str]] = {
     "leak-memoryview": ("count-reads.octets.1", "args[3] holds octets of the input, a memoryview"),
     "leak-ints": ("count-reads.octets.1", "args[3] holds a run of the input's octets as integers"),
     "leak-code-points": ("count-reads.r.5", "args[3] holds a run of the input's code points as"),
+    "leak-deque": ("count-reads.octets.1", "args[3] holds a run of the input's octets as integers"),
+    "leak-array-octets": ("count-reads.octets.1", "args[3] holds octets of the input, a array"),
+    "leak-bytearray": ("count-reads.octets.1", "args[3] holds octets of the input, a bytearray"),
+    "leak-octets-run": ("count-reads.octets.1", "(bytes)'s refusal args[3] holds octets of the"),
+    "leak-octets-about": ("count-reads.octets.1", "__notes__[0] holds the octets about the range"),
+    "leak-array-code-points": ("count-reads.r.5", "args[3] holds a run of the input's code points"),
+    "leak-characters": ("words.r.3", "args[3]'s characters holds the whole text"),
+    "leak-closure": ("words.r.3", "args[3].__closure__[0] holds the whole text"),
+    "leak-partial": ("words.r.3", "args[3].args[0] holds the whole text"),
+    "leak-bound-method": ("words.r.3", "args[3].__self__.kept holds the whole text"),
+    "leak-in-key": ("words.r.3", "args[3][key 0] holds the whole text"),
+    "leak-in-set": ("words.r.3", "args[3][an item] holds the whole text"),
+    "leak-in-tuple": ("words.r.3", "args[3][1] holds the whole text"),
+    "leak-slots": ("words.r.3", "args[3].kept holds the whole text"),
+    "leak-fields": ("words.r.3", "args[3].kept holds the whole text"),
+    "leak-deep": ("words.r.3", "args[3][0][0][0][0][0][0][0][0] holds the whole text"),
     "write-str-leak": ("count-reads.r.5", "CountFormat.write_str's refusal __notes__[0] holds the"),
     "write-leak": ("count-options.spelt.1", "CountFormat.write's refusal message holds the text"),
     "leak-value": ("words.v.2", "write_value's refusal message holds a string of the value"),
@@ -250,6 +270,7 @@ def test_every_plant_of_the_library_has_its_hold() -> None:
     that holds it."""
     source = Path(made_up.__file__).read_text(encoding="utf-8")
     names = set(re.findall(r'bug\("([a-z0-9-]+)"\)', source))
+    names |= set(re.findall(r'^ +"(leak-[a-z0-9-]+)": lambda', source, re.MULTILINE))
     assert names == set(PLANTS) | set(HANDED_LESS) | set(ELSEWHERE)
 
 
@@ -829,8 +850,20 @@ def test_each_section_of_the_readme_is_read_or_stated(tmp_path: Path) -> None:
         "the run asked digit_name, of the section The names of digits, 2 times, and the adapter"
         " states 3",
     )
+    fewer = {**sections, "The names of digits": {"digit_name": 1}}
+    _faults_by(
+        run(_hub(tmp_path, counts=FIGURES, sections=fewer)).faults,
+        "the run asked digit_name, of the section The names of digits, 2 times, and the adapter"
+        " states 1",
+    )
     line = run(_hub(tmp_path, counts=FIGURES))
     assert "the section The names of digits is asked through digit_name 2 times" in line.notes
+    claimed = [n for n in line.notes if n.startswith("NOT HELD: ")]
+    assert claimed[0].startswith("NOT HELD: 3 sections of the README are claimed to ask")
+    assert line.notes[: len(claimed)] == claimed
+    assert "NOT HELD: the section The reasons: its table of the reasons, read and held to the" in (
+        "\n".join(claimed)
+    )
 
 
 def test_the_listing_is_held_to_the_readme_both_ways(tmp_path: Path) -> None:
@@ -1095,6 +1128,7 @@ def test_the_surroundings_of_a_range_are_held(tmp_path: Path) -> None:
     for octets, words in (
         ((b"\xff", b""), "the adapter's around_octets of count is empty on a side"),
         ((b"\xc3\xa9", b"\xfe"), "the adapter's around_octets of count may be UTF-8 at an edge"),
+        ((b"\xff", b"\xa9\xfe"), "the adapter's around_octets of count may be UTF-8 at an edge"),
         (
             (b"\xa9\xff", b"\xfe\x41"),
             "the adapter's around_octets of count holds an octet of ASCII",
@@ -1129,6 +1163,41 @@ def test_the_surroundings_of_a_range_are_held(tmp_path: Path) -> None:
     assert form_fault(utf8, None, "12") == (
         "the form a range of bytes has octets about it that may be UTF-8 at an edge"
     )
+    high = replace(of_octets, text=b"\xfe12\xa9", pos=1, endpos=3)
+    assert form_fault(high, None, "12") == (
+        "the form a range of bytes has octets about it that may be UTF-8 at an edge"
+    )
+
+
+def test_the_walk_reaches_a_depth_of_eight_and_no_further() -> None:
+    """Eight containers deep is held, the depth the header states, and nine is not: the limit is
+    where it says."""
+    eight = [made_up._nested("secret", 8)]
+    nine = [made_up._nested("secret", 9)]
+    assert any(held == "secret" for _, held in held_objects(eight[0], "args[3]"))
+    assert not any(held == "secret" for _, held in held_objects(nine[0], "args[3]"))
+
+
+def test_the_source_of_a_range_of_octets_holds_its_surroundings_and_its_buffer(
+    tmp_path: Path,
+) -> None:
+    """What a read of octets was given: the octets about the range as text, and the buffer a view
+    of a part is of, held as the caller's own object by identity."""
+    hub = _hub(tmp_path)
+    fa = hub.adapter.formats["count"]
+    case = next(c for c in hub.cases if c.id == "count-reads.octets.1")
+    by_kind = {g.kind: g for g in givens(case, fa)}
+    ranged = source_of(by_kind["a range of bytes"])
+    larger = bytes(memoryview(by_kind["a range of bytes"].text)).decode("utf-8", "replace")
+    assert (larger, "the octets about the range") in ranged.texts
+    part = by_kind["a memoryview of a part"]
+    source = source_of(part)
+    base = part.text.obj
+    assert any(held is base for held, as_ in source.objects if as_ == "the buffer read a part of")
+    given = Input((), frozenset(), "{}", frozenset(), objects=source.objects)
+    assert _held_faults("args[3]", base, given, False) == [
+        "args[3] is the buffer read a part of itself, the caller's own object"
+    ]
 
 
 # 5. A caller's refusal held to what the library hands it.
@@ -1507,6 +1576,23 @@ def test_a_fault_of_the_library_fails_a_case_by_name(tmp_path: Path) -> None:
 # The contract's other proofs.
 
 
+def test_a_format_made_of_no_options_that_raises_is_noted(tmp_path: Path) -> None:
+    """Where a format cannot be made of no options, its members are not held, and the run says so
+    by the format's name."""
+    word = adapter(tmp_path).formats["word"]
+
+    def make(options: Any, callers: Any) -> Any:
+        if options is None:
+            raise TypeError("every case sets an option")
+        return word.make(options, callers)
+
+    line = run(_hub(tmp_path, formats=_formats(tmp_path, "word", make=make)), figures=False)
+    assert (
+        "word: its members are not held to what is asked: making it of no options raises TypeError"
+        in line.notes
+    )
+
+
 def test_the_names_are_held_to_the_surface_both_ways(tmp_path: Path) -> None:
     hub = _hub(tmp_path)
     line = run(hub, figures=False)
@@ -1608,3 +1694,54 @@ def test_the_readme_reader_reads_the_made_up_readme() -> None:
     assert "The names of digits" in read.sections
     assert isinstance(read_readme(None), list)
     assert PIN == made_up.PIN
+
+
+# The judges of hub_tests.py, which a port runs: each held to a made-up result of each kind.
+
+
+def test_the_judge_of_a_hub_plant_holds_each_way_it_can_depart() -> None:
+    """``_held_by`` passes a result that fails the cases named by the holds named, and nothing
+    else; and names each other result's departure."""
+
+    def line(failed: list[str], faults: list[str]) -> Line:
+        return Line("1" * 40, failed={i: ["differs"] for i in failed}, faults=faults)
+
+    assert _held_by(line(["a.1"], []), {"a.1"}, ()) == []
+    assert _held_by(line([], ["f: its layout departs"]), set(), ("its layout",)) == []
+    assert _held_by(line(["a.1", "b.1"], []), {"a.1"}, ()) == ["failed, and not named: b.1"]
+    assert _held_by(line([], []), {"a.1"}, ()) == ["named, and passed: a.1"]
+    assert _held_by(line([], []), set(), ("its layout",)) == ["no fault of 'its layout'"]
+    assert _held_by(line([], ["its layout departs", "other"]), set(), ("its layout",)) == [
+        "a fault of another hold: other"
+    ]
+    assert _held_by(line([], ["one"]), set(), ("one", "two")) == ["no fault of 'two'"]
+    assert _past_the_end({"input": "P1DT", "refused": {"reason": "END", "index": 5}})
+    assert not _past_the_end({"input": "P1DT", "refused": {"reason": "END", "index": 4}})
+    assert _past_the_end({"octets": "31ff", "refused": {"reason": "CHARACTER", "index": 3}})
+
+
+def test_the_port_s_count_of_the_figures_is_the_made_up_suite_s(tmp_path: Path) -> None:
+    """``hub_tests.counted``, which holds a port's figures, counts the made-up suite to the
+    figures stated by hand: each name exactly but the writes again, and the ``by`` names with
+    them beside it; and a count one off is a fault of ``by_faults``."""
+    found = counted(_hub(tmp_path))
+    stated = FIGURES.asked
+    departs = {
+        name: (stated.get(name, 0), found.get(name, 0))
+        for name in set(stated) | set(found)
+        if not _run_alone(name) and not name.startswith("by ")
+        if stated.get(name, 0) != found.get(name, 0)
+    }
+    assert not departs, departs
+    assert found["read back"] == 9
+    assert found["read again"] == 2
+    assert not by_faults(stated, found)
+    off = {**stated, "by STANDARD": stated["by STANDARD"] - 1}
+    assert by_faults(off, found) == [
+        "by STANDARD is 1 below its count",
+        "the by names pass their counts by 15, and the writes again are 16",
+    ]
+    skewed = {**stated, "by CountFormat": stated["by CountFormat"] + 1}
+    assert by_faults(skewed, found)[-1] == (
+        "by CountFormat passes its count by 9, and by CountFormat with the reader's refusals by 8"
+    )

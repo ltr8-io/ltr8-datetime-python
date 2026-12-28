@@ -15,6 +15,9 @@ One file in every Python port, the same bytes in each (``__init__.py``). Its for
 ``BUGS`` names the faults planted in it, each a wrong answer of one kind, which a test turns on.
 """
 
+import array
+import collections
+import functools
 import sys
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
@@ -232,20 +235,72 @@ def _syntax_error(text: Any, reason: str, index: int) -> Exception:
         error.ceiling = (shown,)  # type: ignore[attr-defined]
     if bug("leak-octets") and not isinstance(text, str):
         error.add_note(shown)
+    if bug("leak-octets-about") and not isinstance(text, str):
+        error.add_note(bytes(memoryview(text)).decode("utf-8", "replace"))
     return error
+
+
+class _Kept:
+    """An object that keeps what it is given in a field."""
+
+    def __init__(self, kept: Any) -> None:
+        self.kept = kept
+
+    def again(self) -> Any:
+        return self.kept
+
+
+class _Slotted:
+    """An object that keeps what it is given in a slot."""
+
+    __slots__ = ("kept",)
+
+    def __init__(self, kept: Any) -> None:
+        self.kept = kept
+
+
+def _nested(value: Any, depth: int) -> Any:
+    for _ in range(depth):
+        value = [value]
+    return value
 
 
 def _held_of(text: Any) -> Any:
     """What a refusal planted to hold the caller's object, or a part of it, holds in its args:
-    the object itself, a view of its octets, its octets or its code points as integers."""
-    if bug("leak-object") and not isinstance(text, str):
-        return {"given": [text]}
-    if bug("leak-memoryview") and not isinstance(text, str):
-        return memoryview(bytes(memoryview(text)))
-    if bug("leak-ints") and not isinstance(text, str):
-        return tuple(bytes(memoryview(text)))
-    if bug("leak-code-points") and isinstance(text, str):
-        return [ord(c) for c in text]
+    the object itself, a view of its octets, its octets or its code points as integers, each in
+    one of the containers a refusal may hold."""
+    octets = None if isinstance(text, str) else bytes(memoryview(text))
+    planted: dict[str, Callable[[], Any]] = {
+        "leak-object": lambda: {"given": [text]},
+        "leak-memoryview": lambda: memoryview(bytes(octets or b"")),
+        "leak-ints": lambda: tuple(octets or b""),
+        "leak-deque": lambda: collections.deque(octets or b""),
+        "leak-array-octets": lambda: array.array("B", octets or b""),
+        "leak-bytearray": lambda: bytearray(octets or b""),
+        "leak-octets-run": lambda: b"\x01\x02" + (octets or b"")[:3] + b"\x03",
+    }
+    for name, make in planted.items():
+        if bug(name) and octets is not None:
+            return make()
+    if not isinstance(text, str):
+        return None
+    shown: dict[str, Callable[[], Any]] = {
+        "leak-code-points": lambda: [ord(c) for c in text],
+        "leak-array-code-points": lambda: array.array("I", map(ord, text)),
+        "leak-characters": lambda: list(text),
+        "leak-closure": lambda: lambda: text,
+        "leak-partial": lambda: functools.partial(len, text),
+        "leak-bound-method": lambda: _Kept(text).again,
+        "leak-in-key": lambda: {text: 1},
+        "leak-in-set": lambda: frozenset({text}),
+        "leak-in-tuple": lambda: (0, text),
+        "leak-slots": lambda: _Slotted(text),
+        "leak-fields": lambda: _Kept(text),
+        "leak-deep": lambda: _nested(text, 8),
+    }
+    for name, make in shown.items():
+        if bug(name):
+            return make()
     return None
 
 

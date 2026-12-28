@@ -46,15 +46,21 @@ by another hold fails (``test_each_plant_fails_by_the_hold_that_catches_it``):
    ``__context__`` (none) (``test_refusal_differs_holds_each_part``,
    ``test_a_library_cause_is_held_as_a_refusal_in_turn``).
 4. A refusal holds nothing of the input, on a read and on a write. Every object reachable from it
-   is held (``held_objects``): its message, ``repr``, ``args``, ``__notes__``, its cause, and every
-   member found by reading the object and its classes short of the host's (fields, slots,
-   properties, constants, and methods of no argument, called), into tuples, lists, dicts, sets and
-   frozen data. None holds a run of three code points of the whole text the caller gave, its
-   surroundings in a range among them; octets of it or a run of three, as ``bytes``,
-   ``bytearray``, ``memoryview`` or ``array``; a sequence of integers that spells such a run, as
-   octets or as code points; or the caller's own object by identity: the text, the octets, the
-   value written and each part of it (``test_each_plant_fails_by_the_hold_that_catches_it``, its
-   ``leak-`` plants; ``test_a_write_s_refusal_holds_nothing_of_the_value``,
+   is held, to a depth of eight (``held_objects``): its message, ``repr``, ``args``,
+   ``__notes__``, its cause, and every member found by reading the object and its classes short of
+   the host's (fields, slots, properties, constants, and methods of no argument, called); into
+   each sequence (a ``list``, a ``tuple``, a ``deque``, an ``array``), set and mapping, its keys
+   among them, dataclasses, slots and fields, the cells a function closes over, a ``partial``'s
+   function and arguments, and a bound method's ``__self__``. None holds a run of three code points
+   of the whole text the caller gave, its surroundings in a range among them; octets of it or a run
+   of three within larger octets, as ``bytes``, a ``bytearray``, a ``memoryview`` or an ``array``
+   of octets; an ordered run of integers that spells such a run, as octets or as code points (an
+   ``array`` of another typecode is read as its items); or the caller's own object by identity: the
+   text, the octets, the buffer a view is of, the value written and each part of it
+   (``test_each_plant_fails_by_the_hold_that_catches_it``, a ``leak-`` plant of each container and
+   form, ``test_the_walk_reaches_a_depth_of_eight_and_no_further``,
+   ``test_the_source_of_a_range_of_octets_holds_its_surroundings_and_its_buffer``;
+   ``test_a_write_s_refusal_holds_nothing_of_the_value``,
    ``test_a_write_s_text_is_held_where_the_adapter_cannot_spell_it``). A string of a value that
    ``value_texts`` sets aside is of the class ``aside`` states, and noted with its cases. The
    surroundings of a range are such that a leak of them cannot hide: non-empty on each side, of no
@@ -72,9 +78,15 @@ by another hold fails (``test_each_plant_fails_by_the_hold_that_catches_it``):
    left out) writes ``written``; and ``written`` is read back to the value read, held as a value
    (``test_a_spelling_out_of_bounds_and_the_read_back``, ``test_the_read_back_is_held_as_a_value``).
 7. Each plant of the hub's tool fails the reader alone, by the hold its note names, each copy
-   carrying the pin, and so does a plant of each table of the README; the figures of a port's
-   adapter are held to a count of the case files that asks no entry point (``hub_tests.py``, run
-   by a port through its adapter).
+   carrying the pin: an answer planted fails its case, with a fault of the README's count of each
+   capability it moves, and an index planted past the end of the text is that fault of the case
+   alone and is planted once more inside the text, where the case fails. So does a plant of each
+   table of the README. The figures of a port's adapter are held to a count of the case files
+   that asks no entry point, exactly but for ``read again, nothing read`` and the writes of a
+   value read again (the names ending `` again``), which no case states, and the ``by`` names,
+   held to that count with the writes again beside it (``hub_tests.py``, run by a port through its
+   adapter; its judges are held in ``test_the_judge_of_a_hub_plant_holds_each_way_it_can_depart``
+   and ``test_the_port_s_count_of_the_figures_is_the_made_up_suite_s``).
 8. An allowed difference is the adapter's data, the port's answer in the case's terms: the case is
    judged with it in place of what the case states, and a listed case that the port answers as the
    hub does fails, and so does one answered otherwise than stated
@@ -92,16 +104,30 @@ by another hold fails (``test_each_plant_fails_by_the_hold_that_catches_it``):
     ``why-`` and ``unnamed-`` plants).
 
 Each hold the contract's "A reader's own tests" lists is proved in ``test_reader.py``, by a test
-whose name says it. Every mutant of the holds tried against ``test_reader.py`` alone is killed: a
-hold turned off, each alone, fails a test of it. None was found equivalent.
+whose name says it. 231 mutants of the holds were run, each alone, against ``test_reader.py``
+alone, and 230 were killed. The one that survives is equivalent: it holds no ``str`` or ``bytes``
+by identity, and a ``str`` or ``bytes`` of three or more is found by its words or its octets in any
+case, while one shorter is not held on purpose. Of the five mutants of ``hub_tests.py`` among them,
+run also against a port's ``tests/test_hub_suite.py``, four survive there: three weaken an
+assertion of ``_held_by`` and so pass a correct reader, and one counts a difference once where
+ltr8-datetime lists none; ``test_reader.py`` kills each.
 
 What the reader does not hold, its stated limits:
 
 - A string of the input is found in a refusal by substring alone, and only where it is of three
   code points or more; a character outside printable ASCII is found alone, and with its escape as
-  ``ascii`` writes it. A shorter string, or one spelt another way (its octets in hexadecimal, its
-  characters reversed), is not found. Octets are found as an object of octets or a sequence of
-  integers, and not spelt in a string.
+  ``ascii`` writes it. A shorter string is not looked for whole: 207 refused cases of
+  ltr8-datetime's suite at its pin have a text of one or two code points, which a refusal may
+  hold whole and pass where it is ASCII. Nor is a string spelt another way found: its octets in
+  hexadecimal, its characters reversed, or the one ASCII character at the fault, as a message's
+  "unexpected 'x'". Octets are found as an object of octets or an ordered run of integers, and not
+  spelt in a string.
+- An unordered container (a set, a mapping's keys) is held item by item, and is not read as a run
+  of integers; an iterator and a generator are not walked, since reading one changes it; a weak
+  reference is not followed; and the walk stops at a depth of eight.
+- A section of the README the adapter states as a string is a claim that it asks a port nothing,
+  which no reader can hold: the run's notes list each under ``NOT HELD:``, first, for the port's
+  assessor to read against the README.
 - A string of the input that is the decimal text of a figure the refusal carries as data (its
   bound, its count) or of a figure the README states for its limit or its length is not held: the
   message may write its bound. The string must equal that text whole.
@@ -109,9 +135,8 @@ What the reader does not hold, its stated limits:
   altered past its index (``altered_text``) is the same and its message is too; where no text can
   be altered, it is held.
 - The traceback is not read: its frames hold the caller's text as their locals, as every Python
-  exception's do, and the library's documents say so. An object of the host (other than the data
-  named above) or an exception other than the cause is not walked into; the walk stops at a depth
-  of eight.
+  exception's do, and the library's documents say so. An object of the host (a module, a class,
+  a builtin function) or an exception other than the cause is not walked into.
 - A method of a refusal that takes an argument is not called; the line of the run names it.
 - No Python port writes into a sink or into octets (the formats' shape: a write answers the ``str``
   it writes), so the contract's holds of a sink kept and of the end of a write into octets have no
@@ -120,13 +145,15 @@ What the reader does not hold, its stated limits:
 - A key of a value is held only where the adapter's ``value_texts`` names it.
 """
 
+import array
 import inspect
 import itertools
 import json
 import os
 import re
+import types
 from collections import Counter
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
@@ -1164,6 +1191,10 @@ class FormatAdapter:
     # The port's value of a case's ``value``, and the value read as a case states one.
     value: Callable[[Json], Any] | None = None
     fields: Callable[[Any], Json] | None = None
+    # The port's value of a case's ``accepted``, as a read of it must give it, made without a
+    # read, where ``accepted`` is not of the shape ``value`` takes: the count of the writes a value
+    # read is asked (``hub_tests.counted``). ``value`` where None.
+    accepted_value: Callable[[Json], Any] | None = None
     # The read whose answer is the value written; the first raising read by default.
     value_read: str | None = None
     # The options of a read again, once each that names a constraint on the value is left out.
@@ -2515,23 +2546,49 @@ def _is_host_object(value: Any) -> bool:
     )
 
 
+_TEXTS = (str, bytes, bytearray, memoryview)
+
+
 def _parts_of(value: Any) -> Iterator[tuple[str, Any]]:
-    """What an object holds, by where: the items of a sequence or a set, the keys and values of a
-    mapping, the fields of a dataclass, and the attributes and slots of any other object."""
+    """What an object holds, by where: the items of a sequence (a ``deque`` and an ``array``
+    among them) or a set, the keys and values of a mapping, the cells a function closes over, a
+    ``partial``'s function and arguments, a bound method's ``__self__``, the fields of a
+    dataclass, and the attributes and slots of any other object. An iterator is not walked, since
+    reading it would change it, and nor is a weak reference."""
     if isinstance(value, Mapping):
         for at, (key, item) in enumerate(value.items()):
             yield f"[key {at}]", key
             yield f"[{key!a}]", item
         return
-    if isinstance(value, (list, tuple)):
+    if isinstance(value, Sequence) and not isinstance(value, _TEXTS):
         for at, item in enumerate(value):
             yield f"[{at}]", item
         return
-    if isinstance(value, (set, frozenset)):
+    if isinstance(value, Set):
         for item in sorted(value, key=repr):
             yield "[an item]", item
         return
-    if isinstance(value, (str, bytes, bytearray, memoryview, *_SCALARS)) or _is_host_object(value):
+    if isinstance(value, partial):
+        yield ".func", value.func
+        yield ".args", value.args
+        yield ".keywords", value.keywords
+        return
+    if isinstance(value, types.MethodType):
+        yield ".__self__", value.__self__
+        yield ".__func__", value.__func__
+        return
+    if isinstance(value, types.FunctionType):
+        for at, cell in enumerate(value.__closure__ or ()):
+            read = outcome_of(partial(getattr, cell, "cell_contents"))
+            if read.ok:
+                yield f".__closure__[{at}]", read.value
+        yield ".__defaults__", value.__defaults__
+        yield ".__kwdefaults__", value.__kwdefaults__
+        return
+    if isinstance(value, types.BuiltinMethodType) and not inspect.ismodule(value.__self__):
+        yield ".__self__", value.__self__
+        return
+    if isinstance(value, (*_TEXTS, *_SCALARS)) or _is_host_object(value):
         return
     names: list[str] = list(vars(value)) if hasattr(value, "__dict__") else []
     for klass in type(value).__mro__:
@@ -2562,15 +2619,28 @@ def held_objects(value: Any, where: str) -> Iterator[tuple[str, Any]]:
 
 
 def _octets_of(value: Any) -> bytes | None:
-    """The octets an object of octets holds: ``bytes``, a ``bytearray``, a ``memoryview`` or an
-    ``array``; None of any other."""
+    """The octets an object of octets holds: ``bytes``, a ``bytearray``, a ``memoryview``, or an
+    ``array`` of octets (typecode ``b`` or ``B``); None of any other. An ``array`` of another
+    typecode is read as its items (``_items_of``)."""
     if isinstance(value, (bytes, bytearray)):
         return bytes(value)
-    if isinstance(value, memoryview) or type(value).__name__ == "array":
+    if isinstance(value, array.array) and value.typecode not in "bB":
+        return None
+    if isinstance(value, (memoryview, array.array)):
         try:
             return bytes(memoryview(value).cast("B"))
         except (TypeError, ValueError):
             return None
+    return None
+
+
+def _items_of(value: Any) -> list[Any] | None:
+    """The items of an ordered container that is no text: a ``list``, a ``tuple``, a ``deque``, a
+    ``range``, an ``array`` and any other ``Sequence``; None of any other. A set has no order, so
+    it spells no run, and its items are held one by one."""
+    if isinstance(value, Sequence) and not isinstance(value, _TEXTS):
+        read = outcome_of(lambda: list(value))
+        return read.value if read.ok else None
     return None
 
 
@@ -2592,13 +2662,18 @@ def _object_faults(what: str, held: Any, given: Input, invariant: bool) -> list[
         if octets in given.octets or any(bytes(w) in given.runs for w in _windows(octets)):
             faults.append(f"{what} holds octets of the input, a {type(held).__name__}")
         return faults
-    if isinstance(held, (list, tuple)) and len(held) >= 3 and all(type(n) is int for n in held):
-        if all(0 <= n <= 0xFF for n in held) and any(
-            bytes(w) in given.runs for w in _windows(held)
+    items = _items_of(held)
+    if items is None or len(items) < 3:
+        return faults
+    if all(type(n) is int for n in items):
+        if all(0 <= n <= 0xFF for n in items) and any(
+            bytes(w) in given.runs for w in _windows(items)
         ):
             faults.append(f"{what} holds a run of the input's octets as integers")
-        elif any(tuple(w) in given.code_points for w in _windows(held)):
+        elif any(tuple(w) in given.code_points for w in _windows(items)):
             faults.append(f"{what} holds a run of the input's code points as integers")
+    elif all(type(c) is str and len(c) == 1 for c in items):
+        faults += _words_faults(f"{what}'s characters", "".join(items), given, invariant)
     return faults
 
 
@@ -4144,9 +4219,18 @@ def export_faults(hub: Hub, line: Line) -> list[str]:
 
 
 def notes(hub: Hub, line: Line) -> list[str]:
-    """What the adapter leaves unset or unasked, each a line a reader of the run can check."""
+    """What the adapter leaves unset or unasked, each a line a reader of the run can check. The
+    sections the adapter claims ask a port nothing come first, under a heading of their own: no
+    reader can hold that claim, and the port's assessor reads each against the hub's README."""
     out: list[str] = []
     adapter = hub.adapter
+    claimed = sorted((h, s) for h, s in adapter.sections.items() if isinstance(s, str))
+    if claimed:
+        out.append(
+            f"NOT HELD: {len(claimed)} sections of the README are claimed to ask a port nothing;"
+            " no reader can hold the claim, and an assessor reads each against the README:"
+        )
+        out += [f"NOT HELD: the section {heading}: {why}" for heading, why in claimed]
     for name, why in sorted(adapter.declared.items()):
         out.append(f"declared {name}: {why}")
     for fname, fa in sorted(adapter.formats.items()):
@@ -4176,11 +4260,16 @@ def notes(hub: Hub, line: Line) -> list[str]:
     for each, ids in sorted(line.aside.items()):
         out.append(f"set aside as no caller's text: {each!a}, of {', '.join(ids)}")
     for heading, stated in sorted(adapter.sections.items()):
-        if isinstance(stated, str):
-            out.append(f"the section {heading} asks a port nothing: {stated}")
-        else:
+        if not isinstance(stated, str):
             asked = ", ".join(f"{n} {t} times" for n, t in sorted(stated.items()))
             out.append(f"the section {heading} is asked through {asked}")
+    for fname, fa in sorted(adapter.formats.items()):
+        made = outcome_of(partial(fa.make, None, None))
+        if made.raised is not None:
+            out.append(
+                f"{fname}: its members are not held to what is asked: making it of no options"
+                f" raises {type(made.raised).__name__}"
+            )
     for name, count in sorted(line.asked.items()):
         if name.startswith("held by no write: "):
             out.append(f"{count} values {name}")

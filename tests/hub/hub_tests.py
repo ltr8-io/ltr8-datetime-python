@@ -15,7 +15,8 @@ import shutil
 import subprocess
 import sys
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
+from dataclasses import replace
 from functools import cache, partial
 from pathlib import Path
 from typing import Any
@@ -23,6 +24,7 @@ from typing import Any
 import pytest
 
 from .suite import (
+    ABSENT,
     BEGIN,
     CAPABILITIES_HEADING,
     END,
@@ -39,12 +41,16 @@ from .suite import (
     Plant,
     cells_of,
     figure_faults,
+    file_text,
     hub_root,
     judged,
     leading_names,
+    lifted_options,
     marks,
+    on_value,
     open_hub,
     run,
+    spelling_out_of_bounds,
 )
 
 NOTED = frozenset({"read again, nothing read", "written past the ceiling"})
@@ -83,27 +89,51 @@ def _line_of(hub: Hub, select: Callable[[Case], bool]) -> Line:
 
 
 def _held_by(line: Line, failed: set[str], words: tuple[str, ...]) -> list[str]:
-    """What departs from a plant's named hold: a case failed but those named, or one named that
-    passed and of which the suite holds no fault; a fault of no hold ``words`` names, nor of a case
-    named; and no fault of the first, where it names one. An answer planted may make the case one
-    the contract refuses, which is a fault of that case, or move a capability it marks, which is a
-    fault of the README's count of it."""
-    faulted = {i for i in failed if any(f": case {i}: " in f for f in line.faults)}
+    """What departs from a plant's named hold: a case failed but those named; a case named that
+    passed; a fault of no hold ``words`` names; and no fault of each hold it names."""
     out = [f"failed, and not named: {i}" for i in sorted(set(line.failed) - failed)]
-    out += [f"named, and passed: {i}" for i in sorted(failed - set(line.failed) - faulted)]
-    out += [
-        f"a fault of another hold: {f}"
-        for f in line.faults
-        if not any(w in f for w in words)
-        and not any(f": case {i}: " in f for i in faulted)
-        and not (failed and f.startswith(_MARKED))
-    ]
-    if words and not any(words[0] in f for f in line.faults):
-        out.append(f"no fault of {words[0]!a}")
+    out += [f"named, and passed: {i}" for i in sorted(failed - set(line.failed))]
+    out += [f"a fault of another hold: {f}" for f in line.faults if not any(w in f for w in words)]
+    out += [f"no fault of {w!a}" for w in words if not any(w in f for f in line.faults)]
     return out
 
 
-_MARKED = ("README.md: the capability ", "the capability ")
+_Planted = tuple[str | None, set[str], tuple[str, ...], str]
+"""A plant of a case: its line (None for the line the tool planted), the cases that fail, the
+holds whose faults it gives, and what it is."""
+_CAPABILITY_COUNTS = ("README.md: the capability ", "the capability ")
+"""The fault of a capability's count, which a row of a README table dropped may move."""
+
+
+def _past_the_end(case: dict[str, Any]) -> bool:
+    """Whether a case's refusal names an index past the end of its text."""
+    index = (case.get("refused") or {}).get("index")
+    text = case.get("input")
+    length = len(case["octets"]) // 2 if "octets" in case else len(text or "")
+    return type(index) is int and index > length
+
+
+def _case_line(case: dict[str, Any]) -> str:
+    """A case's line, as the contract lays it out."""
+    return file_text("f", "A.", [case]).split("\n")[1]
+
+
+def _answer_plants(hub: Hub, original: Path, planted: Path, name: str) -> list[_Planted]:
+    """What an answer the hub's tool plants asks: the case fails, and each capability the plant
+    moves the case into or out of is a fault of the README's count of it, by its name. Where the
+    plant moves an index past the end of the text, that is a fault of the case alone, by its words,
+    and the index is planted once more inside the text, where the case fails."""
+    was = json.loads(_lines_by_id(original)[name][1].rstrip(","))
+    now = json.loads(_lines_by_id(planted)[name][1].rstrip(","))
+    if _past_the_end(now):
+        index = was["refused"]["index"]
+        inside = {**was, "refused": {**was["refused"], "index": index - 1 if index else 1}}
+        return [
+            (None, set(), (f"case {name}: its index is past the end of its text",), "as planted"),
+            (_case_line(inside), {name}, (), "its index planted inside the text"),
+        ]
+    return [(None, {name}, (), "as planted")]
+
 
 Expected = tuple[set[str], tuple[str, ...], Callable[[Case], bool]]
 
@@ -174,7 +204,6 @@ _NOTES: tuple[tuple[str, Callable[[re.Match[str]], Expected]], ...] = (
             (
                 f"the writer's reason {m['r']}, which no row of its table The writer's reasons",
                 f"the format has no reason '{m['r']}'",
-                f"the capability {m['r']} marks",
             ),
             _none,
         ),
@@ -188,6 +217,17 @@ _NOTES: tuple[tuple[str, Callable[[re.Match[str]], Expected]], ...] = (
         ),
     ),
 )
+
+
+def _moved_marks(hub: Hub, there: Hub, name: str) -> tuple[str, ...]:
+    """The fault of the README's count of each capability a case planted marks and did not, or
+    did and does not, by its name."""
+    before = next(c for c in hub.cases if c.id == name)
+    after = next((c for c in there.cases if c.id == name), None)
+    if after is None:
+        return ()
+    moved = marks(hub, before) ^ marks(there, after)
+    return tuple(f"the capability {c} marks" for c in sorted(moved))
 
 
 def _of_id(name: str) -> Callable[[Case], bool]:
@@ -223,9 +263,11 @@ def _lines_by_id(directory: Path) -> dict[str, tuple[str, str]]:
     return out
 
 
-def _one_plant(original: Path, planted: Path, note: str, out: Path) -> Path:
+def _one_plant(
+    original: Path, planted: Path, note: str, out: Path, line: str | None = None
+) -> Path:
     """A copy of the suite with the one plant ``note`` names, of the planted files: the README, a
-    file, or a case's line in its file."""
+    file, or a case's line in its file, or the line given in its place."""
     shutil.copytree(original.parent.parent, out, dirs_exist_ok=False)
     cases = out / "conformance" / "cases"
     head = note.split(": ", maxsplit=1)[0]
@@ -233,12 +275,14 @@ def _one_plant(original: Path, planted: Path, note: str, out: Path) -> Path:
         shutil.copyfile(planted / head, cases / head)
         return out
     name = head.split(":")[0]
-    file, line = _lines_by_id(planted)[name]
+    file, tool_line = _lines_by_id(planted)[name]
     was = _lines_by_id(original)[name][1]
+    if line is not None:
+        tool_line = line + ("," if was.endswith(",") else "")
     path = cases / file
     text = path.read_text(encoding="latin-1")
     assert text.count(was) == 1, f"the case {name} is not once in {file}"
-    path.write_bytes(text.replace(was, line).encode("latin-1"))
+    path.write_bytes(text.replace(was, tool_line).encode("latin-1"))
     return out
 
 
@@ -246,7 +290,7 @@ def _one_plant(original: Path, planted: Path, note: str, out: Path) -> Path:
 
 ReadmePlant = tuple[str, list[str], tuple[str, ...], str | None]
 """A plant of the README: what it plants, the README's lines planted, the words of the faults it
-gives (the first among them, at least), and the name every fault holds, where it drops a row."""
+gives, each of which the run holds, and the name every fault holds, where it drops a row."""
 
 _NAMED = (*TABLED_KINDS, "writer's reason", "writer's option", "limit", "bound")
 
@@ -335,11 +379,11 @@ _WHOLE_OCTETS = (
     "a bytes whose methods lie",
 )
 _RANGED_OCTETS = ("a range of bytes", "a range of a bytearray", "a range of a memoryview")
-UNCOUNTED = ("by ", "read back", "read again", "written past the ceiling")
-"""The names ``counted`` does not count: the format each call is asked of, and what is asked of
-a value read again, which the cases do not state; the run alone holds them. A write of a value
-read is counted by no case file either, since the value a read makes is the library's: a write's
-figure is held to be at least its count of the cases of a value."""
+RUN_ALONE = ("read again, nothing read",)
+"""What ``counted`` leaves to the run alone, beside each name of a write ending `` again``: a
+value read again is the library's answer to a text the case states refused, and no case states
+it, so neither whether that read answers nor what it answers is in the case files. The ``by``
+names are held to the counted calls with those writes beside them (``by_faults``)."""
 
 
 def _raw_cases(hub: Hub) -> Iterator[dict[str, Any]]:
@@ -348,10 +392,17 @@ def _raw_cases(hub: Hub) -> Iterator[dict[str, Any]]:
         yield from json.loads(path.read_text(encoding="ascii"))["cases"]
 
 
+_ANSWERS = ("refused", "accepted", "written")
+
+
 def counted(hub: Hub) -> Counter[str]:
-    """Each question of a case's text, of the write of a text, of a value written or read and of
-    options refused, counted from the case files and the adapter's entries, asking no entry
-    point. A difference is judged twice, as the hub and the port answer it."""
+    """Each question the run asks, counted from the case files, the README and the adapter's
+    entries, asking no entry point: the reads of each form, the write of a text, the writes of a
+    ``value`` and of each accepted case's ``accepted`` (made the port's value by the adapter, as a
+    read must give it), each under every format the case is asked of, and the formats each is
+    asked of, as the ``by`` names; the spelling out of bounds and its read back, a read again, the
+    factory of options refused, and the adapter's own questions. A difference is judged twice, as
+    the hub and as the port answer it. Not counted: ``RUN_ALONE`` and the writes again."""
     adapter = hub.adapter
     by_id = {c.id: c for c in hub.cases}
     out: Counter[str] = Counter()
@@ -359,36 +410,58 @@ def counted(hub: Hub) -> Counter[str]:
         case = by_id[raw["id"]]
         if (marks(hub, case) & set(adapter.declared)) - {"write_reasons", "count"}:
             continue
-        for _ in range(2 if raw["id"] in adapter.differences else 1):
-            _count(hub, raw, case, out)
+        _count(hub, raw, case, out)
+        difference = adapter.differences.get(raw["id"])
+        if difference is not None:
+            gives = {k: v for k, v in difference.gives.items() if k in _ANSWERS}
+            port = {**{k: v for k, v in raw.items() if k not in _ANSWERS}, **gives}
+            stated = replace(
+                case, **({"refused": None, "accepted": ABSENT, "written": None} | gives)
+            )
+            _count(hub, port, stated, out)
     return out
 
 
 def _count(hub: Hub, raw: dict[str, Any], case: Case, out: Counter[str]) -> None:
     fa = hub.adapter.formats[raw["format"]]
+    fmt = hub.formats[raw["format"]]
     options = raw.get("options")
     refused = raw.get("refused")
-    callers = fa.protocols is not None
-    asked = 1 + (options is None and fa.standard is not None) + callers
+    callers = f"{fa.factory} with the reader's refusals"
+    lifted = [fa.factory] + ([callers] if fa.protocols is not None else [])
+    formats = list(lifted)
+    if options is None and fa.standard is not None:
+        formats.insert(1, fa.standard[0])
     if fa.more_required is not None:
         out.update(fa.more_required(case))
     if refused is not None and refused.get("options") is True:
-        out[fa.factory] += 1
-        out[f"{fa.factory} with the reader's refusals"] += callers
+        out.update(lifted)
         return
 
-    def writes(fields: Any, times: int) -> None:
-        held = fields if fa.value is None else fa.value(fields)
+    def ask(name: str, under: list[str]) -> None:
+        for each in under:
+            out[name] += 1
+            out[f"by {each}"] += 1
+
+    def writes(fields: Any, held: Any, under: list[str]) -> bool:
+        asked = False
         for entry in fa.writes:
             if entry.args(fields, held) is not None:
-                out[entry.name] += times
-                out[entry.check or ""] += times if entry.check else 0
+                asked = True
+                ask(entry.name, under)
+                if entry.check is not None:
+                    ask(entry.check, under)
+        return asked
+
+    def made(fields: Any, maker: Callable[[Any], Any] | None) -> Outcome:
+        return Outcome(value=fields) if maker is None else _outcome(maker, fields)
 
     if "value" in raw:
-        writes(raw["value"], asked)
+        held = made(raw["value"], fa.value)
+        if held.ok:
+            writes(raw["value"], held.value, formats)
         return
-    listing = fa.listing
-    if not listing.reads_text:
+    if not fmt.listing.reads_text:
         return
     text = raw.get("input")
     if isinstance(text, list):
@@ -404,15 +477,75 @@ def _count(hub: Hub, raw: dict[str, Any], case: Case, out: Counter[str]) -> None
     for kind, of_range in forms:
         for entry in fa.reads:
             if not of_range or entry.ranged:
-                out[f"{entry.name}({kind})"] += asked
+                ask(f"{entry.name}({kind})", formats)
     if fa.write_text is not None and text is not None:
         for name in (fa.write_text.name, fa.write_text.check):
             if name is not None:
-                out[name] += asked
+                ask(name, formats)
                 if fa.write_text.ranged and ranged:
-                    out[f"{name}(a range of a str)"] += asked
-    if listing.writes_by_text and text is not None:
-        writes(text, asked)
+                    ask(f"{name}(a range of a str)", formats)
+    if fmt.listing.writes_by_text and text is not None:
+        held = made(text, fa.value)
+        if held.ok:
+            writes(text, held.value, formats)
+    elif refused is None and "written" in raw and (text is not None or "octets" in raw):
+        accepted = raw["accepted"]
+        held = made(accepted, fa.accepted_value or fa.value)
+        if held.ok and writes(accepted, held.value, formats):
+            spelling = spelling_out_of_bounds(hub, case)
+            if spelling is None:
+                out["read back"] += 1
+            elif spelling.past_ceiling:
+                out["written past the ceiling"] += 1
+            elif lifted_options(hub, case, spelling) is not None:
+                writes(accepted, held.value, lifted)
+                out["read back"] += 1
+    if refused is not None and (text is not None or "octets" in raw) and on_value(fmt, refused):
+        out["read again"] += 1
+
+
+def _outcome(maker: Callable[[Any], Any], fields: Any) -> Outcome:
+    try:
+        return Outcome(value=maker(fields))
+    except Exception as error:  # the adapter's own maker refuses what is no value of it
+        return Outcome(raised=error)
+
+
+def _again(name: str) -> bool:
+    """Whether a name is of a write again, of a value read again."""
+    return name.endswith(" again") and name != "read again"
+
+
+def _run_alone(name: str) -> bool:
+    return name in RUN_ALONE or _again(name)
+
+
+def by_faults(stated: Mapping[str, int], found: Counter[str]) -> list[str]:
+    """The ``by`` names held: each format's calls are those counted and the writes again asked of
+    it, which the run alone states. A write again is asked of each format of its case alike, so
+    each format's share beside its count is at least none, the factory's and that of the reader's
+    refusals are the same, and all of them sum to the writes again stated."""
+    again = sum(n for name, n in stated.items() if _again(name))
+    over = {
+        name: stated.get(name, 0) - found.get(name, 0)
+        for name in set(stated) | set(found)
+        if name.startswith("by ")
+    }
+    faults = [f"{name} is {-n} below its count" for name, n in sorted(over.items()) if n < 0]
+    if sum(over.values()) != again:
+        faults.append(f"the by names pass their counts by {sum(over.values())}, and the writes")
+        faults[-1] += f" again are {again}"
+    pairs = [
+        (name, f"{name} with the reader's refusals")
+        for name in over
+        if f"{name} with the reader's refusals" in over
+    ]
+    for each, callers in sorted(pairs):
+        if over[each] != over[callers]:
+            faults.append(
+                f"{each} passes its count by {over[each]}, and {callers} by {over[callers]}"
+            )
+    return faults
 
 
 def hub_tests(adapter: Adapter) -> dict[str, Callable[..., None]]:
@@ -507,12 +640,20 @@ def hub_tests(adapter: Adapter) -> dict[str, Callable[..., None]]:
                 departs[note] = ["the reader has no hold of this plant"]
                 continue
             failed, words, select = expected
-            copy = _one_plant(cases, planted, note, tmp_path / f"copy-{number}")
-            shutil.copyfile(hub.root / "PIN", copy / "PIN")
-            result = _line_of(open_hub(adapter, copy), select)
-            held = _held_by(result, failed, words)
-            if held:
-                departs[note] = held
+            plants: list[_Planted] = [(None, failed, words, "as planted")]
+            if kind == "answer":
+                plants = _answer_plants(hub, cases, planted, note)
+            for at, (line, named, stated, what) in enumerate(plants):
+                holds = stated
+                copy = _one_plant(cases, planted, note, tmp_path / f"copy-{number}-{at}", line)
+                shutil.copyfile(hub.root / "PIN", copy / "PIN")
+                there = open_hub(adapter, copy)
+                if kind == "answer" and holds == ():
+                    holds = _moved_marks(hub, there, note)
+                result = _line_of(there, select)
+                held = _held_by(result, named, holds)
+                if held:
+                    departs[f"{note}, {what}"] = held
         assert not departs, departs
 
     def test_each_table_of_the_readme_is_held_both_ways(tmp_path: Path) -> None:
@@ -535,7 +676,7 @@ def hub_tests(adapter: Adapter) -> dict[str, Callable[..., None]]:
                     for f in faults
                     if row not in f
                     and not (name == "The formats" and "gives it to all" in f)
-                    and not f.startswith(_MARKED)
+                    and not f.startswith(_CAPABILITY_COUNTS)
                 ]
             else:
                 held += [f"a fault of another hold: {f}" for f in faults if words[0] not in f]
@@ -620,29 +761,19 @@ def hub_tests(adapter: Adapter) -> dict[str, Callable[..., None]]:
 
     def test_the_figures_are_counted_from_the_cases() -> None:
         """The adapter's figures are those a count of the case files makes, asking no entry
-        point, but those ``UNCOUNTED`` names, which the run alone holds, and a write of a value
-        read, held to be at least its count."""
+        point, exactly, but the names left to the run alone (``RUN_ALONE`` and the writes again);
+        the ``by`` names are held to the count with the writes again beside it (``by_faults``)."""
         found = counted(opened())
         stated = adapter.counts.asked
-        writes = {
-            name
-            for fa in adapter.formats.values()
-            if not fa.listing.writes_by_text
-            for w in fa.writes
-            for name in (w.name, w.check)
-            if name is not None
-        }
         departs = {
             name: (stated.get(name, 0), found.get(name, 0))
             for name in sorted(set(stated) | set(found))
-            if not _uncounted(name)
-            and (
-                stated.get(name, 0) < found.get(name, 0)
-                if name in writes
-                else stated.get(name, 0) != found.get(name, 0)
-            )
+            if not _run_alone(name)
+            and not name.startswith("by ")
+            and stated.get(name, 0) != found.get(name, 0)
         }
         assert not departs, departs
+        assert not by_faults(stated, found)
         cases = sum(1 for _ in _raw_cases(opened()))
         assert adapter.counts.run + sum(adapter.counts.skipped.values()) == cases
 
@@ -655,9 +786,6 @@ def hub_tests(adapter: Adapter) -> dict[str, Callable[..., None]]:
         for name in adapter.differences:
             case = next(c for c in hub.cases if c.id == name)
             assert not judged(hub, case)
-
-    def _uncounted(name: str) -> bool:
-        return name.startswith(UNCOUNTED) or name.endswith(" again") or not name
 
     tests: dict[str, Callable[..., Any]] = {
         name: value for name, value in locals().items() if name.startswith("test_")
