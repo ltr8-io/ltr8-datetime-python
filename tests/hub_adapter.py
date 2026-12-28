@@ -297,6 +297,11 @@ def value_of(kind: str) -> Callable[[Json], Any]:
     return value
 
 
+def _accepted_instant(accepted: Json) -> Any:
+    """The instant a count read must give, of its ``accepted`` count of whole seconds."""
+    return EpochInstant(accepted["seconds"] * _NANOSECONDS)
+
+
 def _fields_from(kind: str, parts: tuple[Any, ...]) -> Json:
     if kind == "duration":
         return {"nanoseconds": str(parts[0])}
@@ -562,6 +567,7 @@ def _format(kind: str) -> FormatAdapter:
         options_refusal=(ValueError, TypeError),
         value=value_of(kind),
         fields=fields_of(kind),
+        accepted_value=_accepted_instant if epoch else None,
         value_read="read_epoch_instant" if epoch else "read",
         read_again=_read_again if epoch else None,
         digit_run=_digit_run if epoch else None,
