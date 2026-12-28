@@ -1,12 +1,17 @@
 """
 The reader's own tests, over the made-up library of ``made_up.py``: each hold of ``suite.py``, and
-each of the contract's "A reader's own tests", fails where it is turned off or planted wrong.
+each of the contract's "A reader's own tests", fails where it is turned off or planted wrong. Each
+test names the hold it expects to fail, by the case or the row and the words of the hold: a plant
+caught by another hold than its own fails the test, and so does a fault of the suite beside a
+library's plant, or a fault of a hold the test does not name.
 
 One file in every Python port, the same bytes in each (``__init__.py``).
 """
 
 import copy
-from collections.abc import Callable
+import re
+from collections import Counter
+from collections.abc import Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -30,6 +35,7 @@ from .suite import (
     Outcome,
     Plant,
     PortRefusal,
+    Source,
     _words_faults,
     altered_text,
     bound_of,
@@ -41,6 +47,7 @@ from .suite import (
     givens,
     judge_case,
     judged,
+    leak_faults,
     lifted_options,
     marks,
     open_hub,
@@ -48,9 +55,11 @@ from .suite import (
     partners_of,
     read_readme,
     refusal_differs,
+    required_handed,
     run,
     same_json,
     spelling_out_of_bounds,
+    value_read,
     within,
 )
 
@@ -78,53 +87,195 @@ def _case(cases: Cases, name: str) -> dict[str, Any]:
 
 def _readme(root: Path, change: Callable[[str], str]) -> None:
     path = root / "conformance" / "cases" / "README.md"
-    path.write_text(change(path.read_text(encoding="utf-8")), encoding="utf-8")
+    text = path.read_text(encoding="utf-8")
+    changed = change(text)
+    assert changed != text, "the plant changed nothing"
+    path.write_text(changed, encoding="utf-8")
+
+
+def _formats(root: Path, name: str, **changes: Any) -> dict[str, Any]:
+    """The adapter's formats, with ``changes`` in place of some of the statements of ``name``."""
+    formats = dict(adapter(root).formats)
+    formats[name] = replace(formats[name], **changes)
+    return formats
+
+
+def _fails_by(line: Line, case: str, words: str) -> None:
+    """The run fails ``case`` by a difference that holds ``words``, and finds no fault of the
+    suite."""
+    assert not line.faults, line.faults
+    assert case in line.failed, f"{case} passed; failed: {sorted(line.failed)}"
+    assert any(words in d for d in line.failed[case]), line.failed[case][:8]
+
+
+def _faults_by(faults: list[str], *words: str) -> None:
+    """The faults are each of a hold ``words`` names, and the first is among them."""
+    assert any(words[0] in f for f in faults), faults
+    others = [f for f in faults if not any(w in f for w in words)]
+    assert not others, others
 
 
 def test_the_made_up_library_passes(tmp_path: Path) -> None:
-    """The control of every test here: the made-up library, as it is, passes its made-up hub."""
-    line = _line(tmp_path)
+    """The control of every test here: the made-up library, as it is, passes its made-up hub,
+    whole, with its figures."""
+    line = run(_hub(tmp_path, counts=FIGURES))
     assert line.ok, line.text()
     assert line.run == line.cases == sum(len(rows) for rows in CASES.values())
     assert line.differences == 1
 
 
-# 1. Each comparison, tally, builder and entry point has a planted wrong answer that fails.
+# 1. Each comparison, tally, builder and entry point has a planted wrong answer that fails, each
+# by the hold that catches it.
 
-WRONG_ANSWERS = [
-    "index",  # the index
-    "reason",  # the reason
-    "value",  # the value read
-    "write-wrong",  # the text written
-    "write-str-wrong",  # the write of a text
-    "str-subclass",  # a write that answers no exact str
-    "write-kind",  # the kind of a write's refusal
-    "writable-lies",  # the check of a write
-    "valid-int",  # a read that answers whether, and answers no bool
-    "valid-lies",  # the verdict of a read that answers whether
-    "try-raises",  # a quiet read that raises
-    "quiet-calls-refusal",  # a quiet read that calls the caller's refusal
-    "count-missing",  # the count
-    "count-wrong",
-    "bound-missing",  # the bound
-    "octet-index",  # an index of octets counted in code points
-    "value-fn-refused",  # a value function called for a text refused
-    "value-fn-twice",
-    "bool-for-zero",  # a value read that holds a bool for a number
-    "limit-bound",  # the figure of a limit
-    "check-calls-refusal",  # a check of a write that calls the caller's refusal
-    "check-text-calls-refusal",  # a check of a write of a text that calls it
-    "write-no-length",  # a write that skips a length
-    "why-index",  # why and where, answered as data
-    "why-mutable",  # a refusal as data that is not frozen
-    "name",  # a format of no text
-    "unnamed-mutable",
-    "options-class",  # the class of a refusal of options
-    "no-difference",  # a difference answered as the hub does
-    "index-far",  # an index no loop could reach
-    "subclass",  # the class of a refusal
-    "foreign",
-]
+PLANTS: dict[str, tuple[str, str]] = {
+    # The verdict, the reason, the index, the kind and the class of a refusal.
+    "index": ("count-reads.r.1", "read(str) refused with syntax CHARACTER: the index 2"),
+    "index-far": ("count-reads.r.1", "read(str) refused with syntax CHARACTER: an index at no"),
+    "reason": ("count-reads.r.1", "read(str) refused with syntax EMPTY: another kind or name"),
+    "subclass": ("count-reads.r.1", "CountFormat.read(str) raised OtherSyntaxError"),
+    "foreign": ("count-reads.r.1", "CountFormat.read(str) raised ValueError"),
+    "write-kind": (
+        "count-writes.w.2",
+        "syntax NEGATIVE: another kind or name, expected unwritable",
+    ),
+    # The count, its absence, the bound and a limit's figure.
+    "count-missing": ("count-options.long.1", "constraint MAX_LENGTH: the count None"),
+    "count-wrong": ("count-options.long.1", "constraint MAX_LENGTH: the count 10"),
+    "bound-missing": ("count-options.long.1", "no bound, where the bound is 8"),
+    "limit-bound": ("count-reads.limit.1", "refused with limit RANGE: the bound 2147483648"),
+    # The value read, and the text written.
+    "value": ("count-reads.a.1", "CountFormat.read(str) read {'n': 13}, expected {'n': 12}"),
+    "bool-for-zero": ("count-reads.a.2", "CountFormat.read(str) read {'n': False}, expected"),
+    "value-fn-refused": ("count-reads.r.1", "read_value(str) called the value function of a text"),
+    "value-fn-twice": ("count-reads.a.1", "read_value(str) answered what is no answer of the case"),
+    "write-wrong": ("count-writes.w.1", "CountFormat.write_value wrote '50', expected '5'"),
+    "str-subclass": ("count-writes.w.1", "CountFormat.write_value answered a _Str, and not a str"),
+    "write-no-length": ("count-writes.w.3", "write_value wrote '123456789', expected constraint"),
+    "write-str-wrong": ("count-reads.a.2", "CountFormat.write_str wrote '', expected '0'"),
+    "write-str-ignores-pos": (
+        "count-reads.a.1",
+        "write_str(a range of a str) raised MadeSyntaxError('CHARACTER', 0), expected '12'",
+    ),
+    # A check, a read that answers whether, and a quiet read.
+    "writable-lies": ("count-writes.w.2", "CountFormat.is_writable_value answered True, expected"),
+    "valid-int": ("count-reads.r.1", "CountFormat.is_valid(str) answered 0, expected False"),
+    "valid-lies": ("count-reads.r.1", "CountFormat.is_valid(str) answered True, expected False"),
+    "try-raises": ("count-reads.r.1", "try_read(str) raised MadeSyntaxError('CHARACTER', 1), and"),
+    "quiet-calls-refusal": ("count-reads.r.1", "try_read(str) called the caller's refusal read"),
+    "check-calls-refusal": ("count-writes.w.2", "is_writable_value called the caller's refusal"),
+    "check-text-calls-refusal": ("count-reads.r.1", "is_writable_str called the caller's refusal"),
+    # Octets, and a range read from 0 and to the end.
+    "octet-index": ("count-reads.octets.1", "read(a range of bytes) refused with syntax CHARACTER"),
+    "keeps-view": ("count-reads.a.1", "read(bytearray) left the bytearray unable to be resized"),
+    "uses-methods": ("count-reads.a.1", "CountFormat.read(a bytes whose methods lie)"),
+    "ignores-pos": (
+        "count-reads.a.1",
+        "read(a range of a str) raised MadeSyntaxError('CHARACTER', 0), expected accepted",
+    ),
+    "past-end": (
+        "count-reads.a.1",
+        "read(a range of a str) raised MadeSyntaxError('CHARACTER', 4), expected accepted",
+    ),
+    # The caller's refusal: raised, handed the text, the range and the format, and the format of
+    # it held to refuse options and to write.
+    "caller-ignored": ("count-reads.r.1", "the library's refusal, and not the reader's caller"),
+    "handed-copy": ("count-reads.r.1", "the caller refusal was handed another text"),
+    "handed-unclamped": ("count-reads.r.1", "the caller refusal was handed another endpos"),
+    "handed-fmt": ("count-reads.r.1", "the caller refusal was handed another fmt"),
+    "handed-fmt-write": ("count-writes.w.2", "unwritable NEGATIVE: the caller refusal was handed"),
+    "caller-skips-options": ("count-options.bad.1", "with the reader's refusals made a format"),
+    "caller-write-wrong": ("count-writes.w.1", "with the reader's refusals.write_value wrote '50'"),
+    "options-class": ("count-options.bad.1", "CountFormat raised MadeError, expected a refusal"),
+    # A refusal held whole: its cause and its context.
+    "cause-host": ("count-reads.r.1", "read(str)'s refusal holds a cause that is no refusal of"),
+    "cause-caller": ("count-reads.r.4", "read(str)'s refusal holds a cause that is no refusal of"),
+    "cause-library-leak": ("words.r.3", "read(str)'s cause's refusal message holds the whole"),
+    "context": ("count-reads.r.1", "CountFormat.read(str)'s refusal has a __context__"),
+    # A refusal holds nothing of the input: its message, repr, args, members, notes, the
+    # surroundings of a range, octets and integers, the caller's objects, and a write's text.
+    "leak-message": ("words.r.1", "WordFormat.read(str)'s refusal message holds the whole text"),
+    "leak-repr": ("words.r.3", "WordFormat.read(str)'s refusal repr holds the whole text"),
+    "leak-args": ("words.r.3", "WordFormat.read(str)'s refusal args[3] holds the whole text"),
+    "leak-attribute": ("words.r.3", "refusal holds the member text, which the adapter lists"),
+    "leak-property": ("words.r.3", "WordFormat.read(str)'s refusal shown holds the whole text"),
+    "leak-method": ("words.r.3", "WordFormat.read(str)'s refusal again holds the whole text"),
+    "leak-note": ("words.r.3", "WordFormat.read(str)'s refusal __notes__[0] holds the whole"),
+    "leak-name": ("words.r.3", "refusal holds label, which is no name the README lists"),
+    "leak-bound": ("words.r.3", "refusal holds ceiling, a bound that holds a string"),
+    "leak-char": ("count-reads.r.4", "read(str)'s refusal message holds a character of the"),
+    "message-varies": ("count-reads.lone.1", "message changes with the text where the refusal"),
+    "leak-surroundings": (
+        "count-reads.r.1",
+        "read(a range of a str)'s refusal __notes__[0] holds a character of the input",
+    ),
+    "leak-standard": ("count-reads.r.5", "STANDARD.read(str)'s refusal __notes__[0] holds the"),
+    "leak-octets": ("count-reads.octets.1", "read(bytes)'s refusal __notes__[0] holds the whole"),
+    "leak-object": ("count-reads.octets.1", "args[3]['given'][0] is the object read itself"),
+    "leak-memoryview": ("count-reads.octets.1", "args[3] holds octets of the input, a memoryview"),
+    "leak-ints": ("count-reads.octets.1", "args[3] holds a run of the input's octets as integers"),
+    "leak-code-points": ("count-reads.r.5", "args[3] holds a run of the input's code points as"),
+    "write-str-leak": ("count-reads.r.5", "CountFormat.write_str's refusal __notes__[0] holds the"),
+    "write-leak": ("count-options.spelt.1", "CountFormat.write's refusal message holds the text"),
+    "leak-value": ("words.v.2", "write_value's refusal message holds a string of the value"),
+    "leak-value-object": ("count-writes.w.3", "args[4] is a part of the value written itself"),
+    # A difference, a format of no text, and a refusal as data.
+    "no-difference": ("count-reads.differs.1", "listed as a difference, and the port answers as"),
+    "name": ("digit-names.n.1", "digit_name answered 'threes', expected 'three'"),
+    "unnamed-mutable": ("digit-names.n.2", "expected a refusal as data"),
+    "why-index": ("words.r.1", "index=3): the index 3, expected syntax CHARACTER at 2"),
+    "why-mutable": ("words.r.1", "WordFormat.why(str) answered data that is not frozen"),
+    "why-accepted": ("words.a.1", "index=0) of a text accepted"),
+    "why-raises": (
+        "words.a.1",
+        "WordFormat.why(str) raised MadeSyntaxError('EMPTY', 0), and it raises nothing",
+    ),
+}
+
+HANDED_LESS = {
+    "hand-no-text": (made_up.ReadRefusalNoText, None, "count-reads.r.1", "was handed no text"),
+    "hand-no-range": (made_up.ReadRefusalNoRange, None, "count-reads.r.1", "was handed no pos"),
+    "hand-no-fmt": (None, made_up.WriteRefusalNoFormat, "count-writes.w.5", "was handed no fmt"),
+}
+"""The plants of a library whose protocol names less than the shape: each its protocols, and the
+case and the hold that fail."""
+
+ELSEWHERE = {
+    "cause-library": "test_a_library_cause_is_held_as_a_refusal_in_turn",
+    "leak-key": "test_a_write_s_refusal_holds_nothing_of_the_value",
+}
+
+
+def test_every_plant_of_the_library_has_its_hold() -> None:
+    """Each plant of ``made_up.py`` is named here with the hold that catches it, or with the test
+    that holds it."""
+    source = Path(made_up.__file__).read_text(encoding="utf-8")
+    names = set(re.findall(r'bug\("([a-z0-9-]+)"\)', source))
+    assert names == set(PLANTS) | set(HANDED_LESS) | set(ELSEWHERE)
+
+
+@pytest.mark.parametrize("name", sorted(PLANTS))
+def test_each_plant_fails_by_the_hold_that_catches_it(name: str, tmp_path: Path) -> None:
+    case, words = PLANTS[name]
+    with planted(name):
+        line = _line(tmp_path)
+    _fails_by(line, case, words)
+
+
+@pytest.mark.parametrize("name", sorted(HANDED_LESS))
+def test_a_caller_refusal_handed_less_than_the_shape_fails(name: str, tmp_path: Path) -> None:
+    """A protocol that hands less than the shape names is a fault, not a note: of a read the text,
+    the range and the format, of a write the format and the text but where it is handed none."""
+    read, write, case, words = HANDED_LESS[name]
+    protocols = (read or made_up.CountFormat.ReadRefusal, write or made_up.CountFormat.WriteRefusal)
+    formats = _formats(tmp_path, "count", protocols=protocols)
+    with planted(name):
+        line = _line(tmp_path, formats=formats)
+    _fails_by(line, case, words)
+    assert required_handed("read", "syntax") == ("text", "pos", "endpos", "fmt")
+    assert required_handed("write", "syntax") == ("text", "fmt")
+    assert required_handed("write", "bound") == ("text", "fmt")
+    assert required_handed("write", "length") == ("fmt",)
+    assert required_handed("write", "unwritable") == ("fmt",)
 
 
 def test_the_planted_answers_are_each_a_fault_of_the_library(tmp_path: Path) -> None:
@@ -134,13 +285,6 @@ def test_the_planted_answers_are_each_a_fault_of_the_library(tmp_path: Path) -> 
     with planted("index"), pytest.raises(made_up.MadeSyntaxError) as found:
         count.read("1x")
     assert found.value.index == 2
-
-
-@pytest.mark.parametrize("name", WRONG_ANSWERS)
-def test_each_answer_planted_wrong_fails(name: str, tmp_path: Path) -> None:
-    with planted(name):
-        line = _line(tmp_path)
-    assert not line.ok, f"{name} passed"
 
 
 def test_each_entry_alone_wrong_fails(tmp_path: Path) -> None:
@@ -162,6 +306,8 @@ def test_each_entry_alone_wrong_fails(tmp_path: Path) -> None:
     } <= set(first)
     survivors = []
     for name, case in sorted(first.items()):
+        if name.startswith("by "):
+            continue
 
         def flip(member: str, tallied: str, outcome: Outcome, name: str = name) -> Outcome:
             if tallied != name:
@@ -176,7 +322,8 @@ def test_each_entry_alone_wrong_fails(tmp_path: Path) -> None:
 
 
 def test_an_entry_left_out_is_a_fault_of_the_reader(tmp_path: Path) -> None:
-    """The entry points asked of a case are held to those its shape requires, both ways."""
+    """The entry points asked of a case, and the formats each is asked of, are held to those its
+    shape requires, both ways."""
     hub = _hub(tmp_path)
     case = next(c for c in hub.cases if c.id == "count-reads.a.1")
     for name in (
@@ -190,7 +337,15 @@ def test_an_entry_left_out_is_a_fault_of_the_reader(tmp_path: Path) -> None:
     ):
         hub.plant = Plant(drop=frozenset({name}))
         differs = judge_case(hub, case)
-        assert any("the shape asks" in d for d in differs), name
+        assert any(d.startswith(f"the shape asks {name}") for d in differs), (name, differs)
+    for step, asked in (("standard", "STANDARD"), ("callers", "CountFormat with the reader's")):
+        hub.plant = Plant(skip=frozenset({step}))
+        differs = judge_case(hub, case)
+        assert any(d.startswith(f"the shape asks by {asked}") for d in differs), differs
+    hub.plant = Plant()
+    refused = next(c for c in hub.cases if c.id == "count-options.bad.1")
+    hub.plant = Plant(skip=frozenset({"callers"}))
+    assert judge_case(hub, refused)
     hub.plant = Plant()
     asks_more = adapter(tmp_path).formats["digit-name"]
     more = replace(asks_more, more_required=lambda case: [])
@@ -199,90 +354,495 @@ def test_an_entry_left_out_is_a_fault_of_the_reader(tmp_path: Path) -> None:
     assert any("which the shape does not ask" in d for d in judge_case(hub, case))
 
 
-def test_the_figures_of_a_run_are_held_exactly(tmp_path: Path) -> None:
-    clean = _line(tmp_path)
-    counts = Counts(clean.run, dict(clean.skipped), dict(clean.asked))
-    hub = _hub(tmp_path, counts=counts)
-    assert run(hub).ok
-    for name in sorted(counts.asked)[:: max(1, len(counts.asked) // 12)]:
-        wrong = Counts(counts.run, counts.skipped, {**counts.asked, name: counts.asked[name] - 1})
-        assert not run(_hub(tmp_path, counts=wrong)).ok, name
-    assert not run(_hub(tmp_path, counts=replace(counts, run=counts.run + 1))).ok
-    assert not run(_hub(tmp_path, counts=replace(counts, asked={**counts.asked, "more": 1}))).ok
+def test_the_value_read_is_of_the_raising_read(tmp_path: Path) -> None:
+    """The value a write is asked of is read by the adapter's value read, or the first that
+    raises: a text it refuses is no value."""
+    hub = _hub(tmp_path)
+    fa = hub.adapter.formats["count"]
+    refused = value_read(hub, replace(fa, value_read=None), made_up.CountFormat(), "1x")
+    assert isinstance(refused.raised, made_up.MadeSyntaxError)
+    assert value_read(hub, fa, made_up.CountFormat(), "12").value == made_up.Count(12)
+
+
+def test_the_read_back_and_the_write_again_are_of_the_case_s_options(tmp_path: Path) -> None:
+    """The text written is read back by a format of the options that wrote it, here a
+    ``max_length`` of 9 that the default does not admit; and a value read again is written under
+    all the case's options, where a length the case sets wins over the constraint refused."""
+    hub = _hub(tmp_path)
+    by_id = {c.id: c for c in hub.cases}
+    assert judge_case(hub, by_id["count-options.long.3"]) == []
+    assert judge_case(hub, by_id["count-options.again.1"]) == []
+    with planted("write-no-length"):
+        line = _line(tmp_path)
+    _fails_by(line, "count-options.again.1", "write again refused with constraint MAX: another")
+
+
+# The figures of the made-up suite, stated by hand, and counted from its cases by a count that
+# shares no code with the reader.
+
+
+def _forms(prefix: str, figure: int, ranged_str: int, *, octets: bool = True) -> dict[str, int]:
+    out = {f"{prefix}(str)": ranged_str, f"{prefix}(a range of a str)": ranged_str}
+    if octets:
+        for form in _OCTET_FORMS:
+            out[f"{prefix}({form})"] = figure
+    return out
+
+
+_OCTET_FORMS = (
+    "bytes",
+    "bytearray",
+    "memoryview",
+    "a memoryview of a part",
+    "a bytes whose methods lie",
+    "a range of bytes",
+    "a range of a bytearray",
+    "a range of a memoryview",
+)
+
+FIGURES = Counts(
+    run=39,
+    skipped={},
+    asked={
+        "CountFormat": 2,
+        "CountFormat with the reader's refusals": 2,
+        "by CountFormat": 1520,
+        "by CountFormat with the reader's refusals": 1520,
+        "by STANDARD": 902,
+        "by WordFormat": 126,
+        "digit_name": 2,
+        **_forms("is_valid", 66, 63),
+        **_forms("read", 66, 63),
+        **_forms("try_read", 58, 55),
+        **_forms("read_value", 58, 55),
+        **_forms("read_int", 58, 55),
+        **_forms("read_str", 58, 55),
+        **_forms("why", 8, 8),
+        "write_str": 55,
+        "write_str(a range of a str)": 55,
+        "is_writable_str": 55,
+        "is_writable_str(a range of a str)": 55,
+        "write": 31,
+        "is_writable": 31,
+        "write_value": 43,
+        "is_writable_value": 43,
+        "write again": 4,
+        "is_writable again": 4,
+        "write_value again": 4,
+        "is_writable_value again": 4,
+        "read back": 9,
+        "read again": 2,
+    },
+)
+"""The cases judged and each question's times over the made-up suite, as ``_counted`` counts
+them: 21 texts of ``count`` and 4 of ``word``, each asked of two formats or of three where it sets
+no option, and the one difference judged twice."""
+
+_READS = {
+    "count": ("read", "try_read", "is_valid", "read_value", "read_int", "read_str"),
+    "word": ("read", "why", "is_valid"),
+}
+_WRITES = {
+    "count": ("write", "is_writable", "write_value", "is_writable_value"),
+    "word": ("write_value", "is_writable_value"),
+}
+_FACTORY = {"count": "CountFormat", "word": "WordFormat"}
+_CALLERS = "CountFormat with the reader's refusals"
+
+
+def _judgments(case: dict[str, Any]) -> Iterator[dict[str, Any]]:
+    """A case as each judgment of it states it: the one difference twice, as the hub and the
+    port answer it."""
+    yield case
+    if case["id"] == "count-reads.differs.1":
+        port = {k: v for k, v in case.items() if k != "refused"}
+        yield {**port, "accepted": {"n": 7}, "written": "7"}
+
+
+def _counted(cases: Cases) -> Counter[str]:
+    """Each question the reader asks of the made-up library, counted from the cases by the rules
+    of ``FIGURES``: no function of ``suite.py`` is called."""
+    out: Counter[str] = Counter()
+    for family in cases.values():
+        for raw in family:
+            for case in _judgments(raw):
+                _count_case(case, out)
+    return out
+
+
+def _count_case(case: dict[str, Any], out: Counter[str]) -> None:
+    kind = case["format"]
+    options = case.get("options")
+    refused = case.get("refused") or {}
+    if kind == "digit-name":
+        out["digit_name"] += 1
+        return
+    if refused.get("options"):
+        out["CountFormat"] += 1
+        out[_CALLERS] += 1
+        return
+    formats = [_FACTORY[kind]]
+    if options is None:
+        formats.append("STANDARD")
+    if kind == "count":
+        formats.append(_CALLERS)
+
+    def ask(name: str, of: list[str] = formats) -> None:
+        for each in of:
+            out[name] += 1
+            out[f"by {each}"] += 1
+
+    if "value" in case:
+        n = case["value"].get("n", 0)
+        for name in _WRITES[kind]:
+            if name in ("write", "is_writable") and not 0 <= n <= made_up.RANGE:
+                continue
+            ask(name)
+        return
+    text = case.get("input")
+    if isinstance(text, list):
+        text = "".join(map(chr, text))
+    forms = ["str", "a range of a str"] if text is not None else []
+    if "octets" in case or (text is not None and not any(0xD800 <= ord(c) <= 0xDFFF for c in text)):
+        forms += _OCTET_FORMS
+    for form in forms:
+        for name in _READS[kind]:
+            ask(f"{name}({form})")
+    if kind == "count" and text is not None:
+        for name in ("write_str", "is_writable_str"):
+            ask(name)
+            ask(f"{name}(a range of a str)")
+    if not refused and "written" in case:
+        for name in _WRITES[kind]:
+            ask(name)
+        if _broken(case):
+            for name in _WRITES[kind]:
+                ask(name, ["CountFormat", _CALLERS])
+        out["read back"] += 1
+    if refused.get("constraint") == "max":
+        out["read again"] += 1
+        for name in _WRITES[kind]:
+            ask(f"{name} again")
+
+
+def _broken(case: dict[str, Any]) -> bool:
+    """Whether the text written of a count breaks a length its case sets: each such case of the
+    made-up suite sets the bound it breaks, so that the bound is lifted and written by two more
+    formats."""
+    options = case.get("options") or {}
+    count = len(case["written"])
+    return bool(count < options.get("min_length", 0) or count > options.get("max_length", 8))
+
+
+def test_the_figures_of_the_made_up_suite_are_counted_by_hand(tmp_path: Path) -> None:
+    """The figures stated by hand are those the cases count to, and a run held to figures one off
+    them has a fault of each, by its name."""
+    assert _counted(CASES) == Counter(FIGURES.asked)
+    assert run(_hub(tmp_path, counts=FIGURES)).ok
+    for name in sorted(FIGURES.asked)[::5]:
+        wrong = replace(FIGURES, asked={**FIGURES.asked, name: FIGURES.asked[name] - 1})
+        _faults_by(run(_hub(tmp_path, counts=wrong)).faults, f"the run asked {name} ")
+    more = replace(FIGURES, run=FIGURES.run + 1)
+    _faults_by(run(_hub(tmp_path, counts=more)).faults, "the run judged 39 cases")
+    skipped = replace(FIGURES, skipped={"octets": 2})
+    _faults_by(run(_hub(tmp_path, counts=skipped)).faults, "the run skipped {}")
+    unasked = replace(FIGURES, asked={**FIGURES.asked, "more": 1})
+    _faults_by(run(_hub(tmp_path, counts=unasked)).faults, "the run asked more 0 times")
+    # A run of some cases alone holds no figure, no name of the package and no difference.
+    hub = _hub(tmp_path, counts=FIGURES)
+    for family in hub.families:
+        family.cases = family.cases[:1]
+    assert run(hub, whole=False).ok
 
 
 # 2. The README is read, not restated, and held to the listing both ways; the pin.
 
 
+def _row(old: str, new: str) -> Callable[[str], str]:
+    return lambda text: text.replace(old, new)
+
+
+_DIGITS = "| `max_digits` | `count` | `CHARACTER` |"
+_UNBROKEN = "\n## The constraints no write breaks\n\n| Constraint | Of | Why |\n|---|---|---|\n"
+README_PLANTS: list[tuple[str, Callable[[str], str], tuple[str, ...]]] = [
+    ("another version", _row("version 3 of", "version 2 of"), ("the suite is of version 2",)),
+    (
+        "no version",
+        _row("The cases are written to version 3 of the case format.\n", ""),
+        ("the README states 0 versions",),
+    ),
+    (
+        "a capability's count",
+        _row("| `octets` | 2 |", "| `octets` | 3 |"),
+        ("the capability octets marks 2 cases, and the README's table 3",),
+    ),
+    (
+        "a capability's row",
+        _row("| `words` | 6 | made up |\n", ""),
+        ("the capability words marks 6 cases, and the README's table no row",),
+    ),
+    (
+        "a family's count",
+        lambda t: t.replace(
+            "| [`words`](words.json) | 6 |", "| [`words`](words.json) | 5 |"
+        ).replace("| Total | 39 |", "| Total | 38 |"),
+        ("the family words holds 6 cases, and the README 5",),
+    ),
+    ("the total", _row("| Total | 39 |", "| Total | 1 |"), ("its families' total is 1",)),
+    (
+        "a ceiling",
+        _row("| `count` | 8 | 64 |", "| `count` | 8 | 63 |"),
+        ("the ceiling of max_length of count is 63, not eight times its default 8",),
+    ),
+    (
+        "no ceiling of a max_length",
+        _row("| `count` | 8 | 64 |", ""),
+        ("its ceilings of max_length have no row of count",),
+    ),
+    (
+        "a limit's bound",
+        _row("| a count | 2^31 - 1 |", "| a count | many |"),
+        ("its limit RANGE has the bound many, no figure this reader reads",),
+    ),
+    (
+        "a limit's row",
+        _row("| `RANGE` | `count` | a count | 2^31 - 1 |\n", "| `RANGE` | `word` | a | 1 |\n"),
+        (
+            "its table The limits gives word the limit RANGE, which the adapter's listing",
+            "the adapter's listing gives count the limit RANGE, which no row of its table",
+            "its limit RANGE is neither a reason nor a constraint of word",
+            "case count-reads.limit.1: ",
+            "the listing gives word RANGE, which no case of it states",
+        ),
+    ),
+    (
+        "a limit of a writer's reason alone",
+        _row("| `RANGE` | `count` | a count | 2^31 - 1 |\n", "| `NEGATIVE` | `count` | a | 1 |\n"),
+        (
+            "its limit NEGATIVE is a writer's reason of count alone",
+            "its limit NEGATIVE is neither a reason nor a constraint of count",
+            "the limit NEGATIVE, which the adapter's listing does not state",
+            "the limit RANGE, which no row of its table The limits does",
+            "case count-reads.limit.1: ",
+        ),
+    ),
+    (
+        "a writer's reason's row",
+        _row("| `NEGATIVE` | `count` | a count below zero |\n", ""),
+        (
+            "the adapter's listing gives count the writer's reason NEGATIVE, which no row",
+            "case count-writes.w.2: the format has no reason 'NEGATIVE'",
+        ),
+    ),
+    (
+        "a writer's reason's formats",
+        _row("| `RANGE` | `count` | a count past", "| `RANGE` | `word` | a count past"),
+        (
+            "the adapter's listing gives count the writer's reason RANGE, which no row",
+            "its table The writer's reasons gives word the writer's reason RANGE",
+            "the capability RANGE marks 0 cases",
+            "the listing gives word RANGE, which no case of it states",
+        ),
+    ),
+    (
+        "a writer's option",
+        _row("| `allow_plus` | `count` |\n", "| `allow_plus` | `word` |\n"),
+        (
+            "its table The writer's options gives word the writer's option allow_plus",
+            "the adapter's listing gives count the writer's option allow_plus, which no row",
+            "its The writer's options names allow_plus, no option of word",
+            "its tables give word the option allow_plus, which its listing lacks",
+        ),
+    ),
+    (
+        "a digit bound's row",
+        _row(_DIGITS, "| `max` | `count` | `CHARACTER` |"),
+        (
+            "the adapter's listing gives count the bound of a run of digits max_digits of",
+            "its table The bounds of a run of digits gives count the bound of a run of digits max",
+        ),
+    ),
+    (
+        "a digit bound's reason",
+        _row(_DIGITS, "| `max_digits` | `count` | `OTHER` |"),
+        (
+            "its reason of a run of digits OTHER is no reason of count",
+            "gives count the bound of a run of digits max_digits of OTHER, which the adapter's",
+            "the adapter's listing gives count the bound of a run of digits max_digits of CHAR",
+            "its tables state the reason OTHER, which the adapter's listing lacks",
+            "its tables give count the reason OTHER, which its listing lacks",
+        ),
+    ),
+    (
+        "a digit bound of no option",
+        _row(_DIGITS, f"{_DIGITS}\n| `max_plus` | `count` | `CHARACTER` |"),
+        (
+            "its bound of a run of digits max_plus is no option of count",
+            "the bound of a run of digits max_plus of CHARACTER, which the adapter's listing",
+            "its tables state the option max_plus, which the adapter's listing lacks",
+            "its tables give count the option max_plus, which its listing lacks",
+        ),
+    ),
+    (
+        "a bound of exact value",
+        _row(
+            "## The reasons\n",
+            "## The bounds of a text's exact value\n\n| Option | Of |\n|---|---|\n"
+            "| `max` | `count` |\n\n## The reasons\n",
+        ),
+        ("its table The bounds of a text's exact value gives count the bound of exact value max",),
+    ),
+    (
+        "a constraint no write breaks",
+        _row("## The reasons\n", f"{_UNBROKEN}| `max` | `count` | made up |\n\n## The reasons\n"),
+        ("its table The constraints no write breaks gives count the constraint no write breaks",),
+    ),
+    (
+        "a reason's formats",
+        _row("| `EMPTY` | `count`, `word` |", "| `EMPTY` | `count` |"),
+        ("the adapter lists the reason EMPTY of word, which no row gives it",),
+    ),
+    (
+        "a row given to all, miscounted",
+        _row("| `EMPTY` | `count`, `word` |", "| `EMPTY` | all two |"),
+        (
+            "its row of EMPTY gives it to all 2, of 3 formats",
+            "its tables give digit-name the reason EMPTY, which its listing lacks",
+        ),
+    ),
+    (
+        "a reason the listing lacks",
+        _row(
+            "| `EMPTY` | `count`, `word` |", "| `EMPTY` | `count`, `word` |\n| `EXTRA` | `count` |"
+        ),
+        (
+            "its tables state the reason EXTRA, which the adapter's listing lacks",
+            "its tables give count the reason EXTRA, which its listing lacks",
+        ),
+    ),
+    (
+        "an option's row",
+        _row("| `max` | `count` | a count |\n", ""),
+        (
+            "the adapter lists the option max, which no table of the README states",
+            "the adapter lists the constraint max, which no table of the README states",
+            "the adapter lists the option max of count, which no row gives it",
+        ),
+    ),
+    (
+        "a format's row",
+        _row("| `word` | ASCII lower-case letters | `word` |\n", ""),
+        ("the adapter lists the format word, which no table of the README states",),
+    ),
+    (
+        "a section neither read nor stated",
+        _row("## The names of digits", "## The digits"),
+        (
+            "its section The digits is neither read by the reader nor stated by the adapter",
+            "the adapter states the section The names of digits, which the README has not",
+        ),
+    ),
+    (
+        "the contract's markers",
+        _row("<!-- common: end -->\n", ""),
+        ("it does not hold the contract once, between its two markers",),
+    ),
+    (
+        "a heading twice",
+        lambda t: t + "\n## The formats\n",
+        ("its heading The formats is given 2 times",),
+    ),
+]
+
+
 @pytest.mark.parametrize(
-    ("planted_readme", "why"),
-    [
-        (lambda t: t.replace("version 3 of", "version 2 of"), "another version"),
-        (
-            lambda t: t.replace("The cases are written to version 3 of the case format.\n", ""),
-            "no version",
-        ),
-        (lambda t: t.replace("| `octets` | 2 |", "| `octets` | 3 |"), "a capability's count"),
-        (lambda t: t.replace("| `words` | 6 |", ""), "a capability's row"),
-        (
-            lambda t: t.replace("| [`words`](words.json) | 6 |", "| [`words`](words.json) | 5 |"),
-            "a family's count",
-        ),
-        (lambda t: t.replace("| Total | 37 |", "| Total | 36 |"), "the total"),
-        (lambda t: t.replace("| `count` | 8 | 64 |", "| `count` | 8 | 63 |"), "a ceiling"),
-        (lambda t: t.replace("| `count` | 8 | 64 |", ""), "no ceiling of a max_length"),
-        (lambda t: t.replace("| a count | 2^31 - 1 |", "| a count | many |"), "a limit's bound"),
-        (
-            lambda t: t.replace(
-                "| `RANGE` | `count` | a count past", "| `RANGE` | `word` | a count past"
-            ),
-            "a writer's reason's formats",
-        ),
-        (
-            lambda t: t.replace("| `EMPTY` | `count`, `word` |", "| `EMPTY` | `count` |"),
-            "a reason's formats",
-        ),
-        (
-            lambda t: t.replace(
-                "| `EMPTY` | `count`, `word` |",
-                "| `EMPTY` | `count`, `word` |\n| `EXTRA` | `count` |",
-            ),
-            "a reason the listing lacks",
-        ),
-        (lambda t: t.replace("| `max` | `count` | a count |\n", ""), "an option's row"),
-        (
-            lambda t: t.replace("| `word` | ASCII lower-case letters | `word` |\n", ""),
-            "a format's row",
-        ),
-        (
-            lambda t: t.replace(
-                "| `max_digits` | `count` | `CHARACTER` |", "| `max_digits` | `count` | `OTHER` |"
-            ),
-            "a digit bound's reason",
-        ),
-        (
-            lambda t: t.replace("| `allow_plus` | `count` |\n", "| `allow_plus` | `word` |\n"),
-            "a writer's option",
-        ),
-        (lambda t: t.replace("<!-- common: end -->\n", ""), "the contract's markers"),
-        (lambda t: t + "\n## The formats\n", "a heading twice"),
-    ],
+    ("name", "plant", "words"), README_PLANTS, ids=[p[0] for p in README_PLANTS]
 )
-def test_the_readme_is_read_and_held_to_the_listing_both_ways(
-    planted_readme: Callable[[str], str], why: str, tmp_path: Path
+def test_each_plant_of_the_readme_is_a_fault_of_its_hold(
+    name: str, plant: Callable[[str], str], words: tuple[str, ...], tmp_path: Path
+) -> None:
+    """Each table and figure of the README, planted, is a fault of the hold that reads it, held
+    to the adapter's listing or to the suite; any other fault fails the test."""
+    write_hub(tmp_path)
+    _readme(tmp_path, plant)
+    hub = open_hub(adapter(tmp_path), tmp_path)
+    faults = run(hub, figures=False).faults
+    _faults_by([f.removeprefix("README.md: ") for f in faults], *words)
+
+
+def test_a_constraint_no_write_breaks_of_a_format_that_writes_no_value_is_a_fault(
+    tmp_path: Path,
 ) -> None:
     write_hub(tmp_path)
-    _readme(tmp_path, planted_readme)
+    _readme(
+        tmp_path,
+        _row("## The reasons\n", f"{_UNBROKEN}| `max` | `count` | made up |\n\n## The reasons\n"),
+    )
+    count = adapter(tmp_path).formats["count"]
+    unwritten = replace(count, listing=replace(count.listing, writes_value=False))
+    made = adapter(tmp_path, formats={**adapter(tmp_path).formats, "count": unwritten})
+    _faults_by(
+        open_hub(made, tmp_path).faults,
+        "README.md: its format count writes no value, and has a row of The constraints no write",
+        "case count-writes.",
+        "gives count the constraint no write breaks max, which the adapter's listing does not",
+    )
+
+
+def test_a_readme_that_is_no_utf8_and_a_file_nested_past_reading_are_faults(
+    tmp_path: Path,
+) -> None:
+    write_hub(tmp_path)
+    readme = tmp_path / "conformance" / "cases" / "README.md"
+    readme.write_bytes(b"\xff" + readme.read_bytes())
+    _faults_by(open_hub(adapter(tmp_path), tmp_path).faults, "README.md: it is no UTF-8")
+    write_hub(tmp_path)
+    nested = tmp_path / "conformance" / "cases" / "words.json"
+    nested.write_text("[" * 100_000 + "]" * 100_000 + "\n", encoding="ascii")
     hub = open_hub(adapter(tmp_path), tmp_path)
-    line = run(hub, figures=False)
-    assert not line.ok, why
+    file_faults = [f"{family.name}: {f}" for family in hub.families for f in family.faults]
+    _faults_by(file_faults, "words.json: its JSON is nested past what the reader reads")
+
+
+def test_each_section_of_the_readme_is_read_or_stated(tmp_path: Path) -> None:
+    """Each section outside the contract the reader does not read by its heading is stated by the
+    adapter, with the questions it asks of it, held to the times the run asks them, or why it asks
+    none; and each section the adapter states is the README's."""
+    sections = dict(adapter(tmp_path).sections)
+    fewer = {k: v for k, v in sections.items() if k != "The reasons"}
+    _faults_by(
+        _hub(tmp_path, sections=fewer).faults,
+        "its section The reasons is neither read by the reader nor stated by the adapter",
+    )
+    absent = {**sections, "The absent": "made up"}
+    _faults_by(
+        _hub(tmp_path, sections=absent).faults,
+        "the adapter states the section The absent, which the README has not",
+    )
+    unsaid = {**sections, "The reasons": ""}
+    _faults_by(_hub(tmp_path, sections=unsaid).faults, "and not why it asks nothing")
+    empty = {**sections, "The names of digits": {}}
+    _faults_by(_hub(tmp_path, sections=empty).faults, "The names of digits with no question")
+    wrong = {**sections, "The names of digits": {"digit_name": 3}}
+    _faults_by(
+        run(_hub(tmp_path, counts=FIGURES, sections=wrong)).faults,
+        "the run asked digit_name, of the section The names of digits, 2 times, and the adapter"
+        " states 3",
+    )
+    line = run(_hub(tmp_path, counts=FIGURES))
+    assert "the section The names of digits is asked through digit_name 2 times" in line.notes
 
 
 def test_the_listing_is_held_to_the_readme_both_ways(tmp_path: Path) -> None:
     formats = adapter(tmp_path).formats
     count = formats["count"]
     more = replace(count.listing, reasons={**count.listing.reasons, "UNTABLED": True})
-    assert _hub(tmp_path, formats={**formats, "count": replace(count, listing=more)}).faults
+    _faults_by(
+        _hub(tmp_path, formats={**formats, "count": replace(count, listing=more)}).faults,
+        "README.md: the adapter lists the reason UNTABLED, which no table of the README states",
+        "README.md: the adapter lists the reason UNTABLED of count, which no row gives it",
+        "the listing gives count UNTABLED, which no case of it states",
+    )
     # A name the README states in prose, placed under the section that names it, is no fault of the
     # tables; placed under one that names it not, it is.
     write_hub(tmp_path)
@@ -297,20 +857,35 @@ def test_the_listing_is_held_to_the_readme_both_ways(tmp_path: Path) -> None:
     assert not open_hub(
         replace(stated, untabled={"reason UNTABLED": "The options"}), tmp_path
     ).faults
-    assert open_hub(replace(stated, untabled={"reason UNTABLED": "The formats"}), tmp_path).faults
+    _faults_by(
+        open_hub(replace(stated, untabled={"reason UNTABLED": "The formats"}), tmp_path).faults,
+        "README.md: the adapter places the reason UNTABLED under The formats, which names it not",
+    )
     # A name a listing gives that no case of its format states is a fault, but where the adapter
-    # says why no case can.
+    # says why no case can; and why no case states a name that a case states is a fault.
     fewer = _cases(lambda c: c["count-options"].remove(_case(c, "count-options.max.1")))
     fewer["count-writes"].remove(_case(fewer, "count-writes.w.4"))
-    assert any("no case of it states" in f for f in _hub(tmp_path, fewer).faults)
-    assert not _hub(tmp_path, fewer, uncased={"count": {"max": "made up"}, "word": {}}).faults
+    fewer["count-options"].remove(_case(fewer, "count-options.again.1"))
+    _faults_by(
+        _hub(tmp_path, fewer).faults,
+        "the listing gives count max, which no case of it states",
+        "the capability write_options marks",
+    )
+    said = {"count": {"max": "made up"}, "word": {}}
+    _faults_by(
+        _hub(tmp_path, uncased=said).faults, "the adapter says no case of count states max, and"
+    )
+    _faults_by(
+        _hub(tmp_path, uncased={"count": {"absent": "made up"}, "word": {}}).faults,
+        "the adapter says why no case of count states absent, no name of it",
+    )
 
 
 def test_a_checkout_at_another_commit_or_none_is_a_fault(tmp_path: Path) -> None:
     write_hub(tmp_path, pin="2" * 40)
-    assert any("is at 2222" in f for f in open_hub(adapter(tmp_path), tmp_path).faults)
+    _faults_by(open_hub(adapter(tmp_path), tmp_path).faults, "the checkout is at 2222")
     (tmp_path / "PIN").unlink()
-    assert any("states no commit" in f for f in open_hub(adapter(tmp_path), tmp_path).faults)
+    _faults_by(open_hub(adapter(tmp_path), tmp_path).faults, "states no commit in PIN")
 
 
 def test_the_environment_names_the_checkout(
@@ -325,13 +900,6 @@ def test_the_environment_names_the_checkout(
     assert open_hub(made).faults
 
 
-def test_the_readme_s_sections_are_held_by_the_entry_point_every_test_uses(tmp_path: Path) -> None:
-    write_hub(tmp_path)
-    _readme(tmp_path, lambda t: t.replace("| Total | 37 |", "| Total | 1 |"))
-    line = run(open_hub(adapter(tmp_path), tmp_path), figures=False)
-    assert any("total" in f for f in line.faults)
-
-
 def test_the_readme_s_figures_are_read_as_the_hub_s_tool_reads_them() -> None:
     assert bound_of("2^63 - 1") == (2**63 - 1, 2**63 - 1)
     assert bound_of("nine digits") == (9, 9)
@@ -342,23 +910,6 @@ def test_the_readme_s_figures_are_read_as_the_hub_s_tool_reads_them() -> None:
 
 
 # 3. A refusal held whole.
-
-
-@pytest.mark.parametrize(
-    "name",
-    [
-        "subclass",
-        "foreign",
-        "cause-host",
-        "context",
-        "cause-library-leak",
-        "count-missing",
-        "bound-missing",
-    ],
-)
-def test_a_refusal_is_held_whole(name: str, tmp_path: Path) -> None:
-    with planted(name):
-        assert not _line(tmp_path).ok, name
 
 
 def test_a_library_cause_is_held_as_a_refusal_in_turn(tmp_path: Path) -> None:
@@ -376,14 +927,13 @@ def test_the_adapter_s_reading_of_a_refusal_is_held_to_its_class(tmp_path: Path)
             else replace(read, kind="limit" if read.kind == "syntax" else read.kind)
         )
 
-    assert not _line(tmp_path, refusal=misread).ok
+    _fails_by(_line(tmp_path, refusal=misread), "count-reads.r.1", "as limit, and its class is")
 
     def other_index(thrown: BaseException) -> PortRefusal | None:
         read = made_up._refusal(thrown)
         return None if read is None or read.index is None else replace(read, index=read.index - 1)
 
-    line = _line(tmp_path, refusal=other_index)
-    assert any("the error holds" in d for ds in line.failed.values() for d in ds)
+    _fails_by(_line(tmp_path, refusal=other_index), "count-reads.r.1", "and the error holds 1")
 
 
 def test_a_refusal_of_no_module_of_the_library_fails(tmp_path: Path) -> None:
@@ -396,17 +946,13 @@ def test_a_refusal_of_no_module_of_the_library_fails(tmp_path: Path) -> None:
 
     with planted("foreign"):
         line = _line(tmp_path, refusal_classes=classes, refusal=read)
-    assert any("no module of the library" in d for ds in line.failed.values() for d in ds)
+    _fails_by(line, "count-reads.r.1", "the refusal ValueError is of builtins, no module of")
 
 
 def test_refusal_differs_holds_each_part() -> None:
     port = PortRefusal("constraint", "MAX_LENGTH", count=9, bound=8)
-    assert (
-        refusal_differs(
-            port, Expected("constraint", "max_length", None, ("is", 9), (8,), True), None
-        )
-        is None
-    )
+    exact = Expected("constraint", "max_length", None, ("is", 9), (8,), True)
+    assert refusal_differs(port, exact, None) is None
     assert refusal_differs(port, Expected("constraint", "max_length", None, ("is", 8), (8,)), None)
     assert refusal_differs(port, Expected("constraint", "max_length", None, ("is", 9), (7,)), None)
     assert refusal_differs(port, Expected("constraint", "min_length", None, ("is", 9)), None)
@@ -415,20 +961,12 @@ def test_refusal_differs_holds_each_part() -> None:
         replace(port, count=None), Expected("constraint", "max_length", None, ("is", 9)), None
     )
     assert refusal_differs(port, Expected("constraint", "max_length", None, ("absent",)), None)
-    assert (
-        refusal_differs(
-            port, Expected("constraint", "max_length", None, ("breaks", "max_length", 8)), None
-        )
-        is None
-    )
+    breaking = Expected("constraint", "max_length", None, ("breaks", "max_length", 8))
+    assert refusal_differs(port, breaking, None) is None
     assert refusal_differs(
         port, Expected("constraint", "max_length", None, ("breaks", "max_length", 9)), None
     )
-    assert refusal_differs(
-        replace(port, bound=None),
-        Expected("constraint", "max_length", None, ("is", 9), (8,), True),
-        None,
-    )
+    assert refusal_differs(replace(port, bound=None), exact, None)
     syntax = PortRefusal("syntax", "CHARACTER", index=3)
     assert refusal_differs(syntax, Expected("syntax", "CHARACTER", 3), None) is None
     assert refusal_differs(syntax, Expected("syntax", "CHARACTER", 2), None)
@@ -440,37 +978,23 @@ def test_refusal_differs_holds_each_part() -> None:
 
 # 4. A refusal holds nothing of the input.
 
-LEAKS = [
-    "leak-message",
-    "leak-args",
-    "leak-attribute",
-    "leak-property",
-    "leak-method",
-    "leak-note",
-    "leak-char",
-    "message-varies",
-]
-
-
-@pytest.mark.parametrize("name", LEAKS)
-def test_a_refusal_holds_nothing_of_the_input(name: str, tmp_path: Path) -> None:
-    with planted(name):
-        line = _line(tmp_path)
-    assert not line.ok, name
-    assert any("refusal" in d for ds in line.failed.values() for d in ds), line.text()
-
 
 def test_a_member_the_adapter_lists_for_no_refusal_fails(tmp_path: Path) -> None:
     fields = {k: v for k, v in adapter(tmp_path).refusal_fields.items() if k != "index"}
     line = _line(tmp_path, refusal_fields=fields)
-    assert any("lists for no refusal" in d for ds in line.failed.values() for d in ds)
+    _fails_by(line, "count-reads.r.1", "holds the member index, which the adapter lists for no")
     fields = {**adapter(tmp_path).refusal_fields, "reason": "figure"}
-    assert not _line(tmp_path, refusal_fields=fields).ok
+    _fails_by(_line(tmp_path, refusal_fields=fields), "count-reads.r.1", "holds reason of str")
+    fields = {**adapter(tmp_path).refusal_fields, "index": "words"}
+    _fails_by(
+        _line(tmp_path, refusal_fields=fields), "count-reads.r.1", "holds index of int, which is no"
+    )
 
 
 def test_a_figure_of_the_refusal_is_no_leak_of_the_text() -> None:
     """A text that is the figure the refusal carries is set aside by whole equality alone; a
-    string the options state, by a message the same for the text altered."""
+    string the options state, by a message the same for the text altered; a whole text is found
+    as written, and as its escapes write it."""
     given = Input((("123", "the whole text"),), frozenset(), "{}", frozenset({"123"}))
     assert not _words_faults("message", "bound 123", given, False)
     assert _words_faults("message", "bound 123", replace(given, figures=frozenset({"12"})), False)
@@ -481,12 +1005,31 @@ def test_a_figure_of_the_refusal_is_no_leak_of_the_text() -> None:
     assert _words_faults("message", "at \u00e9", lone, False)
     assert _words_faults("message", "at \\xe9", lone, False)
     assert not _words_faults("message", "at 1", lone, False)
+    escaped = Input((("1\\2x", "the whole text"),), frozenset(), "{}", frozenset())
+    assert _words_faults("message", repr("1\\2x"), escaped, False) == [
+        "message holds the whole text"
+    ]
 
 
-def test_a_write_s_refusal_holds_nothing_of_the_text_it_would_write(tmp_path: Path) -> None:
-    with planted("write-leak"):
-        line = _line(tmp_path)
-    assert "count-writes.w.3" in line.failed, line.text()
+def test_a_message_the_same_is_held_only_of_the_same_refusal(tmp_path: Path) -> None:
+    """The text altered past the index is asked again: where its refusal is the same and its
+    message is not, that is a fault; where its refusal is another, no message is compared."""
+    hub = _hub(tmp_path)
+    fa = hub.adapter.formats["count"]
+    case = next(c for c in hub.cases if c.id == "count-reads.r.1")
+    thrown = made_up.MadeSyntaxError("refused for CHARACTER at 1", "CHARACTER", 1)
+    port = PortRefusal("syntax", "CHARACTER", index=1)
+    source = Source((("1x", "the whole text"),))
+
+    def again(message: str, reason: str) -> Callable[[], Outcome]:
+        return lambda: Outcome(raised=made_up.MadeSyntaxError(message, reason, 1))
+
+    other = again("refused for EMPTY", "EMPTY")
+    assert leak_faults(hub, fa, case, "r", thrown, port, source, other) == []
+    varies = again("refused for CHARACTER at one", "CHARACTER")
+    assert leak_faults(hub, fa, case, "r", thrown, port, source, varies) == [
+        "r's refusal message changes with the text where the refusal does not"
+    ]
 
 
 def test_altered_text_moves_the_last_letter_past_the_index() -> None:
@@ -497,35 +1040,104 @@ def test_altered_text_moves_the_last_letter_past_the_index() -> None:
 
 
 def test_a_write_s_refusal_holds_nothing_of_the_value(tmp_path: Path) -> None:
-    with planted("leak-value"):
-        line = _line(tmp_path)
-    assert "words.v.2" in line.failed, line.text()
-    # The strings an adapter names as caller text alone are held, and the others noted.
+    """Every string of a value is held, and a key where ``value_texts`` names it; a string set
+    aside is of the class the adapter states, noted with its cases, and a fault where it states
+    no class or the string is not of it."""
     word = adapter(tmp_path).formats["word"]
-    narrowed = replace(word, value_texts=lambda case, fields: [])
+    keyed = _formats(tmp_path, "word", value_texts=lambda case, fields: [*fields, *fields.values()])
+    with planted("leak-key"):
+        assert _line(tmp_path).ok
+        _fails_by(_line(tmp_path, formats=keyed), "words.v.2", "message holds a string of the")
+    letters = ("a word of letters, which no caller gave", str.isalpha)
+    narrowed = _formats(tmp_path, "word", value_texts=lambda case, fields: [], aside=letters)
     with planted("leak-value"):
-        line = _line(tmp_path, formats={**adapter(tmp_path).formats, "word": narrowed})
-    assert "words.v.2" not in line.failed
-    assert any("set aside" in n and "Hidden" in n for n in line.notes)
-    wrong = replace(word, value_texts=lambda case, fields: ["not of the value"])
-    assert not _line(tmp_path, formats={**adapter(tmp_path).formats, "word": wrong}).ok
+        line = _line(tmp_path, formats=narrowed)
+    assert line.ok, line.text()
+    assert "set aside as no caller's text: 'Hidden', of words.v.2" in line.notes
+    assert "word: the strings of a value it sets aside are a word of letters, which" in "\n".join(
+        line.notes
+    )
+    unstated = _formats(tmp_path, "word", value_texts=lambda case, fields: [])
+    _fails_by(
+        _line(tmp_path, formats=unstated), "words.v.2", "sets aside 'Hidden', and the adapter"
+    )
+    digits = replace(word, value_texts=lambda case, fields: [], aside=("digits", str.isdigit))
+    line = _line(tmp_path, formats={**adapter(tmp_path).formats, "word": digits})
+    _fails_by(line, "words.v.2", "sets aside 'Hidden', which is not digits")
+    wrong = _formats(tmp_path, "word", value_texts=lambda case, fields: ["not of the value"])
+    _fails_by(_line(tmp_path, formats=wrong), "words.v.2", "no string or key of the value")
+
+
+def test_a_write_s_text_is_held_where_the_adapter_cannot_spell_it(tmp_path: Path) -> None:
+    """A refused write's refusal holds neither ``written`` nor the text the adapter spells: each
+    alone."""
+    unspelt = _formats(tmp_path, "count", spelling=None)
+    with planted("write-leak"):
+        line = _line(tmp_path, formats=unspelt)
+        spelt = _line(tmp_path)
+    _fails_by(line, "count-options.spelt.1", "CountFormat.write's refusal message holds the text")
+    assert "count-writes.w.3" not in line.failed
+    words = "CountFormat.write's refusal message holds the text the write would write"
+    _fails_by(spelt, "count-writes.w.3", words)
+
+
+def test_the_surroundings_of_a_range_are_held(tmp_path: Path) -> None:
+    """The surroundings of a range are such that a refusal that holds any part of them is found,
+    and a read from 0 or to the end is wrong; a form of a range with none on a side is a fault."""
+    for around, words in (
+        (("", "\u00b6"), "the adapter's around of count is empty on a side"),
+        (("a\u00a7", "\u00b6"), "the adapter's around of count holds a character of printable"),
+        (("\u00a7", "\u00a7"), "the adapter's around of count holds a character on both sides"),
+        (("\u00e9", "\u00b6"), "the adapter's around of count shares '\\xe9' with count-reads.r.4"),
+    ):
+        formats = _formats(tmp_path, "count", around=around)
+        _faults_by(_hub(tmp_path, formats=formats).faults, words, "around of count shares")
+    for octets, words in (
+        ((b"\xff", b""), "the adapter's around_octets of count is empty on a side"),
+        ((b"\xc3\xa9", b"\xfe"), "the adapter's around_octets of count may be UTF-8 at an edge"),
+        (
+            (b"\xa9\xff", b"\xfe\x41"),
+            "the adapter's around_octets of count holds an octet of ASCII",
+        ),
+        ((b"\xff", b"\xfe\xff"), "the adapter's around_octets of count holds an octet on both"),
+        (
+            (b"\xf0\x9f\x98\xff", b"\xfe"),
+            "around_octets of count shares a run with count-reads.r.5",
+        ),
+    ):
+        formats = _formats(tmp_path, "count", around_octets=octets)
+        _faults_by(_hub(tmp_path, formats=formats).faults, words)
+    hub = _hub(tmp_path)
+    fa = hub.adapter.formats["count"]
+    case = next(c for c in hub.cases if c.id == "count-reads.a.1")
+    ranged = next(g for g in givens(case, fa) if g.kind == "a range of a str")
+    assert form_fault(ranged, None, "12") is None
+    from_0 = replace(ranged, text="12\u00b6", pos=0, endpos=2)
+    assert form_fault(from_0, None, "12") == (
+        "the form a range of a str has no characters on a side of its range"
+    )
+    to_end = replace(ranged, text="\u00a712", pos=1, endpos=3)
+    assert form_fault(to_end, None, "12") == (
+        "the form a range of a str has no characters on a side of its range"
+    )
+    of_octets = next(g for g in givens(case, fa) if g.kind == "a range of bytes")
+    unbounded = replace(of_octets, text=b"12\xfe", pos=0, endpos=2)
+    assert form_fault(unbounded, None, "12") == (
+        "the form a range of bytes has no octets on a side of its range"
+    )
+    utf8 = replace(of_octets, text=b"\xc3\xa912\xfe", pos=2, endpos=4)
+    assert form_fault(utf8, None, "12") == (
+        "the form a range of bytes has octets about it that may be UTF-8 at an edge"
+    )
 
 
 # 5. A caller's refusal held to what the library hands it.
 
 
-@pytest.mark.parametrize(
-    "name", ["handed-copy", "handed-unclamped", "handed-fmt", "caller-ignored"]
-)
-def test_a_caller_refusal_is_held_to_what_it_was_handed(name: str, tmp_path: Path) -> None:
-    with planted(name):
-        assert not _line(tmp_path).ok, name
-
-
 def test_a_caller_refusal_raised_as_the_library_s_fails(tmp_path: Path) -> None:
     hub = _hub(tmp_path)
     hub.plant = Plant(caller_as_library=True)
-    assert not run(hub, figures=False).ok
+    _fails_by(run(hub, figures=False), "count-reads.r.1", "the library's refusal, and not the")
 
 
 def test_a_caller_refusal_has_each_method_of_its_protocol() -> None:
@@ -553,9 +1165,10 @@ def test_a_spelling_out_of_bounds_and_the_read_back(tmp_path: Path) -> None:
     assert spelling.broken == (("min_length", True),)
     assert lifted_options(hub, case, spelling) == {"allow_plus": True, "max_length": 5}
     with planted("write-no-length"):
-        assert "count-options.spelt.1" in _line(tmp_path).failed
+        line = _line(tmp_path)
+    _fails_by(line, "count-options.spelt.1", "CountFormat.write wrote '1234', expected constraint")
     hub.plant = Plant(drop=frozenset({"read back"}))
-    assert judge_case(hub, case)
+    assert "the shape asks read back, and the reader did not ask it" in judge_case(hub, case)
     hub.plant = Plant()
     # A max_length broken by its default is lifted to the ceiling, and past the ceiling nothing is
     # lifted.
@@ -581,7 +1194,7 @@ def test_the_read_back_is_held_as_a_value(tmp_path: Path) -> None:
         return Outcome(value=made_up.Count(13)) if tallied == "read back" else outcome
 
     hub.plant = Plant(answer=other)
-    assert any("read back as" in d for d in judge_case(hub, case))
+    assert "the text written was read back as {'n': 13}, and not {'n': 12}" in judge_case(hub, case)
 
 
 # 7. The hub's plants, which hub_tests.py runs over a port's suite; here, the faults of a file.
@@ -589,117 +1202,160 @@ def test_the_read_back_is_held_as_a_value(tmp_path: Path) -> None:
 
 def _faulted(root: Path, change: Callable[[Cases], None]) -> list[str]:
     hub = _hub(root, _cases(change))
-    return hub.faults + [f for family in hub.families for f in family.faults]
+    return hub.faults + [f"{family.name}: {f}" for family in hub.families for f in family.faults]
 
 
 @pytest.mark.parametrize(
-    ("change", "why"),
+    ("change", "words"),
     [
-        (lambda c: _case(c, "count-reads.a.1").update(extra=1), "a key the contract does not name"),
-        (lambda c: _case(c, "count-reads.a.1").pop("written"), "a key required missing"),
-        (lambda c: _case(c, "count-reads.a.1").update(octets="31"), "two subjects"),
+        (
+            lambda c: _case(c, "count-reads.a.1").update(extra=1),
+            "case count-reads.a.1: it holds keys the contract does not name, ['extra']",
+        ),
+        (
+            lambda c: _case(c, "count-reads.a.1").pop("written"),
+            "case count-reads.a.1: a text holds ['accepted']",
+        ),
+        (
+            lambda c: _case(c, "count-reads.a.1").update(octets="31"),
+            "case count-reads.a.1: it holds ['input', 'octets']",
+        ),
         (
             lambda c: _case(c, "count-reads.a.1").update(refused={"reason": "EMPTY", "index": 0}),
-            "two answers",
+            "case count-reads.a.1: a text holds ['refused', 'accepted', 'written']",
         ),
-        (lambda c: _case(c, "count-reads.a.1").update(id="other.1"), "an id of another family"),
-        (lambda c: _case(c, "count-reads.a.2").update(id="count-reads.a.1"), "an id twice"),
+        (
+            lambda c: _case(c, "count-reads.a.1").update(id="other.1"),
+            "case other.1: the id 'other.1' is not of its family",
+        ),
+        (
+            lambda c: _case(c, "count-reads.a.2").update(id="count-reads.a.1"),
+            "the id count-reads.a.1 appears 2 times",
+        ),
         (
             lambda c: _case(c, "count-reads.a.1").update(accepted={"n": 1.5}),
-            "a number that is no integer",
+            "the number 1.5 is no integer",
         ),
         (
             lambda c: _case(c, "count-reads.a.1").update(accepted={"n": 2**53}),
-            "a number past 2^53 - 1",
+            "the number 9007199254740992 is past 2^53 - 1",
         ),
-        (lambda c: _case(c, "count-reads.a.1").update(accepted=None), "a null"),
+        (lambda c: _case(c, "count-reads.a.1").update(accepted=None), "a null, in the file"),
         (
             lambda c: _case(c, "count-reads.a.1").update(input="1\ud800"),
-            "a string with a lone surrogate",
+            "case count-reads.a.1: a string holds a lone surrogate, in input",
         ),
         (
             lambda c: _case(c, "count-reads.lone.1").update(input=[55, 56]),
-            "code points of no lone surrogate",
+            "case count-reads.lone.1: an array of code points holds no lone surrogate",
         ),
-        (lambda c: _case(c, "count-reads.octets.1").update(octets="31FF32"), "upper-case octets"),
-        (lambda c: _case(c, "count-reads.octets.1").update(octets="3132"), "octets that are UTF-8"),
-        (lambda c: _case(c, "count-reads.a.1").update(format="other"), "a format no listing has"),
+        (
+            lambda c: _case(c, "count-reads.octets.1").update(octets="31FF32"),
+            "case count-reads.octets.1: octets is no lower-case base16",
+        ),
+        (
+            lambda c: _case(c, "count-reads.octets.1").update(octets="3132"),
+            "case count-reads.octets.1: its octets are UTF-8",
+        ),
+        (
+            lambda c: _case(c, "count-reads.a.1").update(format="other"),
+            "case count-reads.a.1: the format 'other' is none the README lists",
+        ),
         (
             lambda c: _case(c, "count-reads.a.1").update(options={"other": 1}),
-            "an option no listing has",
+            "case count-reads.a.1: the format takes no option 'other'",
         ),
         (
             lambda c: _case(c, "count-reads.r.1").update(refused={"reason": "OTHER", "index": 1}),
-            "a reason no listing has",
+            "case count-reads.r.1: the format has no reason 'OTHER'",
         ),
         (
             lambda c: _case(c, "count-reads.r.1").update(refused={"reason": "CHARACTER"}),
-            "a reason of an index without one",
+            "case count-reads.r.1: its index is missing, or its reason names no position",
         ),
         (
             lambda c: _case(c, "count-reads.r.1").update(
                 refused={"reason": "CHARACTER", "index": 9}
             ),
-            "an index past the text",
+            "case count-reads.r.1: its index is past the end of its text",
         ),
         (
             lambda c: _case(c, "count-reads.r.1").update(
                 refused={"reason": "NEGATIVE", "index": 0}
             ),
-            "a writer's reason beside input",
+            "case count-reads.r.1: the writer's reason NEGATIVE is no reason of a read",
         ),
         (
             lambda c: _case(c, "count-options.max.1").update(
                 refused={"constraint": "max", "count": 2}
             ),
-            "a count beside no length",
+            "case count-options.max.1: a refusal for max holds ['constraint', 'count']",
         ),
         (
             lambda c: _case(c, "count-options.long.1").update(refused={"constraint": "max_length"}),
-            "a length without a count",
+            "case count-options.long.1: a refusal for max_length holds ['constraint']",
         ),
         (
-            lambda c: _case(c, "count-options.max.1").update(options=None),
-            "a constraint not in force",
+            lambda c: _case(c, "count-options.max.1").pop("options"),
+            "case count-options.max.1: max is not in force",
         ),
         (
             lambda c: _case(c, "count-reads.a.1").update(options={"max_length": 65}),
-            "a max_length past its ceiling beside a subject",
+            "case count-reads.a.1: a max_length of 65, past its ceiling of 64",
         ),
         (
             lambda c: _case(c, "count-options.bad.1").update(
                 refused={"options": True, "reason": "X"}
             ),
-            "a refusal of options holding more",
+            "case count-options.bad.1: a refusal of options holds ['reason', 'options']",
         ),
         (
             lambda c: _case(c, "count-writes.w.1").update(value={"n": 5}, accepted={"n": 5}),
-            "a value beside accepted",
+            "case count-writes.w.1: a value holds ['accepted', 'written']",
         ),
         (
             lambda c: _case(c, "digit-names.n.1").update(input="1"),
-            "a text of a format that reads none",
+            "case digit-names.n.1: a format that reads no text holds a text that is not empty",
         ),
-        (lambda c: c["words"].clear(), "a family the README counts otherwise"),
     ],
 )
 def test_the_suite_s_faults_are_found(
-    change: Callable[[Cases], None], why: str, tmp_path: Path
+    change: Callable[[Cases], None], words: str, tmp_path: Path
 ) -> None:
-    assert _faulted(tmp_path, change), why
+    _faults_by(_faulted(tmp_path, change), words)
+
+
+def test_a_family_of_the_readme_with_no_file_is_a_fault(tmp_path: Path) -> None:
+    write_hub(tmp_path)
+    (tmp_path / "conformance" / "cases" / "words.json").unlink()
+    _faults_by(
+        open_hub(adapter(tmp_path), tmp_path).faults,
+        "the README's family words has no file",
+        "the listing gives word ",
+        "the capability words marks 0 cases",
+        "the capability write_reasons marks",
+    )
+    write_hub(tmp_path)
+    (tmp_path / "conformance" / "cases" / "more.json").write_text(
+        file_text("more", "More.", []), encoding="ascii"
+    )
+    _faults_by(
+        open_hub(adapter(tmp_path), tmp_path).faults,
+        "the file more.json is no family of the README's table",
+    )
 
 
 @pytest.mark.parametrize(
-    ("plant", "why"),
+    ("plant", "words"),
     [
-        (lambda t: t.replace('"id": ', '"id":  ', 1), "a second space"),
+        (lambda t: t.replace('"id": ', '"id":  ', 1), "its layout departs from the contract's"),
         (
             lambda t: t.replace(
                 '{"id": "count-reads.a.1", "format": "count"',
                 '{"format": "count", "id": "count-reads.a.1"',
                 1,
             ),
-            "keys out of order",
+            "its layout departs from the contract's at line 2",
         ),
         (
             lambda t: t.replace(
@@ -707,48 +1363,50 @@ def test_the_suite_s_faults_are_found(
                 '"about": "The made-up count-reads\u00e9."',
                 1,
             ),
-            "a byte beyond ASCII",
+            "a byte is neither printable ASCII nor a line feed",
         ),
-        (lambda t: "\ufeff" + t, "a byte order mark"),
-        (lambda t: t.replace("]}\n", "]}"), "no last line feed"),
+        (lambda t: "\ufeff" + t, "a byte is neither printable ASCII nor a line feed"),
+        (lambda t: t.replace("]}\n", "]}"), "its layout departs from the contract's"),
         (
             lambda t: t.replace(
                 '{"id": "count-reads.a.1"', '{"id": "count-reads.a.1", "id": "count-reads.a.1"', 1
             ),
-            "a key twice",
+            "an object holds a key twice",
         ),
-        (lambda t: t.replace('"n": 12}', '"n": NaN}', 1), "a constant of no JSON"),
+        (lambda t: t.replace('"n": 12}', '"n": NaN}', 1), "NaN"),
         (
             lambda t: t.replace('"family": "count-reads"', '"family": "other"', 1),
-            "a family not the file's",
+            "the family is 'other', not count-reads",
         ),
         (
             lambda t: t.replace('"about": "The made-up count-reads."', '"about": "no sentence"', 1),
-            "an about that is no sentence",
+            "about is no sentence",
         ),
     ],
 )
 def test_the_layout_of_a_file_is_held(
-    plant: Callable[[str], str], why: str, tmp_path: Path
+    plant: Callable[[str], str], words: str, tmp_path: Path
 ) -> None:
     write_hub(tmp_path)
     path = tmp_path / "conformance" / "cases" / "count-reads.json"
     path.write_bytes(plant(path.read_text(encoding="ascii")).encode("utf-8"))
     hub = open_hub(adapter(tmp_path), tmp_path)
-    assert any(f for family in hub.families for f in family.faults), why
+    _faults_by([f for family in hub.families for f in family.faults], words)
 
 
 def test_the_directory_is_held(tmp_path: Path) -> None:
     write_hub(tmp_path)
     cases = tmp_path / "conformance" / "cases"
     (cases / "link.json").symlink_to(cases / "words.json")
-    assert any("no regular file" in f for f in open_hub(adapter(tmp_path), tmp_path).faults)
+    assert any(
+        "link.json is no regular file" in f for f in open_hub(adapter(tmp_path), tmp_path).faults
+    )
     for path in cases.glob("*.json"):
         path.unlink()
-    assert any("no file" in f for f in open_hub(adapter(tmp_path), tmp_path).faults)
+    assert "the suite has no file" in open_hub(adapter(tmp_path), tmp_path).faults
     empty: Cases = {name: [] for name in CASES}
     hub = _hub(tmp_path / "empty", empty)
-    assert any("no case" in f for f in hub.faults)
+    assert "the suite's files hold no case" in hub.faults
 
 
 def test_the_layout_is_the_contract_s() -> None:
@@ -768,16 +1426,24 @@ def test_the_layout_is_the_contract_s() -> None:
 
 
 def test_an_allowed_difference_is_held_both_ways(tmp_path: Path) -> None:
-    assert "count-reads.differs.1" in _line(tmp_path, differences={}).failed
+    _fails_by(
+        _line(tmp_path, differences={}),
+        "count-reads.differs.1",
+        "CountFormat.read(str) accepted, expected syntax CHARACTER at 1",
+    )
     wrong = {"count-reads.differs.1": Difference("made up", {"accepted": {"n": 8}, "written": "8"})}
-    assert "count-reads.differs.1" in _line(tmp_path, differences=wrong).failed
-    with planted("no-difference"):
-        line = _line(tmp_path)
-    assert any("as the hub does" in d for d in line.failed["count-reads.differs.1"])
+    _fails_by(
+        _line(tmp_path, differences=wrong),
+        "count-reads.differs.1",
+        "listed as a difference, and answers otherwise than stated",
+    )
     unknown = {
         "count-reads.none": Difference("made up", {"refused": {"reason": "EMPTY", "index": 0}})
     }
-    assert any("no such case" in f for f in _line(tmp_path, differences=unknown).faults)
+    _faults_by(
+        run(_hub(tmp_path, differences=unknown), figures=False).faults,
+        "the adapter lists count-reads.none as a difference, and the suite has no such case",
+    )
 
 
 # 9. Octets: each form held to be what it says.
@@ -788,16 +1454,7 @@ def test_each_form_of_octets_is_asked_and_held(tmp_path: Path) -> None:
     fa = hub.adapter.formats["count"]
     case = next(c for c in hub.cases if c.id == "count-reads.octets.1")
     kinds = [g.kind for g in givens(case, fa)]
-    assert kinds == [
-        "bytes",
-        "bytearray",
-        "memoryview",
-        "a memoryview of a part",
-        "a bytes whose methods lie",
-        "a range of bytes",
-        "a range of a bytearray",
-        "a range of a memoryview",
-    ]
+    assert kinds == ["bytes", *_OCTET_FORMS[1:]]
     text = next(c for c in hub.cases if c.id == "count-reads.r.5")
     assert [g.kind for g in givens(text, fa)][:2] == ["str", "a range of a str"]
     assert len(givens(text, fa)) == 10
@@ -806,9 +1463,11 @@ def test_each_form_of_octets_is_asked_and_held(tmp_path: Path) -> None:
     for given in givens(case, fa):
         assert form_fault(given, case.octets, None) is None, given.kind
     wrong = replace(givens(case, fa)[1], text=b"\x31\xff\x32")
-    assert form_fault(wrong, case.octets, None)
+    assert form_fault(wrong, case.octets, None) == "the form bytearray is a bytes"
     plain = replace(givens(case, fa)[5], text=b"a" + (case.octets or b"") + b"b", pos=1, endpos=4)
-    assert form_fault(plain, case.octets, None)
+    assert form_fault(plain, case.octets, None) == (
+        "the form a range of bytes has octets about it that may be UTF-8 at an edge"
+    )
     lying = givens(case, fa)[4]
     assert form_fault(replace(lying, of=bytes), case.octets, None) == (
         "the form a bytes whose methods lie is a LyingBytes"
@@ -822,15 +1481,6 @@ def test_a_value_compared_holds_a_bool_apart_from_a_number() -> None:
     assert not same_json({"n": False}, {"n": 0})
     assert not same_json([1], [True])
     assert not same_json(1, 1.0)
-
-
-@pytest.mark.parametrize(
-    "name", ["keeps-view", "uses-methods", "ignores-pos", "past-end", "octet-index"]
-)
-def test_a_read_of_each_form_that_misreads_it_fails(name: str, tmp_path: Path) -> None:
-    with planted(name):
-        line = _line(tmp_path)
-    assert not line.ok, name
 
 
 def test_an_index_of_octets_is_mapped_to_a_code_point_or_faulted() -> None:
@@ -850,17 +1500,8 @@ def test_a_fault_of_the_library_fails_a_case_by_name(tmp_path: Path) -> None:
     the case it is of, and the run ends."""
     with planted("index-far"):
         line = _line(tmp_path)
-    assert "count-reads.r.1" in line.failed
+    _fails_by(line, "count-reads.r.1", "an index at no place")
     assert line.run == line.cases
-
-
-# 10. A library that is no set of formats.
-
-
-@pytest.mark.parametrize("name", ["name", "unnamed-mutable", "why-index", "why-mutable"])
-def test_a_format_of_no_text_and_a_refusal_as_data(name: str, tmp_path: Path) -> None:
-    with planted(name):
-        assert not _line(tmp_path).ok, name
 
 
 # The contract's other proofs.
@@ -870,34 +1511,31 @@ def test_the_names_are_held_to_the_surface_both_ways(tmp_path: Path) -> None:
     hub = _hub(tmp_path)
     line = run(hub, figures=False)
     assert not export_faults(hub, line)
+
+    def faults(**changes: Any) -> list[str]:
+        return export_faults(replace(hub, adapter=replace(hub.adapter, **changes)), line)
+
     fewer = {k: v for k, v in hub.adapter.set_aside.items() if k != "Word"}
-    assert any(
-        "Word" in f
-        for f in export_faults(replace(hub, adapter=replace(hub.adapter, set_aside=fewer)), line)
-    )
+    _faults_by(faults(set_aside=fewer), "the export Word is neither asked nor set aside")
     more = {**hub.adapter.set_aside, "Absent": "made up"}
-    assert any(
-        "Absent" in f
-        for f in export_faults(replace(hub, adapter=replace(hub.adapter, set_aside=more)), line)
-    )
+    _faults_by(faults(set_aside=more), "the adapter sets aside Absent, which the package does not")
+    asked = {**hub.adapter.set_aside, "CountFormat": "made up"}
+    _faults_by(faults(set_aside=asked), "the adapter sets aside CountFormat, which the reader asks")
     count = hub.adapter.formats["count"]
     less = replace(count, unasked={k: v for k, v in count.unasked.items() if k != "STANDARD"})
-    formats = {**hub.adapter.formats, "count": less}
-    assert any(
-        "STANDARD" in f
-        for f in export_faults(replace(hub, adapter=replace(hub.adapter, formats=formats)), line)
+    _faults_by(
+        faults(formats={**hub.adapter.formats, "count": less}),
+        "the member count.STANDARD is neither asked nor named unasked",
     )
     extra = replace(count, unasked={**count.unasked, "absent": "made up"})
-    formats = {**hub.adapter.formats, "count": extra}
-    assert any(
-        "absent" in f
-        for f in export_faults(replace(hub, adapter=replace(hub.adapter, formats=formats)), line)
+    _faults_by(
+        faults(formats={**hub.adapter.formats, "count": extra}),
+        "the adapter names count.absent, which the format has not",
     )
-    asked = replace(count, unasked={**count.unasked, "read": "made up"})
-    formats = {**hub.adapter.formats, "count": asked}
-    assert any(
-        "asks it" in f
-        for f in export_faults(replace(hub, adapter=replace(hub.adapter, formats=formats)), line)
+    named = replace(count, unasked={**count.unasked, "read": "made up"})
+    _faults_by(
+        faults(formats={**hub.adapter.formats, "count": named}),
+        "the adapter names count.read unasked, and asks it",
     )
 
 
@@ -906,7 +1544,10 @@ def test_a_declaration_skips_exactly_its_cases_and_one_of_no_case_fails(tmp_path
     assert line.skipped == {"octets": 2}
     assert line.ok
     assert line.run == line.cases - 2
-    assert not _line(tmp_path, declared={"absent": "made up"}).ok
+    _faults_by(
+        _line(tmp_path, declared={"absent": "made up"}).faults,
+        "the port declares absent, which marks no case of the suite",
+    )
     with planted("write-kind"):
         assert _line(tmp_path, declared={"write_reasons": "made up"}).ok
     with planted("count-wrong"):
@@ -962,7 +1603,8 @@ def test_the_readme_reader_reads_the_made_up_readme() -> None:
     assert read.lengths[0].default == 8
     assert read.lengths[0].ceiling == 64
     assert read.capabilities["octets"] == 2
-    assert read.total == 37
+    assert read.total == 39
     assert read.tabled["format"] == {"count", "word", "digit-name"}
+    assert "The names of digits" in read.sections
     assert isinstance(read_readme(None), list)
     assert PIN == made_up.PIN

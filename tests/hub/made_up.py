@@ -30,6 +30,9 @@ DEFAULT_LENGTH = 8
 CEILING = 64
 _KEPT: list[Any] = []
 _SHOWN: list[str] = [""]
+_HIDDEN: dict[int, str] = {}
+_GIVEN: list[Any] = [None]
+_CAUSE: list[BaseException] = []
 
 
 @contextmanager
@@ -41,6 +44,8 @@ def planted(*names: str) -> Iterator[None]:
     finally:
         BUGS.difference_update(names)
         _KEPT.clear()
+        _HIDDEN.clear()
+        _CAUSE.clear()
 
 
 def bug(name: str) -> bool:
@@ -98,20 +103,28 @@ class MadeTextError(ValueError):
 
 
 class Leaky(MadeSyntaxError):
-    """A refusal that keeps the text in a member."""
+    """A refusal that shows the text through a member: an attribute, a property or a method of
+    no argument, each its own plant; it keeps the text where no member reads it."""
 
     def __init__(self, message: str, reason: str, index: int, text: str) -> None:
         super().__init__(message, reason, index)
         if bug("leak-attribute"):
             self.text = text
-        self._kept = text
+        _HIDDEN[id(self)] = text
 
     @property
     def shown(self) -> str:
-        return self._kept if bug("leak-property") else ""
+        return _HIDDEN.get(id(self), "") if bug("leak-property") else ""
 
     def again(self) -> str:
-        return self._kept if bug("leak-method") else ""
+        return _HIDDEN.get(id(self), "") if bug("leak-method") else ""
+
+
+class Shown(MadeSyntaxError):
+    """A refusal whose ``repr`` alone holds the text."""
+
+    def __repr__(self) -> str:
+        return f"Shown({_HIDDEN.get(id(self), '')!r})"
 
 
 @dataclass(frozen=True)
@@ -193,9 +206,18 @@ def _syntax_error(text: Any, reason: str, index: int) -> Exception:
         message += f" ({sum(map(ord, shown)) % 7})"
     if bug("leak-attribute") or bug("leak-property") or bug("leak-method"):
         return Leaky(message, reason, index, shown)
+    if bug("leak-repr"):
+        error: MadeSyntaxError = Shown(message, reason, index)
+        _HIDDEN[id(error)] = shown
+        return error
     if bug("leak-args"):
-        error: MadeSyntaxError = MadeSyntaxError(message, reason, index)
+        error = MadeSyntaxError(message, reason, index)
         error.args = (*error.args, shown)
+        return error
+    held = _held_of(text)
+    if held is not None:
+        error = MadeSyntaxError(message, reason, index)
+        error.args = (*error.args, held)
         return error
     if bug("subclass"):
         return OtherSyntaxError(message, reason, index)
@@ -204,11 +226,33 @@ def _syntax_error(text: Any, reason: str, index: int) -> Exception:
     error = MadeSyntaxError(message, reason, index)
     if bug("leak-note"):
         error.add_note(shown)
+    if bug("leak-name"):
+        error.label = shown  # type: ignore[attr-defined]
+    if bug("leak-bound"):
+        error.ceiling = (shown,)  # type: ignore[attr-defined]
+    if bug("leak-octets") and not isinstance(text, str):
+        error.add_note(shown)
     return error
+
+
+def _held_of(text: Any) -> Any:
+    """What a refusal planted to hold the caller's object, or a part of it, holds in its args:
+    the object itself, a view of its octets, its octets or its code points as integers."""
+    if bug("leak-object") and not isinstance(text, str):
+        return {"given": [text]}
+    if bug("leak-memoryview") and not isinstance(text, str):
+        return memoryview(bytes(memoryview(text)))
+    if bug("leak-ints") and not isinstance(text, str):
+        return tuple(bytes(memoryview(text)))
+    if bug("leak-code-points") and isinstance(text, str):
+        return [ord(c) for c in text]
+    return None
 
 
 def _raise(error: Exception) -> None:
     """Raises a refusal, outside any except block, with no cause, but where a bug says."""
+    if bug("cause-caller") and _CAUSE and not isinstance(error, type(_CAUSE[0])):
+        raise error from _CAUSE[0]
     if bug("cause-host"):
         raise error from KeyError("host")
     if bug("cause-library"):
@@ -233,13 +277,25 @@ class _Read:
 
     def syntax(self, reason: str, index: int) -> Exception:
         if self.refusal is None or bug("caller-ignored"):
-            return _syntax_error(self.text, reason, index)
+            error = _syntax_error(self.text, reason, index)
+            if bug("leak-standard") and self.fmt is type(self.fmt).STANDARD:
+                error.add_note(_SHOWN[0])
+            if bug("leak-surroundings") and isinstance(self.text, str) and self.pos > 0:
+                error.add_note("before: " + self.text[max(0, self.pos - 4) : self.pos])
+            return error
         given = self.text
         if bug("handed-copy"):
             given = bytes(memoryview(given)) if not isinstance(given, str) else "".join(list(given))
         pos, endpos = (0, sys.maxsize) if bug("handed-unclamped") else (self.pos, self.endpos)
         fmt = type(self.fmt).STANDARD if bug("handed-fmt") else self.fmt
-        return self.refusal.syntax(given, pos, endpos, fmt, reason, index)  # type: ignore[no-any-return]
+        if bug("hand-no-text"):
+            return self.refusal.syntax(pos, endpos, fmt, reason, index)  # type: ignore[no-any-return]
+        if bug("hand-no-range"):
+            return self.refusal.syntax(given, fmt, reason, index)  # type: ignore[no-any-return]
+        made = self.refusal.syntax(given, pos, endpos, fmt, reason, index)
+        if bug("cause-caller"):
+            _CAUSE[:] = [made]
+        return made  # type: ignore[no-any-return]
 
     def length(self, constraint: str, count: int, bound: int) -> Exception:
         if bug("count-missing"):
@@ -358,7 +414,8 @@ class CountFormat:
                 raise TypeError(f"{name} must be an int")
         longest = DEFAULT_LENGTH if max_length is None else max_length
         shortest = 0 if min_length is None else min_length
-        if not 1 <= longest <= CEILING or shortest < 0 or shortest > longest:
+        skips = bug("caller-skips-options") and read_refusal is not None
+        if not skips and (not 1 <= longest <= CEILING or shortest < 0 or shortest > longest):
             raise (MadeError if bug("options-class") else ValueError)("the lengths admit nothing")
         if max_digits is not None and max_digits < 1:
             raise ValueError("max_digits is below 1")
@@ -459,7 +516,14 @@ class CountFormat:
         self, text: str, made: Callable[[Any], Exception], fallback: Exception
     ) -> None:
         refusal = self._write_refusal
+        if bug("leak-value-object") and _GIVEN[0] is not None:
+            fallback.args = (*fallback.args, _GIVEN[0])
         _raise(fallback if refusal is None or bug("caller-ignored") else made(refusal))
+
+    @property
+    def _handed_fmt(self) -> Any:
+        """The format a write hands the caller's refusal: itself, or another where a bug says."""
+        return type(self).STANDARD if bug("handed-fmt-write") else self
 
     def _write(self, n: int, check: bool = False) -> str | None:
         if n < 0 or n > RANGE:
@@ -470,10 +534,13 @@ class CountFormat:
                 _raise(MadeSyntaxError(f"refused for {reason}", reason, 0))
             self._refuse_write(
                 "",
-                lambda r: r.unwritable(self, reason),
+                lambda r: r.unwritable(self._handed_fmt, reason),
                 MadeTextError(f"unwritable for {reason}", reason),
             )
-        text = str(n) + ("0" if bug("write-wrong") else "")
+        wrong = bug("write-wrong") or (
+            bug("caller-write-wrong") and self._write_refusal is not None
+        )
+        text = str(n) + ("0" if wrong else "")
         count = len(text)
         broken = (
             ("MAX_LENGTH", self.max_length)
@@ -489,7 +556,7 @@ class CountFormat:
             message = f"{name} of {bound}: {count}" + (f" {text}" if bug("write-leak") else "")
             self._refuse_write(
                 text,
-                lambda r: r.length(self, name, count, bound),
+                lambda r: r.length(self._handed_fmt, name, count, bound),
                 MadeConstraintError(message, name, bound, count),
             )
         if self.max_digits is not None and count > self.max_digits:
@@ -498,7 +565,11 @@ class CountFormat:
             index = self.max_digits
             self._refuse_write(
                 text,
-                lambda r: r.syntax(text, self, "CHARACTER", index),
+                lambda r: (
+                    r.syntax(text, "CHARACTER", index)
+                    if bug("hand-no-fmt")
+                    else r.syntax(text, self._handed_fmt, "CHARACTER", index)
+                ),
                 MadeSyntaxError(f"refused for CHARACTER at {index}", "CHARACTER", index),
             )
         if self.max is not None and n > self.max:
@@ -507,7 +578,7 @@ class CountFormat:
             bound_ = self.max
             self._refuse_write(
                 text,
-                lambda r: r.bound(text, self, "MAX", bound_),
+                lambda r: r.bound(text, self._handed_fmt, "MAX", bound_),
                 MadeConstraintError("MAX", "MAX"),
             )
         if bug("str-subclass"):
@@ -515,7 +586,11 @@ class CountFormat:
         return text
 
     def write(self, count: Count, /) -> str:
-        written = self._write(count.n)
+        _GIVEN[0] = count
+        try:
+            written = self._write(count.n)
+        finally:
+            _GIVEN[0] = None
         assert written is not None
         return written
 
@@ -535,15 +610,21 @@ class CountFormat:
             self._write_refusal.unwritable(self, "RANGE")
         return writable
 
-    def write_str(self, text: str, /) -> str:
-        scanned = self._scan(text, 0, sys.maxsize, self._write_text_refusal())
+    def write_str(self, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> str:
+        if bug("write-str-ignores-pos"):
+            pos = 0
+        scanned = self._scan(text, pos, endpos, self._write_text_refusal())
         if isinstance(scanned, Exception):
+            if bug("write-str-leak"):
+                scanned.add_note(text)
             _raise(scanned)
-        return text.strip("0") if bug("write-str-wrong") else text
+        _, start, end, _ = _given(text, pos, endpos)
+        part = text[start:end]
+        return part.strip("0") if bug("write-str-wrong") else part
 
-    def is_writable_str(self, text: str, /) -> bool:
+    def is_writable_str(self, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> bool:
         refusal = self._write_text_refusal() if bug("check-text-calls-refusal") else None
-        return not isinstance(self._scan(text, 0, sys.maxsize, refusal), Exception)
+        return not isinstance(self._scan(text, pos, endpos, refusal), Exception)
 
     def _write_text_refusal(self) -> Any:
         refusal = self._write_refusal
@@ -577,6 +658,33 @@ class _Str(str):
     """A subclass of ``str``, which no write answers."""
 
 
+class ReadRefusalNoText(Protocol):
+    """A protocol of a read's refusal that names no text, which ``hand-no-text`` calls."""
+
+    def syntax(
+        self, pos: int, endpos: int, fmt: CountFormat, reason: str, index: int, /
+    ) -> Exception: ...
+
+
+class ReadRefusalNoRange(Protocol):
+    """A protocol of a read's refusal that names no range, which ``hand-no-range`` calls."""
+
+    def syntax(self, text: Any, fmt: CountFormat, reason: str, index: int, /) -> Exception: ...
+
+
+class WriteRefusalNoFormat(Protocol):
+    """A protocol of a write's refusal whose ``syntax`` names no format, which ``hand-no-fmt``
+    calls."""
+
+    def syntax(self, text: str, reason: str, index: int, /) -> Exception: ...
+
+    def length(self, fmt: CountFormat, constraint: str, count: int, bound: int, /) -> Exception: ...
+
+    def bound(self, text: str, fmt: CountFormat, constraint: str, bound: int, /) -> Exception: ...
+
+    def unwritable(self, fmt: CountFormat, reason: str, /) -> Exception: ...
+
+
 CountFormat.STANDARD = CountFormat()
 
 
@@ -606,6 +714,10 @@ class WordFormat:
 
     def why(self, text: Any, /, pos: int = 0, endpos: int = sys.maxsize) -> WordRefusal | None:
         found = self._why(text, pos, endpos)
+        if bug("why-accepted") and found is None:
+            return WordRefusal("EMPTY", 0)
+        if bug("why-raises") and found is None:
+            raise MadeSyntaxError("refused for EMPTY at 0", "EMPTY", 0)
         if bug("why-index") and found is not None:
             return WordRefusal(found.reason, found.index + 1)
         if bug("why-mutable") and found is not None:
@@ -619,6 +731,7 @@ class WordFormat:
         why = self._why(word, 0, sys.maxsize)
         if why is not None:
             message = f"refused for {why.reason}" + (f": {word}" if bug("leak-value") else "")
+            message += " of a word" if bug("leak-key") else ""
             _raise(MadeSyntaxError(message, why.reason, why.index))
         return word
 
@@ -809,6 +922,21 @@ CASES: dict[str, list[dict[str, Any]]] = {
             "input": "123",
             "options": {"max_digits": 2},
             "refused": {"reason": "CHARACTER", "index": 2},
+        },
+        {
+            "id": "count-options.long.3",
+            "format": "count",
+            "input": "123456789",
+            "options": {"max_length": 9},
+            "accepted": {"n": 123456789},
+            "written": "123456789",
+        },
+        {
+            "id": "count-options.again.1",
+            "format": "count",
+            "input": "+42",
+            "options": {"allow_plus": True, "min_length": 3, "max": 41},
+            "refused": {"constraint": "max"},
         },
         {
             "id": "count-options.bad.1",
@@ -1004,6 +1132,10 @@ The contract, which this made-up hub does not restate.
 | `allow_plus` | `count` | a `+` |
 | `digit` | `digit-name` | a digit |
 
+## The names of digits
+
+A case of `digit-name` asks the name of the digit its option `digit` sets.
+
 ## The capabilities
 
 `words` is the hub's own: a case of the format `word` marks it.
@@ -1135,6 +1267,10 @@ COUNT_LISTING = Listing(
     writes=True,
     writes_value=True,
     text_constraints=frozenset({"min_length", "max_length"}),
+    writer_reasons=frozenset({"NEGATIVE", "RANGE"}),
+    writer_options=frozenset({"allow_plus"}),
+    limits=frozenset({"RANGE"}),
+    digit_bounds={"max_digits": "CHARACTER"},
 )
 
 
@@ -1165,7 +1301,7 @@ def count_format(**changes: Any) -> FormatAdapter:
             Write("write", lambda f, h: None if h is None else (h,), "is_writable"),
             Write("write_value", lambda f, h: (f["n"],), "is_writable_value"),
         ),
-        write_text=WriteText("write_str", "is_writable_str"),
+        write_text=WriteText("write_str", "is_writable_str", ranged=True),
         standard=("STANDARD", CountFormat.STANDARD),
         protocols=(CountFormat.ReadRefusal, CountFormat.WriteRefusal),
         handed=_handed,
@@ -1257,7 +1393,7 @@ def adapter(root: Path, **changes: Any) -> Adapter:
             "MadeError": "the base of the refusals",
         },
         refusal_classes={
-            "syntax": (MadeSyntaxError, Leaky),
+            "syntax": (MadeSyntaxError, Leaky, Shown),
             "constraint": (MadeConstraintError,),
             "limit": (MadeLimitError,),
             "unwritable": (MadeTextError,),
@@ -1272,7 +1408,8 @@ def adapter(root: Path, **changes: Any) -> Adapter:
             "limit": "name",
             "shown": "words",
             "again": "words",
-            "_kept": "words",
+            "label": "name",
+            "ceiling": "bound",
         },
         own={"words": lambda case: case.format == "word"},
         differences={
@@ -1282,5 +1419,11 @@ def adapter(root: Path, **changes: Any) -> Adapter:
         },
         untabled={},
         uncased={"word": {}},
+        sections={
+            "The formats": "its table of the formats, read for their names",
+            "The reasons": "its table of the reasons, read and held to the listing",
+            "The options": "its table of the options, read and held to the listing",
+            "The names of digits": {"digit_name": 2},
+        },
     )
     return Adapter(**{**made.__dict__, **changes})

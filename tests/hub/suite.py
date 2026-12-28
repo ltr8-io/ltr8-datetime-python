@@ -14,43 +14,67 @@ exact value, the constraints no write breaks and the capabilities. The adapter's
 format is held to the README's tables both ways (``readme_faults``), inside ``open_hub``, which
 every test of a suite goes through.
 
-What it holds, each with the test of ``test_reader.py`` that fails where the hold is turned off:
+What it holds, each with the test of ``test_reader.py`` that fails where the hold is turned off.
+Each plant of ``made_up.py`` is asserted by the hold that catches it, by name, and a plant caught
+by another hold fails (``test_each_plant_fails_by_the_hold_that_catches_it``):
 
 1. Every comparison, tally, builder and entry-point call has a planted wrong answer that fails it
-   (``test_each_answer_planted_wrong_fails``, ``test_each_entry_alone_wrong_fails``). The entry
-   points asked of a case are noted by the call the reader makes (``call_entry``), held to the set
-   the case's shape requires (``required``) both ways, and summed over the suite to the adapter's
-   exact figures (``test_an_entry_left_out_is_a_fault_of_the_reader``,
-   ``test_the_figures_of_a_run_are_held_exactly``).
+   (``test_the_planted_answers_are_each_a_fault_of_the_library``,
+   ``test_each_entry_alone_wrong_fails``). The entry points asked of a case are noted by the call
+   the reader makes (``call_entry``), each with the format it is asked of, held to the set the
+   case's shape requires (``required``) both ways
+   (``test_an_entry_left_out_is_a_fault_of_the_reader``), and summed over the suite to the
+   adapter's exact figures, which the made-up suite
+   states by hand and a count of its cases that shares no code with the reader confirms
+   (``test_the_figures_of_the_made_up_suite_are_counted_by_hand``). A run of some cases alone
+   holds no figure, no name of the package, no section's count and no difference.
 2. The README is read, not restated: its tables are read as the hub's ``ltr8cases.py`` reads them,
-   and the adapter's listing is held to them both ways, a name no table states and a name a table
-   states that no case of its format states, unless the adapter says why
-   (``test_the_readme_is_read_and_held_to_the_listing_both_ways``). The pin is a file ``PIN`` the
-   fetch writes beside the hub's ``conformance/``, held to the adapter's ``pin``
+   and the adapter's listing is held to each both ways, the writer's reasons and options, the
+   limits, the bounds of a run of digits and of exact value and the constraints no write breaks
+   among them (``test_each_plant_of_the_readme_is_a_fault_of_its_hold``,
+   ``test_the_listing_is_held_to_the_readme_both_ways``). Each section outside the contract that
+   the reader does not read by its heading is stated by the adapter, with the questions it asks of
+   it and their times, or why it asks none (``test_each_section_of_the_readme_is_read_or_stated``).
+   A README that is no UTF-8, and a file nested past what the reader reads, are faults naming the
+   file (``test_a_readme_that_is_no_utf8_and_a_file_nested_past_reading_are_faults``). The pin is
+   a file ``PIN`` the fetch writes beside the hub's ``conformance/``, held to the adapter's ``pin``
    (``test_a_checkout_at_another_commit_or_none_is_a_fault``).
 3. A refusal is held whole: its kind, by its class, which is one of the library's own named for
    that kind; its reason or constraint; its index, mapped from the port's unit to the case's; its
    count and bound where the contract gives them, and their absence where it does not; its
    ``__cause__`` (none, or a refusal of the library held as a refusal in turn) and its
-   ``__context__`` (none) (``test_a_refusal_is_held_whole``).
-4. A refusal holds nothing of the input, on a read and on a write: its message, ``repr``, ``args``,
-   every member found by reading the object and its classes short of the host's (fields, slots,
-   properties, constants, and methods of no argument, called), ``__notes__`` and its cause
-   (``test_a_refusal_holds_nothing_of_the_input``,
-   ``test_a_write_s_refusal_holds_nothing_of_the_value``,
-   ``test_a_write_s_refusal_holds_nothing_of_the_text_it_would_write``). See the limits below.
+   ``__context__`` (none) (``test_refusal_differs_holds_each_part``,
+   ``test_a_library_cause_is_held_as_a_refusal_in_turn``).
+4. A refusal holds nothing of the input, on a read and on a write. Every object reachable from it
+   is held (``held_objects``): its message, ``repr``, ``args``, ``__notes__``, its cause, and every
+   member found by reading the object and its classes short of the host's (fields, slots,
+   properties, constants, and methods of no argument, called), into tuples, lists, dicts, sets and
+   frozen data. None holds a run of three code points of the whole text the caller gave, its
+   surroundings in a range among them; octets of it or a run of three, as ``bytes``,
+   ``bytearray``, ``memoryview`` or ``array``; a sequence of integers that spells such a run, as
+   octets or as code points; or the caller's own object by identity: the text, the octets, the
+   value written and each part of it (``test_each_plant_fails_by_the_hold_that_catches_it``, its
+   ``leak-`` plants; ``test_a_write_s_refusal_holds_nothing_of_the_value``,
+   ``test_a_write_s_text_is_held_where_the_adapter_cannot_spell_it``). A string of a value that
+   ``value_texts`` sets aside is of the class ``aside`` states, and noted with its cases. The
+   surroundings of a range are such that a leak of them cannot hide: non-empty on each side, of no
+   printable ASCII, no character on both sides and none of a case; the octets ill-formed UTF-8 at
+   each edge (``test_the_surroundings_of_a_range_are_held``). See the limits below.
 5. A format made with the reader's own refusals is held to raise them, and each is held to what
-   the library handed it: the text by identity, the range clamped, and the format by identity, on
-   a read; the text or the format on a write
-   (``test_a_caller_refusal_is_held_to_what_it_was_handed``). A quiet read and a check call none
-   (``test_each_answer_planted_wrong_fails``).
+   the library handed it, as the contract's shape requires: on a read the text by identity, the
+   range and the format by identity; on a write the text and the format, but a length and a value
+   that cannot be written, which are handed the format alone. A method handed less fails
+   (``test_a_caller_refusal_handed_less_than_the_shape_fails``). A quiet read and a check call
+   none (``test_each_plant_fails_by_the_hold_that_catches_it``).
 6. A spelling out of bounds is asked as the contract amended a fifth time says: the write of the
    value read under the case's options refused for the bound ``written`` breaks; the format with
    each bound ``written`` breaks lifted (a ``max_length`` to its ceiling, any other the case sets
    left out) writes ``written``; and ``written`` is read back to the value read, held as a value
-   (``test_a_spelling_out_of_bounds_and_the_read_back``).
-7. The hub's three plants fail the reader, each copy carrying the pin, and so does a plant of each
-   table of the README (``hub_tests.py``, run by a port through its adapter).
+   (``test_a_spelling_out_of_bounds_and_the_read_back``, ``test_the_read_back_is_held_as_a_value``).
+7. Each plant of the hub's tool fails the reader alone, by the hold its note names, each copy
+   carrying the pin, and so does a plant of each table of the README; the figures of a port's
+   adapter are held to a count of the case files that asks no entry point (``hub_tests.py``, run
+   by a port through its adapter).
 8. An allowed difference is the adapter's data, the port's answer in the case's terms: the case is
    judged with it in place of what the case states, and a listed case that the port answers as the
    hub does fails, and so does one answered otherwise than stated
@@ -59,23 +83,25 @@ What it holds, each with the test of ``test_reader.py`` that fails where the hol
    ``memoryview`` of a part of a larger buffer, a subclass of ``bytes`` whose methods lie, and a
    range of each of the first three among octets that are no UTF-8 on both sides; each form is held
    to be what it says, and a ``bytearray`` is resized after every read
-   (``test_each_form_of_octets_is_asked_and_held``,
-   ``test_a_read_of_each_form_that_misreads_it_fails``). An index of octets is mapped to a code
-   point, and one inside a character or outside what was read is a fault
+   (``test_each_form_of_octets_is_asked_and_held``). An index of octets is mapped to a code point,
+   and one inside a character or outside what was read is a fault
    (``test_an_index_of_octets_is_mapped_to_a_code_point_or_faulted``).
 10. A library that is no set of formats fits: a format that reads no text, answered through the
     adapter's own question (``more``), and a refusal answered as data, held to its fields and to be
-    frozen (``test_a_format_of_no_text_and_a_refusal_as_data``).
+    frozen, and to raise nothing (``test_each_plant_fails_by_the_hold_that_catches_it``, its
+    ``why-`` and ``unnamed-`` plants).
 
 Each hold the contract's "A reader's own tests" lists is proved in ``test_reader.py``, by a test
-whose name says it.
+whose name says it. Every mutant of the holds tried against ``test_reader.py`` alone is killed: a
+hold turned off, each alone, fails a test of it. None was found equivalent.
 
 What the reader does not hold, its stated limits:
 
 - A string of the input is found in a refusal by substring alone, and only where it is of three
   code points or more; a character outside printable ASCII is found alone, and with its escape as
   ``ascii`` writes it. A shorter string, or one spelt another way (its octets in hexadecimal, its
-  characters reversed), is not found.
+  characters reversed), is not found. Octets are found as an object of octets or a sequence of
+  integers, and not spelt in a string.
 - A string of the input that is the decimal text of a figure the refusal carries as data (its
   bound, its count) or of a figure the README states for its limit or its length is not held: the
   message may write its bound. The string must equal that text whole.
@@ -83,14 +109,15 @@ What the reader does not hold, its stated limits:
   altered past its index (``altered_text``) is the same and its message is too; where no text can
   be altered, it is held.
 - The traceback is not read: its frames hold the caller's text as their locals, as every Python
-  exception's do, and the library's documents say so.
+  exception's do, and the library's documents say so. An object of the host (other than the data
+  named above) or an exception other than the cause is not walked into; the walk stops at a depth
+  of eight.
 - A method of a refusal that takes an argument is not called; the line of the run names it.
 - No Python port writes into a sink or into octets (the formats' shape: a write answers the ``str``
   it writes), so the contract's holds of a sink kept and of the end of a write into octets have no
   question to hold here: a write's answer is held to be a ``str`` and no subclass, and a refused
   write to answer nothing.
-- A write's refusal is not held to omit a key of the value the adapter's ``value_texts`` does not
-  name.
+- A key of a value is held only where the adapter's ``value_texts`` names it.
 """
 
 import inspect
@@ -271,6 +298,18 @@ NO_LIMIT = "No refusal of this library is a limit."
 NO_WRITER_REASON = "No format of this library has a writer's reason."
 NO_WRITER_OPTION = "No option of this library is a writer's."
 NO_CASE = "no case:"
+READ_HEADINGS = (
+    LIMITS_HEADING,
+    WRITER_REASONS_HEADING,
+    WRITER_OPTIONS_HEADING,
+    DIGIT_BOUNDS_HEADING,
+    EXACT_BOUNDS_HEADING,
+    UNBROKEN_HEADING,
+    CAPABILITIES_HEADING,
+    FAMILIES_HEADING,
+)
+"""The sections outside the contract the reader reads by their headings; the adapter states what
+it asks of each other section (``Adapter.sections``)."""
 _FIGURE = re.compile(r"([0-9]+(?:,[0-9]{3})*)(?: ([KM]iB))?")
 _UNITS = {None: 1, "KiB": 1024, "MiB": 1024 * 1024}
 _CAPABILITY_ROW = re.compile(r"^\| `([^`]+)` \| ([0-9,]+) \|")
@@ -361,6 +400,8 @@ class Readme:
     ]
     # Of each section outside the contract, every name it gives in backquotes.
     named: Mapping[str, frozenset[str]]
+    # The headings of the sections outside the contract, in their order.
+    sections: tuple[str, ...] = ()
 
 
 def figure(cell: str) -> int | None:
@@ -761,6 +802,7 @@ def read_readme(text: str | None) -> Readme | list[str]:
         tabled=tabled,
         of_formats=of_formats,
         named=named,
+        sections=tuple(h for h, _ in _sections_outside(lines) if h),
     )
 
 
@@ -980,6 +1022,16 @@ class Listing:
     # whether it answers only whether a text is of it.
     writes_by_text: bool = False
     answers_whether: bool = False
+    # What the README's tables of names give the format, as the adapter states it, each held to
+    # its table both ways: the writer's reasons and options, the limits, each bound of a run of
+    # digits with its reason, the bounds of a text's exact value, and the constraints no write
+    # breaks.
+    writer_reasons: frozenset[str] = frozenset()
+    writer_options: frozenset[str] = frozenset()
+    limits: frozenset[str] = frozenset()
+    digit_bounds: Mapping[str, str] = field(default_factory=dict)
+    exact_bounds: frozenset[str] = frozenset()
+    unbroken: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -1020,8 +1072,10 @@ class PortRefusal:
     bound: Any = None
     # Which of the reader's caller refusals made it; None where the library's did.
     caller: Literal["read", "write"] | None = None
-    # What the library handed the caller refusal, by the names of the protocol's parameters.
+    # What the library handed the caller refusal, by the names of the protocol's parameters, and
+    # the method of the protocol it called.
     handed: Mapping[str, Any] | None = None
+    method: str | None = None
 
 
 class Calls(list[tuple[Any, ...]]):
@@ -1114,9 +1168,12 @@ class FormatAdapter:
     value_read: str | None = None
     # The options of a read again, once each that names a constraint on the value is left out.
     read_again: Callable[[Options], Options] | None = None
-    # Characters about a text in a range, and octets about octets, which are no UTF-8.
-    around: tuple[str, str] = ("\U0001f600a", "b\U0001f600")
-    around_octets: tuple[bytes, bytes] = (b"\xc3\xa9\xff", b"\xfe\xc3\xa9")
+    # Characters about a text in a range, and octets about octets (``around_faults``): neither
+    # side empty, no character of printable ASCII, no character on both sides, and none of a case's
+    # input or options of the format; and of octets, no octet of ASCII, no octet on both sides, and
+    # at each edge an octet never found in UTF-8.
+    around: tuple[str, str] = ("\u00a7\U0001f40d", "\u00b6\U0001f980")
+    around_octets: tuple[bytes, bytes] = (b"\xc2\xa7\xff", b"\xfe\xe2\x80\xa0")
     ranged_case: Callable[[Case], bool] | None = None
     reads_octets: bool = True
     reads_strings: bool = True
@@ -1128,7 +1185,11 @@ class FormatAdapter:
     more: Callable[[Case], list[str]] | None = None
     more_required: Callable[[Case], list[str]] | None = None
     # The strings of a value written that are text a caller gave; every string of it by default.
+    # The others are set aside, each of the class ``aside`` states: what it is, and whether a
+    # string is of it. A string set aside that is not of it is a fault; and so is one set aside
+    # where ``aside`` states no class.
     value_texts: Callable[[Case, Json], list[str]] | None = None
+    aside: tuple[str, Callable[[str], bool]] | None = None
     # The text a write of the value would write where the library will not, as the adapter can
     # spell it, which a refused write's refusal must not hold.
     spelling: Callable[[Case, Json], str | None] | None = None
@@ -1182,6 +1243,10 @@ class Adapter:
     untabled: Mapping[str, str] = field(default_factory=dict)
     # Of each format, the reasons, constraints and limits no case of it states, each with why.
     uncased: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
+    # Each section of the README outside the contract that the reader does not read by its
+    # heading (``READ_HEADINGS``): the questions the adapter asks of it, each by the name the run
+    # tallies with the times the suite asks it, or why it asks a port nothing.
+    sections: Mapping[str, Mapping[str, int] | str] = field(default_factory=dict)
 
     @property
     def variable(self) -> str:
@@ -1316,7 +1381,13 @@ def open_hub(adapter: Adapter, root: Path | None = None, plant: Plant | None = N
             f"the checkout is at {pin.read_text(encoding='ascii').strip()}, not {adapter.pin}"
         )
     readme_path = cases_dir / "README.md"
-    text = readme_path.read_text(encoding="utf-8") if readme_path.is_file() else None
+    text = None
+    if readme_path.is_file():
+        try:
+            text = readme_path.read_bytes().decode("utf-8")
+        except UnicodeDecodeError as error:
+            faults.append(f"README.md: it is no UTF-8, at the octet {error.start}")
+            return Hub(adapter, where, None, [], faults, {}, plant or Plant())
     read = read_readme(text)
     if isinstance(read, list):
         faults += [f"README.md: {fault}" for fault in read]
@@ -1398,7 +1469,82 @@ def readme_faults(readme: Readme, adapter: Adapter, formats: Mapping[str, Format
     for name, fmt in formats.items():
         if "max_length" in fmt.listing.constraints and length_row(readme, name) is None:
             faults.append(f"its ceilings of max_length have no row of {name}")
+    faults += _tables_of_names_faults(readme, formats)
     faults += _tabled_faults(readme, adapter, formats)
+    faults += _sections_faults(readme, adapter)
+    return faults
+
+
+def _tables_of_names_faults(readme: Readme, formats: Mapping[str, Format]) -> list[str]:
+    """Each table of names the README states, held to what the adapter's listing states of each
+    format, both ways: a row the listing lacks, and a name the listing gives that no row does."""
+    faults: list[str] = []
+
+    def held(heading: str, what: str, tabled: set[str], listed: set[str], name: str) -> None:
+        for each in sorted(tabled - listed):
+            faults.append(
+                f"its table {heading} gives {name} the {what} {each},"
+                " which the adapter's listing does not state"
+            )
+        for each in sorted(listed - tabled):
+            faults.append(
+                f"the adapter's listing gives {name} the {what} {each},"
+                f" which no row of its table {heading} does"
+            )
+
+    for name, fmt in sorted(formats.items()):
+        listing = fmt.listing
+        for heading, what, rows, listed in (
+            (
+                WRITER_REASONS_HEADING,
+                "writer's reason",
+                readme.writer_reasons,
+                listing.writer_reasons,
+            ),
+            (
+                WRITER_OPTIONS_HEADING,
+                "writer's option",
+                readme.writer_options,
+                listing.writer_options,
+            ),
+            (
+                EXACT_BOUNDS_HEADING,
+                "bound of exact value",
+                readme.exact_bounds,
+                listing.exact_bounds,
+            ),
+            (UNBROKEN_HEADING, "constraint no write breaks", readme.unbroken, listing.unbroken),
+        ):
+            tabled = {row.name for row in rows if name in row.formats}
+            held(heading, what, tabled, set(listed), name)
+        limits = {row.refusal for row in readme.limits if name in row.reads}
+        held(LIMITS_HEADING, "limit", limits, set(listing.limits), name)
+        digits = {
+            f"{row.option} of {row.reason}" for row in readme.digit_bounds if name in row.formats
+        }
+        stated = {f"{option} of {reason}" for option, reason in listing.digit_bounds.items()}
+        held(DIGIT_BOUNDS_HEADING, "bound of a run of digits", digits, stated, name)
+    return faults
+
+
+def _sections_faults(readme: Readme, adapter: Adapter) -> list[str]:
+    """Each section outside the contract the reader does not read by its heading is one the
+    adapter states, with the questions it asks of it or why it asks none; and each it states is a
+    section of the README."""
+    faults: list[str] = []
+    own = [h for h in readme.sections if h not in READ_HEADINGS]
+    for heading in own:
+        if heading not in adapter.sections:
+            faults.append(
+                f"its section {heading} is neither read by the reader nor stated by the adapter"
+            )
+    for heading, stated in sorted(adapter.sections.items()):
+        if heading not in own:
+            faults.append(f"the adapter states the section {heading}, which the README has not")
+        elif isinstance(stated, str) and not stated:
+            faults.append(f"the adapter states the section {heading}, and not why it asks nothing")
+        elif not isinstance(stated, str) and not stated:
+            faults.append(f"the adapter states the section {heading} with no question")
     return faults
 
 
@@ -1535,6 +1681,9 @@ def _read_family(hub: Hub, path: Path) -> Family:
         _check(isinstance(document["cases"], list), "cases is no array")
     except (_Fault, ValueError) as fault:
         family.faults.append(str(fault))
+        return family
+    except RecursionError:
+        family.faults.append("its JSON is nested past what the reader reads")
         return family
     laid_out = file_text(document["family"], document["about"], document["cases"])
     text = data.decode("ascii")
@@ -1817,12 +1966,14 @@ def suite_faults(hub: Hub) -> list[str]:
         for key in ("reason", "constraint"):
             if key in refused:
                 stated.setdefault(case.format, set()).add(refused[key])
+    whole = not any(f.faults for f in hub.families)
     for name, fmt in hub.formats.items():
         uncased = hub.adapter.uncased.get(name, {})
         names = set(fmt.listing.reasons) | set(fmt.listing.constraints) | set(fmt.limits)
         names |= {r for r in fmt.writer_reasons if r not in readme.no_case}
         for each in sorted(names - stated.get(name, set())):
-            if each not in uncased:
+            # A case a file's fault keeps from the suite states nothing, and no fault follows.
+            if each not in uncased and whole:
                 faults.append(f"the listing gives {name} {each}, which no case of it states")
         for each in sorted(uncased):
             if each in stated.get(name, set()):
@@ -1831,6 +1982,7 @@ def suite_faults(hub: Hub) -> list[str]:
                 faults.append(
                     f"the adapter says why no case of {name} states {each}, no name of it"
                 )
+    faults += around_faults(hub)
     return faults
 
 
@@ -2086,7 +2238,7 @@ def port_refusal(
         if fa.handed is None:
             return None, ["the adapter reads no caller refusal"]
         port = fa.handed(thrown.side, thrown.method, thrown.handed)
-        return replace(port, caller=thrown.side, handed=thrown.handed), []
+        return replace(port, caller=thrown.side, handed=thrown.handed, method=thrown.method), []
     kinds = [k for k, classes in hub.adapter.refusal_classes.items() if type(thrown) in classes]
     if not kinds:
         return None, []
@@ -2136,18 +2288,17 @@ def refusal_differs(
         if port.caller is None:
             return "the library's refusal, and not the reader's caller refusal"
         return f"the reader's caller refusal of a {port.caller}, and not of a {caller}"
-    if handed is not None and port.handed is not None:
+    if handed is not None and port.caller is not None:
+        got = port.handed or {}
+        for key in required_handed(port.caller, port.method):
+            if key not in got:
+                return f"the caller refusal {port.method} was handed no {key}"
         for key, want in handed.items():
-            if key not in port.handed:
-                if key in ("text", "fmt") and key in _REQUIRED_HANDED.get(
-                    (caller or "", "text" in handed), ()
-                ):
-                    return f"the caller refusal was handed no {key}"
+            if key not in got:
                 continue
-            got = port.handed[key]
-            same = got is want if key in ("text", "fmt") else got == want
+            same = got[key] is want if key in ("text", "fmt") else got[key] == want
             if not same:
-                return f"the caller refusal was handed another {key}, {_answer_text(got)}"
+                return f"the caller refusal was handed another {key}, {_answer_text(got[key])}"
     if expected.index is None and port.index is not None:
         return "an index, where the refusal names no position"
     if type(expected.index) is int:
@@ -2175,12 +2326,21 @@ def refusal_differs(
     return None
 
 
-# The keys a caller refusal must be handed, by its side and whether it is of a text.
-_REQUIRED_HANDED: dict[tuple[str, bool], tuple[str, ...]] = {
-    ("read", True): ("text", "pos", "endpos", "fmt"),
-    ("write", True): ("fmt",),
-    ("write", False): ("fmt",),
-}
+UNTEXTED_WRITES = ("length", "unwritable")
+"""The methods of a write's caller refusal handed no text (the shape): a length is handed the
+format, the constraint, the count and the bound; a value that cannot be written, the format and
+the reason."""
+
+
+def required_handed(side: str, method: str | None) -> tuple[str, ...]:
+    """The keys a caller refusal must be handed, as the shape names them: of a read, the text, the
+    range and the format; of a write, the format, and the text but where ``method`` is handed none.
+    A write handed a range is held to it, and need not be handed one."""
+    if side == "read":
+        return ("text", "pos", "endpos", "fmt")
+    if method in UNTEXTED_WRITES:
+        return ("fmt",)
+    return ("text", "fmt")
 
 
 # ── a refusal holds nothing of the input ─────────────────────────────────────────────────────
@@ -2261,17 +2421,40 @@ def _holds_string(value: Any, seen: set[int] | None = None) -> bool:
 
 
 @dataclass(frozen=True)
+class Source:
+    """What the caller gave that a refusal must not hold: each text whole, with what it is (the
+    text a range is of among them, its surroundings with it); the octets the caller gave, whole and
+    the part read; and the caller's own objects, which it must not hold by identity."""
+
+    texts: tuple[tuple[str, str], ...]
+    octets: tuple[bytes, ...] = ()
+    objects: tuple[tuple[Any, str], ...] = ()
+
+
+@dataclass(frozen=True)
 class Input:
     """What a refusal must not hold: the characters outside printable ASCII of each text, each
-    whole text of three code points or more, and the figures it may write whole."""
+    whole text of three code points or more, and the figures it may write whole; each run of three
+    octets of what the caller gave, and of three code points of each text; and the caller's
+    objects."""
 
     wholes: tuple[tuple[str, str], ...]
     characters: frozenset[str]
     stated: str
     figures: frozenset[str]
+    runs: frozenset[bytes] = frozenset()
+    octets: frozenset[bytes] = frozenset()
+    code_points: frozenset[tuple[int, ...]] = frozenset()
+    objects: tuple[tuple[Any, str], ...] = ()
 
 
-def input_of(hub: Hub, case: Case, port: PortRefusal, texts: Sequence[tuple[str, str]]) -> Input:
+def _windows(sequence: Sequence[Any], size: int = 3) -> Iterator[Any]:
+    for at in range(len(sequence) - size + 1):
+        yield sequence[at : at + size]
+
+
+def input_of(hub: Hub, case: Case, port: PortRefusal, source: Source) -> Input:
+    texts = source.texts
     characters = {c for text, _ in texts for c in text if not 0x20 <= ord(c) <= 0x7E}
     stated = json_text(case.options or {}, None)
     figures: set[str] = set()
@@ -2288,11 +2471,17 @@ def input_of(hub: Hub, case: Case, port: PortRefusal, texts: Sequence[tuple[str,
             bound = length_bound(hub.readme, case.format, case.options, length)
             ceiling = length_ceiling(hub.readme, case.format, case.options)
             figures |= {str(f) for f in (bound, ceiling) if f is not None}
+    octets = {*source.octets, *(t.encode("utf-8", "surrogatepass") for t, _ in texts)}
+    wholes = [*texts, *((repr(o)[2:-1], "the octets the caller gave") for o in source.octets)]
     return Input(
-        tuple((t, as_) for t, as_ in texts if len(t) >= 3),
+        tuple((t, as_) for t, as_ in dict.fromkeys(wholes) if len(t) >= 3),
         frozenset(characters),
         stated,
         frozenset(figures),
+        frozenset(bytes(w) for o in octets for w in _windows(o)),
+        frozenset(o for o in octets if o),
+        frozenset(tuple(map(ord, w)) for t, _ in texts for w in _windows(t)),
+        source.objects,
     )
 
 
@@ -2313,6 +2502,114 @@ def _words_faults(what: str, words: str, given: Input, invariant: bool) -> list[
     return faults
 
 
+_SCALARS = (type(None), bool, int, float, complex)
+_DEPTH = 8
+
+
+def _is_host_object(value: Any) -> bool:
+    return (
+        inspect.ismodule(value)
+        or inspect.isclass(value)
+        or inspect.isroutine(value)
+        or isinstance(value, BaseException)
+    )
+
+
+def _parts_of(value: Any) -> Iterator[tuple[str, Any]]:
+    """What an object holds, by where: the items of a sequence or a set, the keys and values of a
+    mapping, the fields of a dataclass, and the attributes and slots of any other object."""
+    if isinstance(value, Mapping):
+        for at, (key, item) in enumerate(value.items()):
+            yield f"[key {at}]", key
+            yield f"[{key!a}]", item
+        return
+    if isinstance(value, (list, tuple)):
+        for at, item in enumerate(value):
+            yield f"[{at}]", item
+        return
+    if isinstance(value, (set, frozenset)):
+        for item in sorted(value, key=repr):
+            yield "[an item]", item
+        return
+    if isinstance(value, (str, bytes, bytearray, memoryview, *_SCALARS)) or _is_host_object(value):
+        return
+    names: list[str] = list(vars(value)) if hasattr(value, "__dict__") else []
+    for klass in type(value).__mro__:
+        slots = vars(klass).get("__slots__", ())
+        names += [slots] if isinstance(slots, str) else list(slots)
+    for name in dict.fromkeys(names):
+        if name.startswith("__") and name.endswith("__"):
+            continue
+        read = outcome_of(partial(getattr, value, name))
+        if read.ok:
+            yield f".{name}", read.value
+
+
+def held_objects(value: Any, where: str) -> Iterator[tuple[str, Any]]:
+    """Every object reachable from ``value``, by where it is held, each once, to a depth of
+    eight: into sequences, sets, mappings, dataclasses and other objects, short of the host's
+    modules, classes, functions and exceptions."""
+    seen: set[int] = set()
+    stack: list[tuple[str, Any, int]] = [(where, value, 0)]
+    while stack:
+        at, held, depth = stack.pop()
+        if id(held) in seen and not isinstance(held, _SCALARS):
+            continue
+        seen.add(id(held))
+        yield at, held
+        if depth < _DEPTH:
+            stack += [(at + part, item, depth + 1) for part, item in _parts_of(held)][::-1]
+
+
+def _octets_of(value: Any) -> bytes | None:
+    """The octets an object of octets holds: ``bytes``, a ``bytearray``, a ``memoryview`` or an
+    ``array``; None of any other."""
+    if isinstance(value, (bytes, bytearray)):
+        return bytes(value)
+    if isinstance(value, memoryview) or type(value).__name__ == "array":
+        try:
+            return bytes(memoryview(value).cast("B"))
+        except (TypeError, ValueError):
+            return None
+    return None
+
+
+def _object_faults(what: str, held: Any, given: Input, invariant: bool) -> list[str]:
+    """What one object a refusal holds holds of the input: the caller's own object, by identity;
+    octets that are, or hold a run of three of, what the caller gave; a sequence of integers that
+    spells such a run, as octets or as code points; and of a string, its words."""
+    faults: list[str] = []
+    small = isinstance(held, (str, bytes)) and len(held) < 3
+    if not isinstance(held, _SCALARS) and not small:
+        for mine, as_ in given.objects:
+            if held is mine:
+                faults.append(f"{what} is {as_} itself, the caller's own object")
+    if isinstance(held, str):
+        faults += _words_faults(what, held, given, invariant)
+        return faults
+    octets = _octets_of(held)
+    if octets is not None:
+        if octets in given.octets or any(bytes(w) in given.runs for w in _windows(octets)):
+            faults.append(f"{what} holds octets of the input, a {type(held).__name__}")
+        return faults
+    if isinstance(held, (list, tuple)) and len(held) >= 3 and all(type(n) is int for n in held):
+        if all(0 <= n <= 0xFF for n in held) and any(
+            bytes(w) in given.runs for w in _windows(held)
+        ):
+            faults.append(f"{what} holds a run of the input's octets as integers")
+        elif any(tuple(w) in given.code_points for w in _windows(held)):
+            faults.append(f"{what} holds a run of the input's code points as integers")
+    return faults
+
+
+def _held_faults(what: str, value: Any, given: Input, invariant: bool) -> list[str]:
+    """The faults of every object ``value`` holds, itself among them."""
+    out: list[str] = []
+    for at, held in held_objects(value, what):
+        out += _object_faults(at, held, given, invariant)
+    return list(dict.fromkeys(out))
+
+
 def leak_faults(
     hub: Hub,
     fa: FormatAdapter,
@@ -2320,15 +2617,17 @@ def leak_faults(
     name: str,
     thrown: BaseException,
     port: PortRefusal,
-    texts: Sequence[tuple[str, str]],
+    source: Source,
     again: Callable[[], Outcome | None] = lambda: None,
     causes: tuple[BaseException, ...] = (),
 ) -> list[str]:
-    """What the library's refusal holds of the input, each a fault: its message, ``repr``,
-    ``args``, ``__notes__`` and each member, of words that hold a character of the input outside
-    printable ASCII or a whole text of it; a member the adapter lists not, or of another kind; a
-    ``__context__``; a ``__cause__`` that is no refusal of the library, or that holds what this may
-    not; and a message that changes where the text is altered and the refusal is not."""
+    """What the library's refusal holds of the input, each a fault: its message and ``repr``, of
+    words that hold a character of the input outside printable ASCII or a whole text of it; and
+    every object its ``args``, ``__notes__`` and members hold (``held_objects``), of the caller's
+    own objects, octets or integers of the input, or words as the message's; a member the adapter
+    lists not, or of another kind; a ``__context__``; a ``__cause__`` that is no refusal of the
+    library, or that holds what this may not; and a message that changes where the text is
+    altered and the refusal is not."""
     faults: list[str] = []
 
     def said(what: str) -> None:
@@ -2351,16 +2650,15 @@ def leak_faults(
                 said("message changes with the text where the refusal does not")
             else:
                 invariant = True
-    given = input_of(hub, case, port, texts)
+    given = input_of(hub, case, port, source)
     for what, words in (("message", message), ("repr", repr(thrown))):
         for fault in _words_faults(what, words, given, invariant):
-            said(fault.removeprefix(f"{what} ") and fault)
+            said(fault)
     for at, held in enumerate(thrown.args):
-        for each in strings_of(held) if not isinstance(held, str) else [held]:
-            for fault in _words_faults(f"args[{at}]", each, given, invariant):
-                said(fault)
-    for note in getattr(thrown, "__notes__", ()) or ():
-        for fault in _words_faults("a note", str(note), given, invariant):
+        for fault in _held_faults(f"args[{at}]", held, given, invariant):
+            said(fault)
+    for at, note in enumerate(getattr(thrown, "__notes__", ()) or ()):
+        for fault in _held_faults(f"__notes__[{at}]", note, given, invariant):
             said(fault)
     names = _names_of(hub, case.format if not causes else None)
     for member, held in refusal_members(thrown):
@@ -2379,14 +2677,12 @@ def leak_faults(
             )
         ):
             said(f"holds {member}, which is no name the README lists")
-        elif kind == "words":
-            if isinstance(held, str):
-                for fault in _words_faults(member, held, given, invariant):
-                    said(fault)
-            else:
-                said(f"holds {member} of {type(held).__name__}, which is no words")
+        elif kind == "words" and not isinstance(held, str):
+            said(f"holds {member} of {type(held).__name__}, which is no words")
         elif kind == "bound" and _holds_string(held):
             said(f"holds {member}, a bound that holds a string")
+        for fault in _held_faults(member, held, given, invariant):
+            said(fault)
     if thrown.__context__ is not None:
         said("has a __context__: it was raised inside an except block")
     cause = thrown.__cause__
@@ -2416,11 +2712,11 @@ def leak_faults(
                 f"{name}'s cause",
                 cause,
                 cause_port,
-                texts,
+                source,
                 cause_again,
                 (*causes, thrown),
             )
-    return faults
+    return list(dict.fromkeys(faults))
 
 
 def _names_of(hub: Hub, format_name: str | None) -> set[str]:
@@ -2620,16 +2916,65 @@ def form_fault(given: Given, octets: bytes | None, text: str | None) -> str | No
         want = octets if octets is not None else (text or "").encode("utf-8")
         if part != want:
             return f"the form {given.kind} holds other octets"
-        if given.pos is not None and (
-            held[: given.pos].isascii() or held[given.endpos :].isascii()
-        ):
-            return f"the form {given.kind} has octets about it that may be UTF-8"
+        if given.pos is not None:
+            before, after = held[: given.pos], held[given.endpos :]
+            if not before or not after:
+                return f"the form {given.kind} has no octets on a side of its range"
+            if before[-1] not in NEVER_UTF8 or after[0] not in NEVER_UTF8:
+                return f"the form {given.kind} has octets about it that may be UTF-8 at an edge"
     else:
         whole = str(given.text)
         piece = whole if given.pos is None else whole[given.pos : given.endpos]
         if piece != text:
             return f"the form {given.kind} holds another text"
+        if given.pos is not None and (given.pos == 0 or given.endpos == len(whole)):
+            return f"the form {given.kind} has no characters on a side of its range"
     return None
+
+
+NEVER_UTF8 = frozenset({0xC0, 0xC1, *range(0xF5, 0x100)})
+"""The octets never found in UTF-8 (the Unicode Standard, table 3-7)."""
+
+
+def around_faults(hub: Hub) -> list[str]:
+    """The adapter's surroundings of a range, held so that a refusal that holds any of them is
+    found, and a read that strays into them is wrong: neither side empty; no character of
+    printable ASCII, and none on both sides; and none of a case's input or options of the format.
+    Of octets: no octet of ASCII, none on both sides, an octet never found in UTF-8 at each edge,
+    and no run of three of a case's octets."""
+    faults: list[str] = []
+    for name, fa in sorted(hub.adapter.formats.items()):
+        if not fa.listing.reads_text:
+            continue
+        before, after = fa.around
+        if not before or not after:
+            faults.append(f"the adapter's around of {name} is empty on a side")
+        if any(0x20 <= ord(c) <= 0x7E for c in before + after):
+            faults.append(f"the adapter's around of {name} holds a character of printable ASCII")
+        if set(before) & set(after):
+            faults.append(f"the adapter's around of {name} holds a character on both sides")
+        low, high = fa.around_octets
+        if fa.reads_octets:
+            if not low or not high:
+                faults.append(f"the adapter's around_octets of {name} is empty on a side")
+            elif low[-1] not in NEVER_UTF8 or high[0] not in NEVER_UTF8:
+                faults.append(f"the adapter's around_octets of {name} may be UTF-8 at an edge")
+            if any(o < 0x80 for o in low + high):
+                faults.append(f"the adapter's around_octets of {name} holds an octet of ASCII")
+            if set(low) & set(high):
+                faults.append(f"the adapter's around_octets of {name} holds an octet on both sides")
+        runs = {bytes(w) for side in (low, high) for w in _windows(side)}
+        for case in hub.cases:
+            if case.format != name:
+                continue
+            given = (case.input or "") + json_text(case.options or {}, None)
+            shared = sorted(set(given) & set(before + after))
+            if shared:
+                faults.append(f"the adapter's around of {name} shares {shared[0]!a} with {case.id}")
+            octets = case.octets or (case.input or "").encode("utf-8", "surrogatepass")
+            if fa.reads_octets and any(bytes(w) in runs for w in _windows(octets)):
+                faults.append(f"the adapter's around_octets of {name} shares a run with {case.id}")
+    return faults
 
 
 # ── judging a case ───────────────────────────────────────────────────────────────────────────
@@ -2667,9 +3012,14 @@ def asked_formats(
         out.append(f"{fa.factory} {described(made)}, and the case makes a format")
         return asked
     asked.append(Asked(fa.factory, made.value, False))
-    if standard and options is None and fa.standard is not None:
+    if (
+        standard
+        and options is None
+        and fa.standard is not None
+        and "standard" not in hub.plant.skip
+    ):
         asked.append(Asked(fa.standard[0], fa.standard[1], False))
-    if fa.protocols is None:
+    if fa.protocols is None or "callers" in hub.plant.skip:
         return asked
     caller = make(hub, fa, options, True)
     if caller.raised is not None:
@@ -2694,6 +3044,7 @@ def judge_read(
         return
     args = (given.text, *extra, given.pos, given.endpos) if ranged else (given.text, *extra)
     CALLED.clear()
+    TALLY.note(f"by {asked.name}")
     outcome = call_entry(hub, asked.fmt, entry.name, args, tallied)
     if entry.kind != "raising" and CALLED:
         out.append(f"{name} called the caller's refusal {CALLED[0]}, and it calls none")
@@ -2865,9 +3216,29 @@ def _refused_with(
         finally:
             TALLY.on = was
 
-    out += leak_faults(
-        hub, fa, case, name, thrown, port, [(given.as_given, "the whole text")], again
-    )
+    out += leak_faults(hub, fa, case, name, thrown, port, source_of(given), again)
+
+
+def source_of(given: Given) -> Source:
+    """What the caller gave a read: the case's text, and the whole object the range is of, its
+    surroundings with it; of octets, the octets whole and the part read; and the object itself,
+    and the buffer a view is of."""
+    texts = [(given.as_given, "the whole text")]
+    objects = [(given.text, "the object read")]
+    if given.octets:
+        whole = bytes(memoryview(given.text))
+        base = getattr(given.text, "obj", None) if isinstance(given.text, memoryview) else None
+        octets = [whole]
+        if base is not None:
+            octets.append(bytes(memoryview(base)))
+            objects.append((base, "the buffer read a part of"))
+        if given.pos is not None:
+            octets.append(whole[given.pos : given.endpos])
+        texts += [(o.decode("utf-8", "replace"), "the octets about the range") for o in octets]
+        return Source(tuple(dict.fromkeys(texts)), tuple(dict.fromkeys(octets)), tuple(objects))
+    if given.pos is not None:
+        texts.append((str(given.text), "the text about the range"))
+    return Source(tuple(texts), (), tuple(objects))
 
 
 # ── writes ───────────────────────────────────────────────────────────────────────────────────
@@ -2909,12 +3280,14 @@ def judge_writes(
                 continue
             name = f"{asked.name}.{entry.name}{suffix}"
             if entry.name not in hub.plant.drop:
+                TALLY.note(f"by {asked.name}")
                 outcome = call_entry(hub, asked.fmt, entry.name, args, f"{entry.name}{suffix}")
                 _judge_write(
-                    hub, fa, case, asked, name, outcome, fields, expected, verdict_alone, out
+                    hub, fa, case, asked, name, outcome, args, fields, expected, verdict_alone, out
                 )
             if entry.check is not None and entry.check not in hub.plant.drop:
                 CALLED.clear()
+                TALLY.note(f"by {asked.name}")
                 checked = call_entry(hub, asked.fmt, entry.check, args, f"{entry.check}{suffix}")
                 if CALLED:
                     out.append(f"{asked.name}.{entry.check}{suffix} called the caller's refusal")
@@ -2932,6 +3305,7 @@ def _judge_write(
     asked: Asked,
     name: str,
     outcome: Outcome,
+    args: tuple[Any, ...],
     fields: Json,
     expected: str | Expected,
     verdict_alone: bool,
@@ -2975,15 +3349,22 @@ def _judge_write(
     texts = strings_of(fields) if given is None else [t for t in dict.fromkeys(own) if t in given]
     if given is not None:
         for each in dict.fromkeys(strings_of(fields)):
-            if each not in given:
-                TALLY.note(f"set aside: {each}")
+            if each in given:
+                continue
+            TALLY.note(f"set aside: {each}")
+            if fa.aside is None:
+                out.append(f"{name}: sets aside {each!a}, and the adapter states no class of it")
+            elif not fa.aside[1](each):
+                out.append(f"{name}: sets aside {each!a}, which is not {fa.aside[0]}")
     wholes = [(t, "a string of the value") for t in texts]
     if case.written is not None:
         wholes.append((case.written, "the text written"))
     spelt = fa.spelling(case, fields) if fa.spelling is not None else None
     if spelt is not None:
         wholes.append((spelt, "the text the write would write"))
-    out += leak_faults(hub, fa, case, name, thrown, port, wholes)
+    objects = [(each, "a part of the value written") for each in args]
+    objects += [(each, "a part of the value written") for a in args for _, each in _parts_of(a)]
+    out += leak_faults(hub, fa, case, name, thrown, port, Source(tuple(wholes), (), tuple(objects)))
 
 
 def judge_write_text(
@@ -3013,11 +3394,13 @@ def judge_write_text(
             check_name = entry.check if not kind else f"{entry.check}({kind})"
         for each in asked:
             if entry.name not in hub.plant.drop:
+                TALLY.note(f"by {each.name}")
                 outcome = call_entry(hub, each.fmt, entry.name, args, tallied)
                 name = f"{each.name}.{tallied}"
                 out += _text_written(hub, fa, case, each, name, outcome, expected, args, start)
             if check_name is not None and entry.check not in hub.plant.drop:
                 CALLED.clear()
+                TALLY.note(f"by {each.name}")
                 checked = call_entry(hub, each.fmt, entry.check or "", args, check_name)
                 if CALLED:
                     out.append(f"{each.name}.{check_name} called the caller's refusal")
@@ -3060,7 +3443,11 @@ def _text_written(
     if differs is not None:
         out.append(_refused_text(name, port, differs, expected))
     if port.caller is None and "leaks" not in hub.plant.skip:
-        out += leak_faults(hub, fa, case, name, outcome.raised, port, [(text, "the whole text")])
+        texts = [(text, "the whole text")]
+        if len(args) == 3:
+            texts.append((args[0], "the text about the range"))
+        source = Source(tuple(texts), (), ((args[0], "the text written"),))
+        out += leak_faults(hub, fa, case, name, outcome.raised, port, source)
     return out
 
 
@@ -3366,13 +3753,15 @@ def judge_options_refused(hub: Hub, fa: FormatAdapter, case: Case, out: list[str
     class of a refusal of options, and no subclass."""
     if fa.factory in hub.plant.drop:
         return
-    for caller in (False, True) if fa.protocols is not None else (False,):
-        TALLY.note(fa.factory)
-        made = planted(hub, fa.factory, make(hub, fa, case.options, caller))
+    callers = fa.protocols is not None and "callers" not in hub.plant.skip
+    for caller in (False, True) if callers else (False,):
+        named = f"{fa.factory} with the reader's refusals" if caller else fa.factory
+        TALLY.note(named)
+        made = planted(hub, named, make(hub, fa, case.options, caller))
         if made.ok:
-            out.append(f"{fa.factory} made a format, expected a refusal of the options")
+            out.append(f"{named} made a format, expected a refusal of the options")
         elif type(made.raised) not in fa.options_refusal:
-            out.append(f"{fa.factory} {described(made)}, expected a refusal of the options")
+            out.append(f"{named} {described(made)}, expected a refusal of the options")
 
 
 def judge_one(hub: Hub, case: Case) -> list[str]:
@@ -3451,7 +3840,11 @@ def _required(hub: Hub, fa: FormatAdapter, case: Case) -> set[str]:
     out: set[str] = set()
     more = set(fa.more_required(case)) if fa.more_required is not None else set()
     if case.options_refused:
-        return {fa.factory} | more
+        callers = (
+            {f"{fa.factory} with the reader's refusals"} if fa.protocols is not None else set()
+        )
+        return {fa.factory} | callers | more
+    asked = _asked_names(fa, case.options)
 
     def writes(fields: Json, held: Any, suffix: str = "") -> set[str]:
         names: set[str] = set()
@@ -3466,7 +3859,8 @@ def _required(hub: Hub, fa: FormatAdapter, case: Case) -> set[str]:
 
     if case.value is not ABSENT:
         held = outcome_of(lambda: case.value if fa.value is None else fa.value(case.value))
-        return (writes(case.value, held.value) if held.ok else set()) | more
+        names = writes(case.value, held.value) if held.ok else set()
+        return names | (asked if _calls(names) else set()) | more
     if not fmt.listing.reads_text:
         return more
     for given in givens(case, fa):
@@ -3504,7 +3898,26 @@ def _required(hub: Hub, fa: FormatAdapter, case: Case) -> set[str]:
             out.add("read again, nothing read")
         else:
             out |= writes(_fields_of(fa, held_again), held_again, " again")
-    return out | more
+    return out | (asked if _calls(out) else set()) | more
+
+
+_STEPS = ("read back", "read again", "read again, nothing read", "written past the ceiling")
+
+
+def _calls(names: set[str]) -> bool:
+    """Whether names of the tally hold a call of an entry point of a format."""
+    return any(n not in _STEPS and not n.startswith("held by no write: ") for n in names)
+
+
+def _asked_names(fa: FormatAdapter, options: Options | None) -> set[str]:
+    """The formats a case's questions are asked of, by the names the tally gives them: the one
+    its options make, the standard where they set none, and the one of the reader's refusals."""
+    out = {f"by {fa.factory}"}
+    if options is None and fa.standard is not None:
+        out.add(f"by {fa.standard[0]}")
+    if fa.protocols is not None:
+        out.add(f"by {fa.factory} with the reader's refusals")
+    return out
 
 
 def _held_again(hub: Hub, fa: FormatAdapter, case: Case, text: Any) -> Any:
@@ -3586,6 +3999,8 @@ class Line:
     faults: list[str] = field(default_factory=list)
     asked: Counter[str] = field(default_factory=Counter)
     notes: list[str] = field(default_factory=list)
+    # Each string of a value set aside as no caller's text, with the cases that hold it.
+    aside: dict[str, list[str]] = field(default_factory=dict)
 
     @property
     def ok(self) -> bool:
@@ -3607,9 +4022,11 @@ class Line:
         return "\n".join(lines)
 
 
-def run(hub: Hub, figures: bool = True) -> Line:
+def run(hub: Hub, figures: bool = True, whole: bool = True) -> Line:
     """Judges every case of the hub that no declaration skips, and reports; ``figures`` holds the
-    run to the adapter's counts."""
+    run to the adapter's counts. A run of some of the cases alone (``whole`` false) holds nothing
+    that only every case could clear: the figures, the names of the package asked, the
+    differences listed and the questions of the README's own sections."""
     adapter = hub.adapter
     line = Line(adapter.pin)
     line.faults += hub.faults
@@ -3626,6 +4043,9 @@ def run(hub: Hub, figures: bool = True) -> Line:
                 continue
             line.run += 1
             differs = judged(hub, case)
+            for name in sorted(TALLY.case):
+                if name.startswith("set aside: "):
+                    line.aside.setdefault(name.removeprefix("set aside: "), []).append(case.id)
             if case.id in adapter.differences:
                 line.differences += 1
             if differs:
@@ -3633,15 +4053,34 @@ def run(hub: Hub, figures: bool = True) -> Line:
             else:
                 line.passed += 1
     line.asked = Counter({k: v for k, v in TALLY.run.items() if not k.startswith("set aside: ")})
-    for name in sorted(set(adapter.differences) - {c.id for c in hub.cases}):
-        line.faults.append(
-            f"the adapter lists {name} as a difference, and the suite has no such case"
-        )
-    if figures:
-        line.faults += figure_faults(adapter.counts, line)
-    line.faults += export_faults(hub, line)
+    # A case a fault of the README or of a file keeps from the suite is no difference missing.
+    if whole and hub.readme is not None and not any(f.faults for f in hub.families):
+        for name in sorted(set(adapter.differences) - {c.id for c in hub.cases}):
+            line.faults.append(
+                f"the adapter lists {name} as a difference, and the suite has no such case"
+            )
+        if figures:
+            line.faults += figure_faults(adapter.counts, line)
+            line.faults += section_faults(adapter, line)
+        line.faults += export_faults(hub, line)
     line.notes += notes(hub, line)
     return line
+
+
+def section_faults(adapter: Adapter, line: Line) -> list[str]:
+    """Where the questions the adapter states of a section of the README were asked other times
+    than it states."""
+    faults = []
+    for heading, stated in sorted(adapter.sections.items()):
+        if isinstance(stated, str):
+            continue
+        for name, times in sorted(stated.items()):
+            if line.asked.get(name, 0) != times:
+                faults.append(
+                    f"the run asked {name}, of the section {heading}, {line.asked.get(name, 0)}"
+                    f" times, and the adapter states {times}"
+                )
+    return faults
 
 
 def figure_faults(counts: Counts, line: Line) -> list[str]:
@@ -3731,11 +4170,17 @@ def notes(hub: Hub, line: Line) -> list[str]:
     if hub.readme is not None:
         for reason, why in sorted(hub.readme.no_case.items()):
             out.append(f"the writer's reason {reason} has no case: {why}")
-    aside = sorted(k.removeprefix("set aside: ") for k in TALLY.run if k.startswith("set aside: "))
-    if aside:
-        shown = ", ".join(map(ascii, aside[:40]))
-        more = f", and {len(aside) - 40} more" if len(aside) > 40 else ""
-        out.append(f"strings of a value set aside as no caller's text: {shown}{more}")
+    for fname, fa in sorted(adapter.formats.items()):
+        if fa.aside is not None:
+            out.append(f"{fname}: the strings of a value it sets aside are {fa.aside[0]}")
+    for each, ids in sorted(line.aside.items()):
+        out.append(f"set aside as no caller's text: {each!a}, of {', '.join(ids)}")
+    for heading, stated in sorted(adapter.sections.items()):
+        if isinstance(stated, str):
+            out.append(f"the section {heading} asks a port nothing: {stated}")
+        else:
+            asked = ", ".join(f"{n} {t} times" for n, t in sorted(stated.items()))
+            out.append(f"the section {heading} is asked through {asked}")
     for name, count in sorted(line.asked.items()):
         if name.startswith("held by no write: "):
             out.append(f"{count} values {name}")
