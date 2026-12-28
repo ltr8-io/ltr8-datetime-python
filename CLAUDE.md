@@ -173,36 +173,32 @@ broken.
   format, every one run and none skipped: the 511 of `octets` as a `bytearray`, the 1,481 of
   `epoch_seconds`, 368 of them of `max_digits`, the 117 of `write_options`, the 114 of
   `write_reasons`, 36 of them of `YEAR`, `MAGNITUDE`, `MONTHS_RANGE` or `FRACTION`, and the 178 of
-  `count`. The count of each file and each capability is asserted, and the capabilities, the
-  writer's reasons and options and the spellings out of bounds are held to the hub's README
-  (`test_conformance_suite.py::test_answers_every_case` and `::test_asks_every_case_there_is`).
-  Each is asked of every read of the format of no option and of one made with the case's options,
-  to the value, to the fields, to a span's count and of the text as given, of the read that answers
-  None, of the one that answers whether, of a range of a larger text, of the UTF-8 of a `str` as
-  octets, of the judgement of the value by the options through the write, and of every write
-  (`::test_asks_the_writer_of_every_accepted_case_and_every_value`). A case is never changed to fit
-  the port. The ten cases of a length, `fraction_digits` or `max_digits` below 0 are run, and each
-  is refused. A refusal for a length is compared exactly, its count and its bound, of a read and of
-  a write: a count or a bound planted one off in the library's own refusal fails the runner
-  (`::test_finds_a_wrong_count_and_a_wrong_bound_of_a_length_read_and_written`).
+  `count`. The suite's reader is `tests/hub/`, the same bytes in every Python port, and
+  `tests/hub_adapter.py` is this port's adapter of it, the one file that names the library. The
+  count of each file and each capability is asserted, and the capabilities, the README's tables,
+  its own sections and the spellings out of bounds are held to the adapter's listing both ways
+  (`test_hub_suite.py::test_the_suite_passes`). Each case is asked of every read of the format of
+  no option, of the standard format and of one made with the reader's caller refusals, in each form
+  of a text and of octets, of every write and every check, and each figure of the run is the
+  adapter's exactly, and held to a count of the case files
+  (`::test_the_figures_are_counted_from_the_cases`).
+  A case is never changed to fit the port. The ten cases of a length, `fraction_digits` or
+  `max_digits` below 0 are run, and each is refused. A refusal is compared exactly, its kind, its
+  reason or constraint, its index, its count and its bound, of a read and of a write, and holds
+  nothing of the caller's text, its surroundings in a range, or its octets.
 - **A suite that is not fetched, or is of another commit, fails** and never skips
-  (`::test_a_suite_that_is_not_fetched_fails` and
-  `::test_the_pin_is_one_commit_and_the_suite_is_that_commit`). A wrong answer in a copy of the
-  cases fails it, in each member a case can state and in the last case of each file
-  (`::test_finds_a_wrong_reason_and_a_wrong_index_of_each_reason_of_each_kind` and the tests after
-  it, and `::test_a_wrong_answer_in_a_copy_of_the_whole_suite_fails_each_file`). So does one planted
-  in the library: a refusal of another kind, a check of a write that answers the other way, and a
-  refused write that still answers a text (`::test_finds_a_refusal_of_another_kind` and the two
-  after it). Every comparison is made by `compare`, which alone keeps the tallies of what a case
-  asked: a judgement that leaves out an entry point that `required` states, or a count the case
-  states, fails the case, and an expected length with no bound is a fault of the runner
-  (`::test_a_judgement_that_compares_nothing_fails_every_case`,
-  `::test_a_judgement_that_leaves_out_an_entry_point_fails`,
-  `::test_a_length_expected_with_no_bound_is_a_fault_of_the_runner`).
-- **The suite's reader passes over nothing it does not know** (`test_suite_reader.py`).
-  `suite_reader.py` knows nothing of dates, so that another port can take it.
+  (`::test_a_checkout_at_another_commit_or_none_is_a_fault` and
+  `::test_the_environment_names_a_checkout_held_to_the_pin`). Each plant the hub's tool makes, and
+  each table of the README planted, fails the reader alone by the hold it names
+  (`::test_each_plant_of_the_hub_fails_by_its_hold`,
+  `::test_each_table_of_the_readme_is_held_both_ways`). So does an answer planted in the library:
+  each entry point answered wrong, or left out, fails the first case that asks it
+  (`::test_each_entry_planted_wrong_fails`, `::test_each_entry_left_out_fails`).
+- **The suite's reader passes over nothing it does not know**: `tests/hub/test_reader.py` runs it
+  over a made-up library and hub (`tests/hub/made_up.py`), each of whose plants fails by the hold
+  that catches it. The reader knows nothing of dates, so that another port can take it.
 - **No test is skipped**: a skip would pass where the suite is not fetched (`tests/conftest.py`,
-  `test_conformance_suite.py::test_no_test_skips_and_one_that_does_fails`).
+  `tests/hub/test_reader.py::test_no_test_is_skipped`).
 - **The library agrees with a second reading** that shares no code with it, made of one pattern for
   each format and the arithmetic of `Fraction`, over every text of a small alphabet and over
   random mutations of valid texts (`test_differential.py`).

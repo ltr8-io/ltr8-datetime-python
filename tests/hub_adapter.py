@@ -153,19 +153,29 @@ def _listing(
     )
 
 
+_Z_WRITTEN = frozenset({"z_reading"})
+_FRACTION = frozenset({"FRACTION_LENGTH"})
+
 LISTINGS = {
-    "date": _listing(_fields(**_DATE), _BOUNDS_OF, _DATE_REASONS),
+    "date": _listing(
+        _fields(**_DATE), _BOUNDS_OF, _DATE_REASONS, writer_reasons=frozenset({"YEAR"})
+    ),
     "time": _listing(
         _fields(**_CLOCK),
         _BOUNDS_OF | {"fraction_digits": _int} | _Z,
         _TIME_REASONS,
         defaults=frozenset({"z_reading"}),
+        writer_options=_Z_WRITTEN,
+        limits=_FRACTION,
     ),
     "date-time": _listing(
         _fields(**_DATE, **_CLOCK),
         _BOUNDS_OF | {"fraction_digits": _int} | _Z,
         _DATE_REASONS | _TIME_REASONS,
         defaults=frozenset({"z_reading"}),
+        writer_reasons=frozenset({"YEAR"}),
+        writer_options=_Z_WRITTEN,
+        limits=_FRACTION,
     ),
     "duration": _listing(
         _fields(nanoseconds=_count),
@@ -173,6 +183,8 @@ LISTINGS = {
         _SPAN_REASONS | {"FRACTION_LENGTH": True, "MAGNITUDE": True},
         defaults=frozenset({"max_length"}),
         text_constraints=_LENGTHS,
+        writer_reasons=frozenset({"MAGNITUDE"}),
+        limits=_FRACTION | {"MAGNITUDE"},
     ),
     "period": _listing(
         _fields(months=_int),
@@ -180,6 +192,8 @@ LISTINGS = {
         _SPAN_REASONS | {"MONTHS_RANGE": True},
         defaults=frozenset({"max_length"}),
         text_constraints=_LENGTHS,
+        writer_reasons=frozenset({"MONTHS_RANGE"}),
+        limits=frozenset({"MONTHS_RANGE"}),
     ),
     "epoch-seconds": _listing(
         _epoch_value,
@@ -189,6 +203,8 @@ LISTINGS = {
         {"DIGIT": True},
         defaults=frozenset({"min", "max", "max_length"}),
         text_constraints=_LENGTHS,
+        writer_reasons=frozenset({"FRACTION"}),
+        digit_bounds={"max_digits": "DIGIT"},
     ),
 }
 
@@ -548,15 +564,10 @@ def _format(kind: str) -> FormatAdapter:
         fields=fields_of(kind),
         value_read="read_epoch_instant" if epoch else "read",
         read_again=_read_again if epoch else None,
-        around=("5\U0001f600", "00") if epoch else ('\u00e9/*;a="', '";b=\U0001f600\ud800/'),
-        around_octets=(b"5\xf0\x9f\x98\x80\xff", b"\xfe00")
-        if epoch
-        else ('\u00e9/*;a="'.encode() + b"\xff", b'";b=\xf0\x9f\x98\x80\xff/'),
         digit_run=_digit_run if epoch else None,
         option_default=_epoch_default if epoch else None,
         more=_date_time_of if epoch else None,
         more_required=_date_time_asked if epoch else None,
-        value_texts=lambda case, fields: [],
         spelling=_spelling(kind),
         unasked=unasked,
     )
@@ -601,14 +612,33 @@ ADAPTER = Adapter(
         run=6932,
         skipped={},
         asked={
-            "DateFormat": 12,
-            "DateTimeFormat": 18,
+            "DateFormat": 6,
+            "DateFormat with the reader's refusals": 6,
+            "DateTimeFormat": 9,
+            "DateTimeFormat with the reader's refusals": 9,
             "DateTimeFormat.write": 31,
-            "DurationFormat": 40,
-            "EpochSecondsFormat": 72,
+            "DurationFormat": 20,
+            "DurationFormat with the reader's refusals": 20,
+            "EpochSecondsFormat": 36,
+            "EpochSecondsFormat with the reader's refusals": 36,
             "OffsetDateTime.from_epoch_seconds": 31,
-            "PeriodFormat": 34,
-            "TimeFormat": 20,
+            "PeriodFormat": 17,
+            "PeriodFormat with the reader's refusals": 17,
+            "TimeFormat": 10,
+            "TimeFormat with the reader's refusals": 10,
+            "by DateFormat": 62_254,
+            "by DateFormat with the reader's refusals": 62_254,
+            "by DateTimeFormat": 86_832,
+            "by DateTimeFormat with the reader's refusals": 86_832,
+            "by DurationFormat": 92_966,
+            "by DurationFormat with the reader's refusals": 92_966,
+            "by EpochSecondsFormat": 129_970,
+            "by EpochSecondsFormat with the reader's refusals": 129_970,
+            "by PeriodFormat": 51_480,
+            "by PeriodFormat with the reader's refusals": 51_480,
+            "by STANDARD": 321_254,
+            "by TimeFormat": 108_652,
+            "by TimeFormat with the reader's refusals": 108_652,
             "is_valid(a bytes whose methods lie)": 17_043,
             "is_valid(a memoryview of a part)": 17_043,
             "is_valid(a range of a bytearray)": 17_043,
@@ -780,4 +810,20 @@ ADAPTER = Adapter(
     },
     own={"epoch_seconds": _epoch, "max_digits": _max_digits},
     limit_bounds=_limit_bounds,
+    # The README's sections the reader does not read by their headings: what each asks.
+    sections={
+        "The formats": "its table of the formats, read for their names and held to the listing",
+        "A count of seconds": {
+            "OffsetDateTime.from_epoch_seconds": 31,
+            "DateTimeFormat.write": 31,
+        },
+        "The reading of `Z`": "the option z_reading, asked through each case that sets it",
+        "The length of a text": "the options of a length, asked through each case that sets them",
+        "The reasons a text is refused for": "the reasons, read and held to the listing",
+        "The options": "its table of the options, read and held to the listing",
+        "The library's choices": "the families of the choices, asked as any family",
+        "The choices": "the choices within families, asked through their cases",
+        "Disputed cases": "no case is disputed, and the reader reads none",
+        "The tools": "the hub's tools, of which the shared tests run the plants",
+    },
 )
