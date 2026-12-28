@@ -4,6 +4,7 @@ import copy
 import datetime as host
 import pickle
 import random
+import sys
 from typing import Any
 
 import pytest
@@ -388,6 +389,27 @@ def test_an_instant_is_a_count_of_nanoseconds() -> None:
             pass
 
     assert EpochInstant(10**700).epoch_seconds == 10**691
+
+
+def test_the_repr_of_an_instant_of_any_size_raises_nothing() -> None:
+    # Under the least limit the host takes on the digits of an ``int``, and at its default.
+    before = sys.get_int_max_str_digits()
+    widest = 2**2048 - 1
+    try:
+        for limit in (640, 4300, 0):
+            sys.set_int_max_str_digits(limit)
+            for count in (0, -1, 10**616, widest, -widest):
+                shown = repr(EpochInstant(count))
+                assert eval(shown, {"EpochInstant": EpochInstant}) == EpochInstant(count)
+            assert repr(EpochInstant(widest + 1)) == "EpochInstant(<an int of 2049 bits>)"
+            assert repr(EpochInstant(-widest - 1)) == "EpochInstant(<a negative int of 2049 bits>)"
+            assert repr(EpochInstant(10**710)) == "EpochInstant(<an int of 2359 bits>)"
+            assert repr(EpochInstant(-(10**5000))) == (
+                "EpochInstant(<a negative int of 16610 bits>)"
+            )
+            assert repr(EpochInstant(10**100_000)).startswith("EpochInstant(<an int of ")
+    finally:
+        sys.set_int_max_str_digits(before)
 
 
 def test_an_instant_converts_to_and_from_the_hosts_datetime() -> None:

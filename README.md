@@ -495,9 +495,19 @@ runs on: the 3.11 column for 3.11, and the 3.15 column for 3.12 and later.
   `min`, `exclusive_min`, `max`, `exclusive_max`, `multiple_of`, and a text that is no value is
   refused for that first.
 - **A `str` subclass is read as the `str` it is.** Its own methods are not run.
+- **An object is told by its own type**, never by the class its `__class__` claims: an object that
+  claims to be a `str`, an `int`, a host's `datetime` or a value of the library's, and is none, is a
+  `TypeError`.
 - **A text that is neither a `str` nor octets** is a `TypeError`, also from a read whose name
   begins `try_`. An octet beyond ASCII is no character of any form, and is refused where it stands;
   a read of octets keeps no view of them once it answers, so a `bytearray` can be resized.
+- **A released `memoryview`** is the host's `ValueError`, from a read, a read whose name begins
+  `try_` and `is_valid` alike: it is a caller's fault, as a wrong type is, and no refusal.
+- **Octets of a subclass of `bytes` or `bytearray`** are read through the built-in type's own
+  buffer, and none of the subclass's methods is called, but one: from Python 3.12 the host itself
+  calls the subclass's `__release_buffer__` when the read lets the octets go. It cannot change what
+  was read. If it raises, the host reports the exception to `sys.unraisablehook`, and the read
+  answers as it would have.
 - **An unknown offset does not survive a conversion**: `to_datetime` gives UTC, and the mark is
   lost. A value with a digit past the microsecond, or a `datetime` with no offset or an offset that
   is no whole number of minutes, is a `ValueError`. A conversion from a `datetime` takes the
@@ -505,6 +515,10 @@ runs on: the 3.11 column for 3.11, and the 3.15 column for 3.12 and later.
 - **`to_datetime()` of a year-1 value with an offset ahead of UTC** gives a `datetime` that
   `astimezone(timezone.utc)` refuses with an `OverflowError`, since the instant is before the
   host's year 1. That is the host's limit, and the library does not work round it.
+- **A caller's `tzinfo` whose `utcoffset` answers 24 hours or more, or no `timedelta`**, gets the
+  host's `ValueError` or `TypeError` from `from_time`, `from_datetime` and
+  `EpochInstant.from_datetime`: `datetime.utcoffset` itself raises it, before the library reads
+  the offset. From some version after 3.11 its message holds the `timedelta` the zone answered.
 
 ## Why the standard library's answers differ
 

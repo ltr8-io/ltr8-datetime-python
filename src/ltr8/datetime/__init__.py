@@ -140,4 +140,16 @@ for _public in (
     compare_times,
 ):
     _public.__module__ = __name__
-del _public
+# And the protocols of a refusal of the caller's, which each format holds, by the same name:
+# ``DateFormat.ReadRefusal`` is found by it in this package.
+for _format in (
+    DateFormat,
+    DateTimeFormat,
+    DurationFormat,
+    EpochSecondsFormat,
+    PeriodFormat,
+    TimeFormat,
+):
+    _format.ReadRefusal.__module__ = __name__
+    _format.WriteRefusal.__module__ = __name__
+del _public, _format

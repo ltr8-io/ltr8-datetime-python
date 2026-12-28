@@ -112,18 +112,18 @@ def whole(name: str, given: object) -> int | None:
     if given is None:
         return None
     # A bool is an int in Python, and no number of code points or digits.
-    if not isinstance(given, int) or isinstance(given, bool):
+    if not issubclass(type(given), int) or type(given) is bool:
         raise TypeError(f"{name} must be an int, not {type(given).__name__}")
     # A plain int, made before it is compared: an ``int`` subclass may compare as it likes, and an
     # ``IntEnum`` would otherwise be shown and pickled as itself.
-    return int.__index__(given)
+    return int.__index__(cast(int, given))
 
 
 def field(name: str, given: object) -> int:
     """A part given to a write: a plain ``int``, which a ``bool`` is not."""
-    if not isinstance(given, int) or isinstance(given, bool):
+    if not issubclass(type(given), int) or type(given) is bool:
         raise TypeError(f"{name} must be an int, not {type(given).__name__}")
-    return int.__index__(given)
+    return int.__index__(cast(int, given))
 
 
 def digits(given: object) -> int:
@@ -184,7 +184,7 @@ class Bounds:
         bounds: tuple[object, object, object, object],
     ) -> None:
         for name, bound in zip(BOUNDS, bounds, strict=True):
-            if bound is not None and not isinstance(bound, kind):
+            if bound is not None and type(bound) is not kind:
                 raise TypeError(f"{name} must be a {kind.__name__}, not {type(bound).__name__}")
         low, low_exclusive, high, high_exclusive = bounds
         if low is not None and low_exclusive is not None:

@@ -4,10 +4,13 @@ methods is called by a read, a write or a check: the text is read through ``str`
 and octets through the buffer of the built-in type they are. A named option is made a plain ``str``
 by ``str.__str__`` before it is judged, so that no ``__eq__`` or ``__hash__`` of a subclass is
 called. Each subclass here records every method of its own that is called, its attributes among
-them, and holds a different answer where one would change what is read.
+them, and holds a different answer where one would change what is read. An object of another type
+whose ``__class__`` claims the type wanted is told by its own type, and is never asked.
 """
 
+import copy
 import datetime as host
+import operator
 import sys
 from collections.abc import Callable
 from functools import partial
@@ -16,15 +19,20 @@ from typing import Any
 import pytest
 
 from ltr8.datetime import (
+    Date,
     DateFormat,
     DateTimeFormat,
     Duration,
     DurationFormat,
+    EpochInstant,
     EpochSecondsFormat,
     OffsetDateTime,
     OffsetTime,
+    Period,
     PeriodFormat,
     TimeFormat,
+    compare_date_times,
+    compare_times,
 )
 from tests.formats import FORMATS, NAMED
 
@@ -334,4 +342,235 @@ def test_a_named_option_is_judged_as_the_plain_str_it_holds() -> None:
         OffsetTime.from_time(zero, zero_offset=_named("other"))
     moment = host.datetime(2026, 1, 31, 1, 2, 3, tzinfo=host.UTC)
     assert OffsetDateTime.from_datetime(moment, zero_offset=_named("unknown")).unknown_offset
+    assert CALLED == []
+
+
+def _claiming(base: type, claimed: type) -> Any:
+    """A class of ``base`` whose ``__class__`` claims ``claimed``, as a caller's object may, and
+    records each time it is asked: ``isinstance`` asks it where the real type fails."""
+
+    def claim(self: Any) -> type:
+        CALLED.append(f"__class__ {claimed.__name__}")
+        return claimed
+
+    return type(f"Claiming{claimed.__name__}", (base,), {"__class__": property(claim)})
+
+
+_CLAIMS_STR = _claiming(bytes, str)
+_CLAIMS_INT = _claiming(object, int)
+_CLAIMS_BOOL = _claiming(object, bool)
+_CLAIMS_BYTES = _claiming(object, bytes)
+
+
+def _claims(claimed: type) -> Any:
+    return _claiming(object, claimed)()
+
+
+_ZERO = host.time(1, 2, 3, tzinfo=host.UTC)
+_MOMENT = host.datetime(2026, 1, 31, 1, 2, 3, tzinfo=host.UTC)
+_TIME = OffsetTime(1, 2, 3, offset_minutes=0)
+_STAMP = OffsetDateTime(2026, 1, 31, 1, 2, 3, offset_minutes=0)
+
+# Each place the library tells a caller's object by its type, with an object of another type whose
+# ``__class__`` claims the type wanted, and what the library answers: its own ``TypeError``, whose
+# message names the real type, or for ``==`` no equality.
+_TOLD: list[tuple[str, Callable[[], Any], str]] = [
+    # A text to write as given, and a named option: ``check_str``, ``z_reading_of`` and the reading
+    # of ``zero_offset``.
+    ("write_str", lambda: DurationFormat.STANDARD.write_str(_CLAIMS_STR(b"PT1S")), "text"),
+    (
+        "is_writable_str",
+        lambda: DurationFormat.STANDARD.is_writable_str(_CLAIMS_STR(b"PT1S")),
+        "text",
+    ),
+    ("TimeFormat z_reading", lambda: TimeFormat(z_reading=_CLAIMS_STR(b"rfc3339")), "z_reading"),
+    (
+        "DateTimeFormat z_reading",
+        lambda: DateTimeFormat(z_reading=_CLAIMS_STR(b"rfc3339")),
+        "z_reading",
+    ),
+    ("text z_reading", lambda: _TIME.text(_CLAIMS_STR(b"rfc3339")), "z_reading"),
+    (
+        "from_time zero_offset",
+        lambda: OffsetTime.from_time(_ZERO, zero_offset=_CLAIMS_STR(b"known")),
+        "zero_offset",
+    ),
+    (
+        "from_datetime zero_offset",
+        lambda: OffsetDateTime.from_datetime(_MOMENT, zero_offset=_CLAIMS_STR(b"known")),
+        "zero_offset",
+    ),
+    # A text to read that is neither a ``str`` nor octets.
+    ("read", lambda: DurationFormat.STANDARD.read(_CLAIMS_BYTES()), "the text"),
+    ("is_valid", lambda: DurationFormat.STANDARD.is_valid(_CLAIMS_BYTES()), "the text"),
+    # A figure: a field of a value, a field to write, and an option.
+    ("Date field", lambda: Date(_CLAIMS_INT(), 1, 1), "year"),
+    ("write_value field", lambda: DateFormat.STANDARD.write_value(_CLAIMS_INT(), 1, 1), "year"),
+    ("max_length", lambda: DurationFormat(max_length=_CLAIMS_INT()), "max_length"),
+    ("epoch-seconds min", lambda: EpochSecondsFormat(min=_CLAIMS_INT()), "min"),
+    ("EpochInstant", lambda: EpochInstant(_CLAIMS_INT()), "nanoseconds"),
+    (
+        "unknown_offset",
+        lambda: OffsetTime(1, 2, 3, offset_minutes=0, unknown_offset=_CLAIMS_BOOL()),
+        "unknown_offset",
+    ),
+    # A host's value to convert.
+    ("from_date", lambda: Date.from_date(_claims(host.date)), "datetime.date"),
+    (
+        "from_time",
+        lambda: OffsetTime.from_time(_claims(host.time), zero_offset="known"),
+        "datetime.time",
+    ),
+    (
+        "from_datetime",
+        lambda: OffsetDateTime.from_datetime(_claims(host.datetime), zero_offset="known"),
+        "datetime.datetime",
+    ),
+    (
+        "EpochInstant.from_datetime",
+        lambda: EpochInstant.from_datetime(_claims(host.datetime)),
+        "datetime.datetime",
+    ),
+    (
+        "from_timedelta",
+        lambda: Duration.from_timedelta(_claims(host.timedelta)),
+        "datetime.timedelta",
+    ),
+    ("write_int", lambda: DurationFormat.STANDARD.write_int(_CLAIMS_INT()), "nanoseconds"),
+    ("epoch-seconds write", lambda: EpochSecondsFormat.STANDARD.write(_CLAIMS_INT()), "seconds"),
+    # A value of the library's own: a bound, a multiple and the two comparisons; the orders are
+    # below.
+    ("DateFormat max", lambda: DateFormat(max=_claims(Date)), "max"),
+    ("TimeFormat min", lambda: TimeFormat(min=_claims(OffsetTime)), "min"),
+    (
+        "DurationFormat multiple_of",
+        lambda: DurationFormat(multiple_of=_claims(Duration)),
+        "multiple_of",
+    ),
+    ("PeriodFormat multiple_of", lambda: PeriodFormat(multiple_of=_claims(Period)), "multiple_of"),
+    ("compare_times", lambda: compare_times(_TIME, _claims(OffsetTime)), "OffsetTime"),
+    (
+        "compare_date_times",
+        lambda: compare_date_times(_STAMP, _claims(OffsetDateTime)),
+        "OffsetDateTime",
+    ),
+]
+
+
+@pytest.mark.parametrize("told", _TOLD, ids=lambda told: told[0])
+def test_an_object_is_told_by_its_own_type_and_never_by_the_class_it_claims(
+    told: tuple[str, Callable[[], Any], str],
+) -> None:
+    # ``isinstance`` would ask the object's ``__class__`` and take its word: then a ``bytes`` is
+    # judged a text to write, and a stranger's attributes are read as a value's.
+    _, call, named = told
+    CALLED.clear()
+    with pytest.raises(TypeError, match=named):
+        call()
+    assert CALLED == []
+
+
+def test_a_value_is_equal_to_no_object_that_claims_its_class_and_has_no_order_with_one() -> None:
+    CALLED.clear()
+    values: list[Any] = [Date(2026, 1, 31), _TIME, _STAMP, Duration(1), Period(1), EpochInstant(1)]
+    values += [kind.STANDARD for kind in FORMATS]
+    for value in values:
+        claiming = _claims(type(value))
+        # On either side, ``==`` and ``!=`` answer and raise nothing, and the hash is the value's.
+        assert value != claiming
+        assert not value == claiming  # noqa: SIM201
+        assert claiming != value
+        assert not claiming == value  # noqa: SIM201
+        assert hash(value) == hash(copy.copy(value))
+        assert value not in {claiming}
+        for order in (operator.lt, operator.le, operator.gt, operator.ge):
+            if type(value) not in (Date, Duration, Period, EpochInstant):
+                continue  # no order: a time and a date-time are ordered by compare_times
+            with pytest.raises(TypeError, match="not supported"):
+                order(value, claiming)
+            with pytest.raises(TypeError, match="not supported"):
+                order(claiming, value)
+    assert CALLED == []
+
+
+def _lying_delta_method(name: str) -> Callable[..., Any]:
+    def method(self: Any, *args: Any) -> Any:
+        CALLED.append(name)
+        return 7
+
+    return method
+
+
+# A ``timedelta`` subclass whose arithmetic, comparisons and fields all lie, and record each call.
+_LyingDelta: Any = type(
+    "LyingDelta",
+    (host.timedelta,),
+    {
+        **{
+            name: _lying_delta_method(name)
+            for name in (
+                "__floordiv__",
+                "__truediv__",
+                "__mod__",
+                "__divmod__",
+                "__mul__",
+                "__add__",
+                "__sub__",
+                "__neg__",
+                "__abs__",
+                "__bool__",
+                "__eq__",
+                "__lt__",
+                "__gt__",
+                "__hash__",
+                "total_seconds",
+            )
+        },
+        "days": property(_lying_delta_method("days")),
+        "seconds": property(_lying_delta_method("seconds")),
+        "microseconds": property(_lying_delta_method("microseconds")),
+    },
+)
+
+
+class _LyingZone(host.tzinfo):
+    """A caller's zone whose offset is a ``timedelta`` subclass that lies."""
+
+    def __init__(self, offset: host.timedelta) -> None:
+        self._offset = offset
+
+    def utcoffset(self, moment: object) -> host.timedelta:
+        return self._offset
+
+    def dst(self, moment: object) -> None:
+        return None
+
+    def tzname(self, moment: object) -> str:
+        return "lying"
+
+
+def test_a_timedelta_of_a_subclass_is_read_by_its_fields_and_none_of_its_methods() -> None:
+    CALLED.clear()
+    assert Duration.from_timedelta(_LyingDelta(seconds=1)) == Duration(10**9)
+    assert Duration.from_timedelta(_LyingDelta(days=-1, microseconds=1)).nanoseconds == (
+        -86_400 * 10**9 + 1000
+    )
+    # An offset a caller's zone answers, of a time, a date-time and an instant.
+    zone = _LyingZone(_LyingDelta(minutes=90))
+    assert OffsetTime.from_time(host.time(1, 2, 3, tzinfo=zone), zero_offset="known") == (
+        OffsetTime(1, 2, 3, offset_minutes=90)
+    )
+    moment = host.datetime(2026, 1, 31, 1, 2, 3, 4, tzinfo=zone)
+    assert OffsetDateTime.from_datetime(moment, zero_offset="known") == OffsetDateTime(
+        2026, 1, 31, 1, 2, 3, 4000, offset_minutes=90
+    )
+    assert EpochInstant.from_datetime(moment) == EpochInstant(
+        OffsetDateTime(2026, 1, 31, 1, 2, 3, 4000, offset_minutes=90).epoch_nanoseconds()
+    )
+    behind = host.datetime(2026, 1, 31, tzinfo=_LyingZone(_LyingDelta(minutes=-90)))
+    assert OffsetDateTime.from_datetime(behind, zero_offset="known").offset_minutes == -90
+    # An offset of no whole number of minutes is refused by its own fields too.
+    half = host.datetime(2026, 1, 31, tzinfo=_LyingZone(_LyingDelta(seconds=30)))
+    with pytest.raises(ValueError, match="whole number of minutes"):
+        OffsetDateTime.from_datetime(half, zero_offset="known")
     assert CALLED == []

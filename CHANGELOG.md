@@ -41,7 +41,8 @@ What it gains:
   read was given, its range, the format and why. A write refusal is handed the text the write would
   answer, or the caller's text to `write_str`; its `length` and `unwritable` are handed no text, and
   none is handed the value. `DEFAULT_READ_REFUSAL` and `DEFAULT_WRITE_REFUSAL` are the library's
-  own.
+  own. Each protocol is named in the package, as `ltr8.datetime.DateFormat.ReadRefusal`, in its
+  `repr`, a signature, a pickle and a type checker's message, as every public class is.
 - `DateTimeTextError` and `SpanTextError`, each a `ValueError` and no refusal of a text, with a
   `reason`, a `DateTimeTextReason` (`'YEAR'`, `'FRACTION'`) or a `SpanTextReason` (`'MAGNITUDE'`,
   `'MONTHS_RANGE'`): what `write_value` and a span's `write_int` raise by default for fields that
@@ -59,7 +60,9 @@ What it gains:
   `WriteRefusal` have a method of their own, `max_digits`, handed the bound and the index of the
   first digit past it.
 - `EpochInstant`, an instant of a count of nanoseconds from the epoch of any size, with
-  `epoch_seconds`, `nanosecond`, `to_datetime` and `from_datetime`; and
+  `epoch_seconds`, `nanosecond`, `to_datetime` and `from_datetime`, and a `repr` that shows the
+  count to 2048 bits and past them its size alone, so that it never meets the host's limit on the
+  digits of an `int`; and
   `OffsetDateTime.from_epoch_seconds`, the date-time of a count at the unknown offset.
 - The type `Octets`.
 - `count` of `DateTimeConstraintError` and `SpanConstraintError`, the code points of the text
@@ -76,9 +79,23 @@ What it must change:
   `str(value)` and `text(z_reading)` are not held, and write what they wrote.
 - A read of octets, a `TypeError` in 1.0.0, is read.
 
+What it fixes of 1.0.0's answers:
+
+- An object is told by its own type, and never by the class its `__class__` claims. In 1.0.0 an
+  object of another type that claimed a `str`, an `int`, a `bool`, a host's `date`, `time`,
+  `datetime` or `timedelta`, or a value of the library's, was taken for one: its own attributes and
+  methods were then called, so that `==` and the order of a value with it raised `AttributeError`
+  or answered as the object's attributes said. Each is now the library's `TypeError`; a value is
+  equal to no such object, and has no order with one.
+- A `timedelta` of a subclass is read by its fields alone: `Duration.from_timedelta`, and the
+  offset that a caller's `tzinfo` answers to `from_time` and `from_datetime`. In 1.0.0 the
+  subclass's own `__floordiv__` and `__mod__` were called, so that one whose `__floordiv__`
+  answered 7 gave `Duration(7000)` for a second, and an offset of such a subclass was the minutes
+  its methods answered. `EpochInstant.from_datetime` reads the offset so too.
+
 The values' other members, `compare_times` and `compare_date_times`, the refusals but for the
-`count` of a constraint, their reasons, constraints and limits are unchanged, and so is every
-answer of a read of a `str`.
+`count` of a constraint, their reasons, constraints and limits are unchanged but for the fixes
+above, and so is every answer of a read of a `str`.
 
 ## 1.0.0 - 2026-12-17
 
