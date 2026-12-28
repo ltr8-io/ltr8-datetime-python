@@ -41,7 +41,8 @@ What it gains:
   read was given, its range, the format and why. A write refusal is handed the text the write would
   answer, or the caller's text to `write_str`; its `length` and `unwritable` are handed no text, and
   none is handed the value. `DEFAULT_READ_REFUSAL` and `DEFAULT_WRITE_REFUSAL` are the library's
-  own.
+  own. Each protocol is named in the package, as `ltr8.datetime.DateFormat.ReadRefusal`, in its
+  `repr`, a signature, a pickle and a type checker's message, as every public class is.
 - `DateTimeTextError` and `SpanTextError`, each a `ValueError` and no refusal of a text, with a
   `reason`, a `DateTimeTextReason` (`'YEAR'`, `'FRACTION'`) or a `SpanTextReason` (`'MAGNITUDE'`,
   `'MONTHS_RANGE'`): what `write_value` and a span's `write_int` raise by default for fields that

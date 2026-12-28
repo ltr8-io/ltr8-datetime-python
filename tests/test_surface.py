@@ -1,5 +1,6 @@
 """The public surface: the names, the members and their signatures, hints, and docstrings."""
 
+import copy
 import inspect
 import pathlib
 import pickle
@@ -391,6 +392,56 @@ def test_is_named_where_a_caller_imports_it() -> None:
             value = getattr(cls, constant)
             assert pickle.loads(pickle.dumps(value)) == value
         assert pickle.loads(pickle.dumps(cls.DEFAULT_READ_REFUSAL)) is cls.DEFAULT_READ_REFUSAL
+
+
+def _public_classes() -> list[type]:
+    """Every class of ``__all__``, and every class nested in one as a public attribute."""
+    found: list[type] = []
+    waiting = [getattr(library, name) for name in sorted(library.__all__)]
+    while waiting:
+        member = waiting.pop()
+        if not inspect.isclass(member) or member in found:
+            continue
+        found.append(member)
+        waiting += [
+            value
+            for attribute, value in vars(member).items()
+            if not attribute.startswith("_") and inspect.isclass(value)
+        ]
+    return found
+
+
+def test_every_public_class_names_the_package_and_is_found_by_its_name() -> None:
+    classes = _public_classes()
+    nested = {cls.__qualname__ for cls in classes if "." in cls.__qualname__}
+    assert nested == {
+        f"{cls.__name__}.{protocol}"
+        for cls in FORMATS
+        for protocol in ("ReadRefusal", "WriteRefusal")
+    }
+    for cls in classes:
+        assert cls.__module__ == "ltr8.datetime", cls.__qualname__
+        # The package and the name find the class, so that a pickle by reference and a copy give
+        # it back.
+        found: object = library
+        for part in cls.__qualname__.split("."):
+            found = getattr(found, part)
+        assert found is cls, cls.__qualname__
+        assert pickle.loads(pickle.dumps(cls)) is cls
+        assert copy.copy(cls) is cls
+        assert copy.deepcopy(cls) is cls
+    for cls in FORMATS:
+        signature = str(inspect.signature(cls))
+        assert "ltr8.datetime._" not in signature, cls.__name__
+        assert f"read_refusal: ltr8.datetime.{cls.__name__}.ReadRefusal | None" in signature
+        assert f"write_refusal: ltr8.datetime.{cls.__name__}.WriteRefusal | None" in signature
+        for protocol in (cls.ReadRefusal, cls.WriteRefusal):
+            get_type_hints(protocol)
+            for method in _public(protocol):
+                assert "return" in get_type_hints(getattr(protocol, method)), method
+        # The library's own refusals are of private classes, which no caller names.
+        for default in (cls.DEFAULT_READ_REFUSAL, cls.DEFAULT_WRITE_REFUSAL):
+            assert type(default) not in classes
 
 
 def test_every_type_hint_resolves() -> None:
