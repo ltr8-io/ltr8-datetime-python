@@ -492,6 +492,9 @@ runs on: the 3.11 column for 3.11, and the 3.15 column for 3.12 and later.
   `min`, `exclusive_min`, `max`, `exclusive_max`, `multiple_of`, and a text that is no value is
   refused for that first.
 - **A `str` subclass is read as the `str` it is.** Its own methods are not run.
+- **An object is told by its own type**, never by the class its `__class__` claims: an object that
+  claims to be a `str`, an `int`, a host's `datetime` or a value of the library's, and is none, is a
+  `TypeError`.
 - **A text that is neither a `str` nor octets** is a `TypeError`, also from a read whose name
   begins `try_`. An octet beyond ASCII is no character of any form, and is refused where it stands;
   a read of octets keeps no view of them once it answers, so a `bytearray` can be resized.

@@ -76,9 +76,18 @@ What it must change:
   `str(value)` and `text(z_reading)` are not held, and write what they wrote.
 - A read of octets, a `TypeError` in 1.0.0, is read.
 
+What it fixes of 1.0.0's answers:
+
+- An object is told by its own type, and never by the class its `__class__` claims. In 1.0.0 an
+  object of another type that claimed a `str`, an `int`, a `bool`, a host's `date`, `time`,
+  `datetime` or `timedelta`, or a value of the library's, was taken for one: its own attributes and
+  methods were then called, so that `==` and the order of a value with it raised `AttributeError`
+  or answered as the object's attributes said. Each is now the library's `TypeError`; a value is
+  equal to no such object, and has no order with one.
+
 The values' other members, `compare_times` and `compare_date_times`, the refusals but for the
-`count` of a constraint, their reasons, constraints and limits are unchanged, and so is every
-answer of a read of a `str`.
+`count` of a constraint, their reasons, constraints and limits are unchanged but for the fixes
+above, and so is every answer of a read of a `str`.
 
 ## 1.0.0 - 2026-12-17
 

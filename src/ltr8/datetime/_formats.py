@@ -1720,7 +1720,7 @@ class DurationFormat(_Span):
         least, most = lengths(min_length, max_length)
         bounds = Bounds(Duration, _nanoseconds_of, (min, exclusive_min, max, exclusive_max))
         if multiple_of is not None:
-            if not isinstance(multiple_of, Duration):
+            if type(multiple_of) is not Duration:
                 raise TypeError(f"multiple_of must be a Duration, not {type(multiple_of).__name__}")
             if multiple_of.nanoseconds <= 0:
                 raise ValueError("multiple_of is not above 0")
@@ -2132,7 +2132,7 @@ class PeriodFormat(_Span):
         least, most = lengths(min_length, max_length)
         bounds = Bounds(Period, _months_of, (min, exclusive_min, max, exclusive_max))
         if multiple_of is not None:
-            if not isinstance(multiple_of, Period):
+            if type(multiple_of) is not Period:
                 raise TypeError(f"multiple_of must be a Period, not {type(multiple_of).__name__}")
             if multiple_of.months <= 0:
                 raise ValueError("multiple_of is not above 0")

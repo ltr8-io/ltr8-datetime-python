@@ -1,7 +1,7 @@
 """The five values: a date, a time with its offset, a date-time, a duration and a period."""
 
 import datetime as host
-from typing import Any, Literal, Self, final
+from typing import Any, Literal, Self, cast, final
 
 from ._calendar import civil_from_days, days_from_civil, days_in_month
 from ._scan import MAX_MONTHS, MAX_NANOSECONDS, MIN_MONTHS
@@ -17,9 +17,9 @@ ZeroOffset = Literal["known", "unknown"]
 
 def _whole(name: str, given: object) -> int:
     """An integer field as a plain ``int``: a ``bool`` is no number, and a subclass may lie."""
-    if not isinstance(given, int) or isinstance(given, bool):
+    if not issubclass(type(given), int) or type(given) is bool:
         raise TypeError(f"{name} must be an int, not {type(given).__name__}")
-    return int.__index__(given)
+    return int.__index__(cast(int, given))
 
 
 def check(holds: bool, message: str) -> None:
@@ -171,7 +171,7 @@ def clock_fields(
         _whole("nanosecond", nanosecond),
         _whole("offset_minutes", offset),
     )
-    if not isinstance(unknown, bool):
+    if type(unknown) is not bool:
         raise TypeError(f"unknown_offset must be a bool, not {type(unknown).__name__}")
     return (*fields, bool(unknown))
 
@@ -241,9 +241,9 @@ def _host_offset(value: host.time | host.datetime) -> int:
     """The offset of a host's time or date-time in minutes, which it must have and hold whole."""
     # By the host's own method, which a subclass cannot override.
     offset = (
-        host.datetime.utcoffset(value)
-        if isinstance(value, host.datetime)
-        else host.time.utcoffset(value)
+        host.datetime.utcoffset(cast(host.datetime, value))
+        if issubclass(type(value), host.datetime)
+        else host.time.utcoffset(cast(host.time, value))
     )
     if offset is None:
         raise ValueError("the value has no offset, and the library's values all have one")
@@ -307,7 +307,7 @@ class Date:
             TypeError: if the value is no ``datetime.date``, a ``datetime.datetime`` included: it
                 is a ``date`` by inheritance, and its time would be dropped.
         """
-        if not isinstance(value, host.date) or isinstance(value, host.datetime):
+        if not issubclass(type(value), host.date) or issubclass(type(value), host.datetime):
             raise TypeError(f"a datetime.date is wanted, not a {type(value).__name__}")
         # Each field is read by the host's own descriptor, which a subclass cannot override, and
         # the value is made by the constructor that checks it.
@@ -353,7 +353,7 @@ class Date:
         return self._year, self._month, self._day
 
     def __eq__(self, other: object) -> bool:
-        if not isinstance(other, Date):
+        if type(other) is not Date:
             return NotImplemented
         return self._key() == other._key()
 
@@ -361,22 +361,22 @@ class Date:
         return hash((Date, *self._key()))
 
     def __lt__(self, other: object) -> bool:
-        if not isinstance(other, Date):
+        if type(other) is not Date:
             return NotImplemented
         return self._key() < other._key()
 
     def __le__(self, other: object) -> bool:
-        if not isinstance(other, Date):
+        if type(other) is not Date:
             return NotImplemented
         return self._key() <= other._key()
 
     def __gt__(self, other: object) -> bool:
-        if not isinstance(other, Date):
+        if type(other) is not Date:
             return NotImplemented
         return self._key() > other._key()
 
     def __ge__(self, other: object) -> bool:
-        if not isinstance(other, Date):
+        if type(other) is not Date:
             return NotImplemented
         return self._key() >= other._key()
 
@@ -482,7 +482,7 @@ class OffsetTime:
             ValueError: if it has no offset, or an offset that is not whole minutes, or
                 ``zero_offset`` is neither ``"known"`` nor ``"unknown"``.
         """
-        if not isinstance(value, host.time):
+        if not issubclass(type(value), host.time):
             raise TypeError(f"a datetime.time is wanted, not a {type(value).__name__}")
         unknown = _zero_offset_of(zero_offset)
         offset = _host_offset(value)
@@ -584,7 +584,7 @@ class OffsetTime:
         )
 
     def __eq__(self, other: object) -> bool:
-        if not isinstance(other, OffsetTime):
+        if type(other) is not OffsetTime:
             return NotImplemented
         return self._key() == other._key()
 
@@ -726,7 +726,7 @@ class OffsetDateTime:
             ValueError: if it has no offset, or an offset that is not whole minutes, or
                 ``zero_offset`` is neither ``"known"`` nor ``"unknown"``.
         """
-        if not isinstance(value, host.datetime):
+        if not issubclass(type(value), host.datetime):
             raise TypeError(f"a datetime.datetime is wanted, not a {type(value).__name__}")
         unknown = _zero_offset_of(zero_offset)
         offset = _host_offset(value)
@@ -872,7 +872,7 @@ class OffsetDateTime:
         )
 
     def __eq__(self, other: object) -> bool:
-        if not isinstance(other, OffsetDateTime):
+        if type(other) is not OffsetDateTime:
             return NotImplemented
         return self._key() == other._key()
 
@@ -929,7 +929,7 @@ def compare_times(first: OffsetTime, second: OffsetTime, /) -> int:
     Raises:
         TypeError: if an argument is no ``OffsetTime``.
     """
-    if not isinstance(first, OffsetTime) or not isinstance(second, OffsetTime):
+    if type(first) is not OffsetTime or type(second) is not OffsetTime:
         raise TypeError("two OffsetTime are wanted")
     one, other = first._utc(), second._utc()
     return (one > other) - (one < other)
@@ -943,7 +943,7 @@ def compare_date_times(first: OffsetDateTime, second: OffsetDateTime, /) -> int:
     Raises:
         TypeError: if an argument is no ``OffsetDateTime``.
     """
-    if not isinstance(first, OffsetDateTime) or not isinstance(second, OffsetDateTime):
+    if type(first) is not OffsetDateTime or type(second) is not OffsetDateTime:
         raise TypeError("two OffsetDateTime are wanted")
     one, other = first.epoch_nanoseconds(), second.epoch_nanoseconds()
     return (one > other) - (one < other)
@@ -996,7 +996,7 @@ class Duration:
             TypeError: if the value is no ``datetime.timedelta``.
             ValueError: if it is past 2^63 - 1 nanoseconds either side of zero.
         """
-        if not isinstance(value, host.timedelta):
+        if not issubclass(type(value), host.timedelta):
             raise TypeError(f"a datetime.timedelta is wanted, not a {type(value).__name__}")
         return cls(value // host.timedelta(microseconds=1) * 1000)
 
@@ -1026,7 +1026,7 @@ class Duration:
         return f"Duration({self._nanoseconds})"
 
     def __eq__(self, other: object) -> bool:
-        if not isinstance(other, Duration):
+        if type(other) is not Duration:
             return NotImplemented
         return self._nanoseconds == other._nanoseconds
 
@@ -1034,22 +1034,22 @@ class Duration:
         return hash((Duration, self._nanoseconds))
 
     def __lt__(self, other: object) -> bool:
-        if not isinstance(other, Duration):
+        if type(other) is not Duration:
             return NotImplemented
         return self._nanoseconds < other._nanoseconds
 
     def __le__(self, other: object) -> bool:
-        if not isinstance(other, Duration):
+        if type(other) is not Duration:
             return NotImplemented
         return self._nanoseconds <= other._nanoseconds
 
     def __gt__(self, other: object) -> bool:
-        if not isinstance(other, Duration):
+        if type(other) is not Duration:
             return NotImplemented
         return self._nanoseconds > other._nanoseconds
 
     def __ge__(self, other: object) -> bool:
-        if not isinstance(other, Duration):
+        if type(other) is not Duration:
             return NotImplemented
         return self._nanoseconds >= other._nanoseconds
 
@@ -1114,7 +1114,7 @@ class Period:
         return f"Period({self._months})"
 
     def __eq__(self, other: object) -> bool:
-        if not isinstance(other, Period):
+        if type(other) is not Period:
             return NotImplemented
         return self._months == other._months
 
@@ -1122,22 +1122,22 @@ class Period:
         return hash((Period, self._months))
 
     def __lt__(self, other: object) -> bool:
-        if not isinstance(other, Period):
+        if type(other) is not Period:
             return NotImplemented
         return self._months < other._months
 
     def __le__(self, other: object) -> bool:
-        if not isinstance(other, Period):
+        if type(other) is not Period:
             return NotImplemented
         return self._months <= other._months
 
     def __gt__(self, other: object) -> bool:
-        if not isinstance(other, Period):
+        if type(other) is not Period:
             return NotImplemented
         return self._months > other._months
 
     def __ge__(self, other: object) -> bool:
-        if not isinstance(other, Period):
+        if type(other) is not Period:
             return NotImplemented
         return self._months >= other._months
 
@@ -1201,7 +1201,7 @@ class EpochInstant:
             TypeError: if the value is no ``datetime.datetime``.
             ValueError: if it has no offset.
         """
-        if not isinstance(value, host.datetime):
+        if not issubclass(type(value), host.datetime):
             raise TypeError(f"a datetime.datetime is wanted, not a {type(value).__name__}")
         offset = host.datetime.utcoffset(value)
         if offset is None:
@@ -1260,7 +1260,7 @@ class EpochInstant:
         return f"EpochInstant({self._nanoseconds})"
 
     def __eq__(self, other: object) -> bool:
-        if not isinstance(other, EpochInstant):
+        if type(other) is not EpochInstant:
             return NotImplemented
         return self._nanoseconds == other._nanoseconds
 
@@ -1268,22 +1268,22 @@ class EpochInstant:
         return hash((EpochInstant, self._nanoseconds))
 
     def __lt__(self, other: object) -> bool:
-        if not isinstance(other, EpochInstant):
+        if type(other) is not EpochInstant:
             return NotImplemented
         return self._nanoseconds < other._nanoseconds
 
     def __le__(self, other: object) -> bool:
-        if not isinstance(other, EpochInstant):
+        if type(other) is not EpochInstant:
             return NotImplemented
         return self._nanoseconds <= other._nanoseconds
 
     def __gt__(self, other: object) -> bool:
-        if not isinstance(other, EpochInstant):
+        if type(other) is not EpochInstant:
             return NotImplemented
         return self._nanoseconds > other._nanoseconds
 
     def __ge__(self, other: object) -> bool:
-        if not isinstance(other, EpochInstant):
+        if type(other) is not EpochInstant:
             return NotImplemented
         return self._nanoseconds >= other._nanoseconds
 
