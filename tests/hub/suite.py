@@ -3189,11 +3189,20 @@ def _object_faults(what: str, held: Any, given: Input, invariant: bool) -> list[
     return faults
 
 
-def _held_faults(what: str, value: Any, given: Input, invariant: bool) -> list[str]:
-    """The faults of every object ``value`` holds, itself among them."""
+def _held_faults(
+    what: str,
+    value: Any,
+    given: Input,
+    invariant: bool,
+    strings: list[tuple[str, str]] | None = None,
+) -> list[str]:
+    """The faults of every object ``value`` holds, itself among them; each string among them is
+    added to ``strings``, by where it is held, as ``wording_of`` gives it."""
     out: list[str] = []
     for at, held in held_objects(value, what):
         out += _object_faults(at, held, given, invariant)
+        if strings is not None and isinstance(held, str):
+            strings.append((at, held))
     return list(dict.fromkeys(out))
 
 
@@ -3319,14 +3328,13 @@ def leak_faults(
     for what, words in (("message", message), ("repr", repr(thrown))):
         for fault in _words_faults(what, words, given, invariant, True):
             said(fault)
-    every = wording_of(thrown)
-    for what, words in (("message", every[0]), ("repr", every[1]), *every[2:]):
-        note_windows(case.id, f"{name}'s refusal {what}", words, texts, gave)
+    # Every string the refusal holds, as ``wording_of`` gives them, for ``note_windows``.
+    strings = [("message", message), ("repr", repr(thrown))]
     for at, held in enumerate(thrown.args):
-        for fault in _held_faults(f"args[{at}]", held, given, invariant):
+        for fault in _held_faults(f"args[{at}]", held, given, invariant, strings):
             said(fault)
     for at, note in enumerate(getattr(thrown, "__notes__", ()) or ()):
-        for fault in _held_faults(f"__notes__[{at}]", note, given, invariant):
+        for fault in _held_faults(f"__notes__[{at}]", note, given, invariant, strings):
             said(fault)
     names = _names_of(hub, case.format if not causes else None)
     for member, held in refusal_members(thrown):
@@ -3349,8 +3357,10 @@ def leak_faults(
             said(f"holds {member} of {type(held).__name__}, which is no words")
         elif kind == "bound" and _holds_string(held):
             said(f"holds {member}, a bound that holds a string")
-        for fault in _held_faults(member, held, given, invariant):
+        for fault in _held_faults(member, held, given, invariant, strings):
             said(fault)
+    for what, words in strings:
+        note_windows(case.id, f"{name}'s refusal {what}", words, texts, gave)
     if thrown.__context__ is not None:
         said("has a __context__: it was raised inside an except block")
     cause = thrown.__cause__
