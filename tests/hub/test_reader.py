@@ -8,6 +8,7 @@ library's plant, or a fault of a hold the test does not name.
 One file in every Python port, the same bytes in each (``__init__.py``).
 """
 
+import contextlib
 import copy
 import inspect
 import itertools
@@ -1482,11 +1483,25 @@ def test_what_a_value_function_is_handed_is_held(tmp_path: Path) -> None:
         " expected (2, 4)",
     )
     assert not any("read_through(str)" in d for ds in line.failed.values() for d in ds)
+    # Stated the value alone at the library's own arity, the text or a copy of it fails; stated a
+    # value that may be a text, neither is held, and the read is noted.
     alone = replace(through, handed=Handed(4))
-    with planted("handed-copy"):
-        alone_formats = _formats(tmp_path, "count", reads=(*count.reads, alone), unasked=unasked)
-        line = _line(tmp_path, formats=alone_formats)
-    assert not any("handed the value function" in d for ds in line.failed.values() for d in ds)
+    alone_formats = _formats(tmp_path, "count", reads=(*count.reads, alone), unasked=unasked)
+    words = "read_through(str) states the value alone and is handed the text"
+    for plant in (None, "handed-copy"):
+        with planted(plant) if plant else contextlib.nullcontext():
+            line = _line(tmp_path, formats=alone_formats)
+        assert any(words in d for d in line.failed["count-reads.a.1"]), line.failed
+        assert not any("handed the value function" in d for ds in line.failed.values() for d in ds)
+    shared = Given("bytes", b"", None, None, lambda at: at, "", True, bytes)
+    assert handed_faults("r", Handed(1), shared, [HandedCall(0, (b"",), ())]) == []
+    texted = replace(through, handed=Handed(4, value_is_text=True))
+    line = _line(
+        tmp_path, formats=_formats(tmp_path, "count", reads=(*count.reads, texted), unasked=unasked)
+    )
+    assert not line.failed, line.failed
+    note = "NOT HELD: count: the read read_through states a value that may be a text"
+    assert any(note in n for n in line.notes), line.notes
 
 
 def test_a_read_given_a_value_function_states_what_it_is_handed(tmp_path: Path) -> None:

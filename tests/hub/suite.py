@@ -133,7 +133,10 @@ by another hold fails (``test_each_plant_fails_by_the_hold_that_catches_it``):
    (``test_a_read_given_a_value_function_states_what_it_is_handed``); the reader records each
    call itself and holds its number of arguments, none by keyword, and where the statement places
    them, the text by identity and the range asked (``test_what_a_value_function_is_handed_is_held``,
-   the plants ``handed-copy``, ``handed-range`` and ``value-fn-more``).
+   the plants ``handed-copy``, ``handed-range`` and ``value-fn-more``). A function stated to be
+   handed the value alone is handed no argument that is the text or equal to it, of three code
+   points or more, but where ``Handed.value_is_text`` says the value may be a text, which is
+   listed under ``NOT HELD:``.
 10. A library that is no set of formats fits: a format that reads no text, answered through the
     adapter's own question (``more``), and a refusal answered as data, held to its fields and to be
     frozen, and to raise nothing (``test_each_plant_fails_by_the_hold_that_catches_it``, its
@@ -1231,8 +1234,13 @@ class Handed:
     # Where the value function is handed the text given and its range: the places of the text,
     # ``pos`` and ``endpos`` among its arguments. The text is held to be the object the read was
     # given, and the range the one asked, clamped to the text, ``(0, len)`` of a whole text. None
-    # states that it is handed the value alone, and none of the text.
+    # states that it is handed the value alone, and none of the text: an argument that is the
+    # object given, or a ``str`` or octets of three or more equal to its text, fails.
     text: tuple[int, int, int] | None = None
+    # Of the value alone, that a part of it may be a text equal to the text read, as a host's name
+    # or a reference's path is: no argument is then held to be no text, and the read is listed
+    # under ``NOT HELD:``.
+    value_is_text: bool = False
 
 
 @dataclass(frozen=True)
@@ -4020,7 +4028,8 @@ def handed_faults(
         elif count != arity:
             out.append(f"{name} handed the value function {count} arguments, expected {arity}")
         elif stated.text is None:
-            pass
+            if not stated.value_is_text and any(_is_text_given(a, given) for a in call.args):
+                out.append(f"{name} states the value alone and is handed the text")
         elif call.args[stated.text[0]] is not given.text:
             out.append(f"{name} handed the value function another text than it was given")
         elif (call.args[stated.text[1]], call.args[stated.text[2]]) != (pos, end):
@@ -4030,6 +4039,21 @@ def handed_faults(
                 f" {_answer_text(call.args[stated.text[2]])}), expected ({pos}, {end})"
             )
     return out
+
+
+def _is_text_given(handed: Any, given: Given) -> bool:
+    """Whether an argument a value function was handed is the text the read was given: the
+    object itself, or a ``str`` or octets of three or more equal to it or to the case's text. An
+    empty or one-character ``str`` or ``bytes`` is shared by the host, and is not held so."""
+    if handed is given.text:
+        return not (type(handed) in (str, bytes) and len(handed) <= 1)
+    if isinstance(handed, str) and len(handed) >= 3:
+        whole = str.__str__(given.text) if isinstance(given.text, str) else None
+        return handed in (given.as_given, whole)
+    if isinstance(handed, (bytes, bytearray)) and len(handed) >= 3:
+        octets = None if isinstance(given.text, str) else bytes(memoryview(given.text))
+        return bytes(handed) in (given.as_given.encode("utf-8", "surrogatepass"), octets)
+    return False
 
 
 def handed_statement_faults(hub: Hub) -> list[str]:
@@ -5519,6 +5543,13 @@ def notes(hub: Hub, line: Line) -> list[str]:
                 " text is asked of it, whether or not the port reads one"
                 for entry in fa.reads
                 if not entry.ranged
+            ]
+            claimed += [
+                f"NOT HELD: {name}: the read {entry.name} states a value that may be a text"
+                " (Handed.value_is_text), so no argument of its value function is held to be no"
+                " copy of the text"
+                for entry in fa.reads
+                if entry.handed is not None and entry.handed.value_is_text
             ]
         if fa.hidden_parts is None:
             claimed.append(
