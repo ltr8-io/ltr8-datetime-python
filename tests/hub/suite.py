@@ -116,23 +116,42 @@ by another hold fails (``test_each_plant_fails_by_the_hold_that_catches_it``):
     adapter's own question (``more``), and a refusal answered as data, held to its fields and to be
     frozen, and to raise nothing (``test_each_plant_fails_by_the_hold_that_catches_it``, its
     ``why-`` and ``unnamed-`` plants).
+11. A refusal for an option that is no integer carries exactly the figures the adapter makes of
+    the option as the case sets it (``option_figures``), on the library's refusal and in what the
+    caller's refusal is handed; an option that no statement names is listed under ``NOT HELD:``
+    (``test_the_figures_of_an_option_that_is_no_integer_are_held_as_the_adapter_states``).
+12. Each ranged read is asked again among characters that continue its text (``continues``), and
+    answers as among the plain surroundings, which are asked still
+    (``test_a_range_is_also_read_among_characters_that_continue_its_text``).
+13. A refusal is of the one class of its kind its format raises, where the adapter states it
+    (``refusal_class``), and is held to its kind alone where not, which is listed under
+    ``NOT HELD:``
+    (``test_a_refusal_is_of_the_one_class_its_format_raises_where_the_adapter_states_it``).
+14. A part of the input the adapter names (``hidden_parts``) is held whatever its length: the text
+    read again with it moved gives the same words where it gives the same refusal
+    (``test_a_part_of_the_input_the_adapter_names_is_held_whatever_its_length``).
+15. A case of a value asks ``more_value`` after its writes, tallied and held to the figures
+    (``test_a_value_s_case_asks_more_value_after_its_writes``).
 
 Each hold the contract's "A reader's own tests" lists is proved in ``test_reader.py``, by a test
-whose name says it. 303 mutants of the holds were run, each alone, against ``test_reader.py``
-alone, and 301 were killed. The two that survive are equivalent. One holds no ``str`` or ``bytes``
-by identity, and a ``str`` or ``bytes`` of three or more is found by its words or its octets in any
-case, while one shorter is not held on purpose. The other gives a write by the adapter's
+whose name says it. 361 mutants of the holds were run, each alone, against ``test_reader.py``
+alone, and 358 were killed. The three that survive are equivalent. One holds no ``str`` or
+``bytes`` by identity, and a ``str`` or ``bytes`` of three or more is found by its words or its
+octets in any case, while one shorter is not held on purpose. One gives a write by the adapter's
 ``writer_limits`` for a reason that is no writer's, which the README's check makes a fault in any
-case. Five mutants of ``hub_tests.py`` were run also
+case. One lets ``figured`` admit a length, which a case sets only to an integer, which it admits
+not. Five mutants of ``hub_tests.py`` were run also
 against a port's ``tests/test_hub_suite.py``, and four survive there: three weaken an assertion of
 ``_held_by`` and so pass a correct reader, and one counts a difference once where the port lists
 none; ``test_reader.py`` kills each.
 
 What the reader does not hold, its stated limits:
 
-- A string of the input is found in a refusal by substring alone, and only where it is of three
-  code points or more; a character outside printable ASCII is found alone, and with its escape as
-  ``ascii`` writes it. A shorter string is not looked for whole: a refused case whose text is of
+- A string of the input is found in a refusal by substring alone, and only where it is of three code
+  points or more, but a part the adapter names (``hidden_parts``), held by its words as hold 14
+  says, and not where moving it changes the refusal or it has no digit or letter, which the run
+  lists under ``NOT HELD:``; a character outside printable ASCII is found alone, and with its escape
+  as ``ascii`` writes it. A shorter string is not looked for whole: a refused case whose text is of
   one or two code points may be held whole by its refusal and pass where it is ASCII; a port's
   ``CLAUDE.md`` gives how many its suite has. Nor is a string spelt another way found: its octets in
   hexadecimal, its characters reversed, or the one ASCII character at the fault, as a message's
@@ -1133,6 +1152,8 @@ class PortRefusal:
     bound: Any = None
     # Which of the reader's caller refusals made it; None where the library's did.
     caller: Literal["read", "write"] | None = None
+    # The figures it carries beside its bound, by name, as a size's signedness.
+    figures: Mapping[str, Any] = field(default_factory=dict)
     # What the library handed the caller refusal, by the names of the protocol's parameters, and
     # the method of the protocol it called.
     handed: Mapping[str, Any] | None = None
@@ -1271,6 +1292,11 @@ class FormatAdapter:
     # at each edge an octet never found in UTF-8.
     around: tuple[str, str] = ("\u00a7\U0001f40d", "\u00b6\U0001f980")
     around_octets: tuple[bytes, bytes] = (b"\xc2\xa7\xff", b"\xfe\xe2\x80\xa0")
+    # The characters before and after a text that continue it, which the format itself reads, of
+    # the case's text (``CONTINUED``): a read of the range must answer as it does of the plain
+    # surroundings. The case's own first and last characters, three of each, by default; of a
+    # case's octets, of their Latin-1 text, each character an octet; none on a side, none asked.
+    continues: Callable[[str], tuple[str, str]] = field(default_factory=lambda: own_characters)
     ranged_case: Callable[[Case], bool] | None = None
     reads_octets: bool = True
     reads_strings: bool = True
@@ -1282,6 +1308,9 @@ class FormatAdapter:
     # package's functions it asks through ``recorded``.
     more: Callable[[Case], list[str]] | None = None
     more_required: Callable[[Case], list[str]] | None = None
+    # What else a case of a value asks, after its writes: of the case, the port's value, and what
+    # each write answered, by ``<format>.<write>``; its names are ``more_required``'s too.
+    more_value: Callable[[Case, Any, Mapping[str, "Outcome"]], list[str]] | None = None
     # The strings of a value written that are text a caller gave; every string of it by default.
     # The others are set aside, each of the class ``aside`` states: what it is, and whether a
     # string is of it. A string set aside that is not of it is a fault; and so is one set aside
@@ -1295,6 +1324,22 @@ class FormatAdapter:
     unwritten: Callable[[Case], str | None] | None = None
     # The ``max_length`` a format holds, read from it.
     held_length: Callable[[Any], int | None] | None = None
+    # The parts of a case's input a refusal must hold nothing of, whatever their length, as a
+    # reference's userinfo: the leak hold reads a run of three code points, and a part of one or
+    # two of printable ASCII is held by these alone (``hidden_part_faults``).
+    hidden_parts: Callable[[Case], Sequence[str]] | None = None
+    # The one class of each kind the format's own refusals are, held by ``type(error) is``; none
+    # stated, a refusal is held to its kind alone and the format is listed under ``NOT HELD:``.
+    # A kind it does not state is one the format raises none of.
+    refusal_class: Mapping[RefusalKind, type[BaseException]] | None = None
+    # Of each option that is no integer, the figures a refusal for it carries, made from the
+    # option's value as the case sets it, the side, and whether the refusal is the reader's caller
+    # refusal: ``bound`` for its bound and any other name for a figure of ``PortRefusal.figures``.
+    # The refusal carries exactly those. An option of a refusal the adapter states none of, and
+    # that is no integer, is listed under ``NOT HELD:``.
+    option_figures: Mapping[str, Callable[[Json, str, bool], Mapping[str, Any]]] = field(
+        default_factory=dict
+    )
     # The public members of the format no question asks, each with why.
     unasked: Mapping[str, str] = field(default_factory=dict)
 
@@ -2114,6 +2159,14 @@ def suite_faults(hub: Hub) -> list[str]:
                     f"the adapter says why no case of {name} states {each}, no name of it"
                 )
     faults += around_faults(hub)
+    faults += figures_faults(hub)
+    faults += [
+        f"the adapter states {name}'s {kind} refusal of the class {cls.__name__}, which is no"
+        f" class of the kind"
+        for name, fa in sorted(hub.adapter.formats.items())
+        for kind, cls in sorted((fa.refusal_class or {}).items())
+        if cls not in hub.adapter.refusal_classes.get(kind, ())
+    ]
     return faults
 
 
@@ -2161,6 +2214,8 @@ class _Tally:
         self.declined: Counter[str] = Counter()
         # Of each container a refusal holds past ``_BOUND`` items, by where: the times.
         self.cut: Counter[str] = Counter()
+        # Of each format, the reads whose parts the adapter names were not held (``hidden``).
+        self.hidden: Counter[str] = Counter()
 
     def note(self, name: str) -> None:
         if self.on:
@@ -2259,6 +2314,9 @@ class Expected:
     count: tuple[Any, ...] = ("absent",)
     bounds: tuple[Any, ...] | None = None
     bound_required: bool = False
+    # Of an option the adapter states the figures of, those the library's refusal carries and
+    # those the reader's caller refusal is handed (``FormatAdapter.option_figures``), exactly.
+    figures: tuple[Mapping[str, Any], Mapping[str, Any]] | None = None
 
     def text(self) -> str:
         at = (
@@ -2312,7 +2370,11 @@ def _value_bounds(hub: Hub, case: Case, name: str) -> tuple[Any, ...] | None:
     return None
 
 
-def _constraint_bounds(hub: Hub, case: Case, name: str) -> dict[str, Any]:
+def _constraint_bounds(hub: Hub, case: Case, name: str, side: str) -> dict[str, Any]:
+    stated = hub.adapter.formats[case.format].option_figures.get(name)
+    value = (case.options or {}).get(name, ABSENT)
+    if stated is not None and figured(name, value):
+        return {"figures": (dict(stated(value, side, False)), dict(stated(value, side, True)))}
     if name in LENGTHS and hub.readme is not None:
         bound = length_bound(hub.readme, case.format, case.options, name)
         return {} if bound is None else {"bounds": (bound,), "bound_required": True}
@@ -2337,7 +2399,7 @@ def read_expected(hub: Hub, case: Case, refused: Mapping[str, Json]) -> Expected
     count = ("free",) if COUNT in hub.adapter.declared else _count_rule(refused)
     if name in fmt.limits:
         return Expected("limit", name, None, count, _limit_figures(hub, case, name), True)
-    return Expected("constraint", name, None, count, **_constraint_bounds(hub, case, name))
+    return Expected("constraint", name, None, count, **_constraint_bounds(hub, case, name, "read"))
 
 
 def write_expected(
@@ -2366,7 +2428,9 @@ def write_expected(
     rule = ("free",) if COUNT in hub.adapter.declared else count
     if name in fmt.limits:
         return Expected("limit", name, ABSENT, rule, _limit_figures(hub, case, name), True)
-    return Expected("constraint", name, ABSENT, rule, **_constraint_bounds(hub, case, name))
+    return Expected(
+        "constraint", name, ABSENT, rule, **_constraint_bounds(hub, case, name, "write")
+    )
 
 
 # ── a refusal held ───────────────────────────────────────────────────────────────────────────
@@ -2395,6 +2459,17 @@ def port_refusal(
         faults.append(
             f"the adapter reads a {type(thrown).__name__} as {port.kind},"
             f" and its class is {kinds[0]}"
+        )
+    own = fa.refusal_class
+    if own is not None and kinds[0] not in own:
+        faults.append(
+            f"the refusal is of the class {type(thrown).__name__}, and the format has no"
+            f" {kinds[0]} refusal"
+        )
+    elif own is not None and type(thrown) is not own[kinds[0]]:
+        faults.append(
+            f"the refusal is of the class {type(thrown).__name__}, and the format's {kinds[0]}"
+            f" refusal is of the class {own[kinds[0]].__name__}"
         )
     for name in ("index", "count", "bound"):
         held = getattr(thrown, name, ABSENT)
@@ -2463,10 +2538,27 @@ def refusal_differs(
         type(port.count) is not int or not breaks(rule[1], rule[2], port.count)
     ):
         return f"the count {port.count!r}, which breaks no {rule[1]} of {rule[2]}"
+    if expected.figures is not None:
+        return _figures_differ(port, expected.figures[0 if port.caller is None else 1])
     if port.bound is None and expected.bound_required and expected.bounds:
         return f"no bound, where the bound is {expected.bounds[0]}"
     if port.bound is not None and expected.bounds is not None and port.bound not in expected.bounds:
         return f"the bound {port.bound!r}"
+    return None
+
+
+def _figures_differ(port: PortRefusal, want: Mapping[str, Any]) -> str | None:
+    """Whether a refusal carries other figures than those stated of its option, each exactly: a
+    ``bool`` only as a ``bool``."""
+    carried = {**({} if port.bound is None else {"bound": port.bound}), **port.figures}
+    for name, figure in want.items():
+        if name not in carried:
+            return f"no {name}, where it is {_answer_text(figure)}"
+        got = carried[name]
+        if got != figure or isinstance(got, bool) != isinstance(figure, bool):
+            return f"the {name} {_answer_text(got)}, where it is {_answer_text(figure)}"
+    for name in sorted(set(carried) - set(want)):
+        return f"the {name} {_answer_text(carried[name])}, where it carries none"
     return None
 
 
@@ -2992,6 +3084,26 @@ class Given:
     octets: bool
     # The type the object is held to be, and whether it is a view of a larger buffer.
     of: type
+    # Whether the surroundings of its range continue the text (``CONTINUED``).
+    continues: bool = False
+
+
+CONTINUED = "in its own characters"
+"""The words that end the kind of a form whose range sits among characters that continue the
+text, which the format reads: a read past the range's end, or before its start, answers another
+value or refusal there, where among the plain surroundings it may not."""
+
+
+def own_characters(text: str) -> tuple[str, str]:
+    """The default characters about a range that continue its text: its first character three
+    times before it, and its last three times after it."""
+    return text[:1] * 3, text[-1:] * 3
+
+
+def _continued(fa: FormatAdapter, text: str) -> tuple[str, str] | None:
+    """The characters that continue a text about a range, or None where a side would be empty."""
+    before, after = fa.continues(text)
+    return (before, after) if before and after else None
 
 
 def givens(case: Case, fa: FormatAdapter) -> list[Given]:
@@ -3022,6 +3134,23 @@ def givens(case: Case, fa: FormatAdapter) -> list[Given]:
                     str,
                 )
             )
+            continued = _continued(fa, text) if text else None
+            if continued is not None:
+                low, high = continued
+                at = len(low)
+                out.append(
+                    Given(
+                        f"a range of a str {CONTINUED}",
+                        low + text + high,
+                        at,
+                        at + len(text),
+                        lambda i: within(i, at, whole),
+                        text,
+                        False,
+                        str,
+                        True,
+                    )
+                )
     if not fa.reads_octets or not fa.listing.reads_text:
         return out
     if text is not None and not holds_lone_surrogate(text):
@@ -3031,6 +3160,10 @@ def givens(case: Case, fa: FormatAdapter) -> list[Given]:
             return lambda at: code_point_of_octet(text, within(at, start, len(octets)))
 
         out += forms_of_octets(octets, of_text, text, ranged, fa)
+        continued = _continued(fa, text) if text and ranged else None
+        if continued is not None:
+            sides = (continued[0].encode("utf-8"), continued[1].encode("utf-8"))
+            out.append(_continued_octets(octets, sides, of_text, text))
     elif case.octets is not None:
         raw = case.octets
 
@@ -3038,7 +3171,33 @@ def givens(case: Case, fa: FormatAdapter) -> list[Given]:
             return lambda at: within(at, start, len(raw))
 
         out += forms_of_octets(raw, of_octets, raw.decode("latin-1"), ranged, fa)
+        continued = _continued(fa, raw.decode("latin-1")) if raw and ranged else None
+        if continued is not None:
+            sides = (continued[0].encode("latin-1"), continued[1].encode("latin-1"))
+            out.append(_continued_octets(raw, sides, of_octets, raw.decode("latin-1")))
     return out
+
+
+def _continued_octets(
+    octets: bytes,
+    sides: tuple[bytes, bytes],
+    index: Callable[[int], Callable[[int], int]],
+    as_given: str,
+) -> Given:
+    """A range of ``bytes`` among octets that continue its own (``CONTINUED``)."""
+    before, after = sides
+    start = len(before)
+    return Given(
+        f"a range of bytes {CONTINUED}",
+        before + octets + after,
+        start,
+        start + len(octets),
+        index(start),
+        as_given,
+        True,
+        bytes,
+        True,
+    )
 
 
 def forms_of_octets(
@@ -3132,6 +3291,8 @@ def form_fault(given: Given, octets: bytes | None, text: str | None) -> str | No
             before, after = held[: given.pos], held[given.endpos :]
             if not before or not after:
                 return f"the form {given.kind} has no octets on a side of its range"
+            if given.continues:
+                return None
             if before[-1] not in NEVER_UTF8 or after[0] not in NEVER_UTF8:
                 return f"the form {given.kind} has octets about it that may be UTF-8 at an edge"
     else:
@@ -3440,7 +3601,99 @@ def _refused_with(
         finally:
             TALLY.on = was
 
+    def read_of(text: str) -> Outcome:
+        TALLY.on, was = False, TALLY.on
+        try:
+            extra = entry.extra(Calls()) if entry.extra is not None else ()
+            return outcome_of(lambda: getattr(asked.fmt, entry.name)(text, *extra))
+        finally:
+            TALLY.on = was
+
     out += leak_faults(hub, fa, case, name, thrown, port, source_of(given), again)
+    if first:
+        out += hidden_part_faults(hub, fa, case, name, thrown, port, read_of)
+
+
+def moved_part(part: str) -> str:
+    """A part with each ASCII digit and letter moved to the next of its kind, and the rest kept,
+    as ``altered_text`` moves one."""
+    return "".join(_moved(c) for c in part)
+
+
+def _moved(c: str) -> str:
+    if c in "9zZ":
+        return {"9": "0", "z": "a", "Z": "A"}[c]
+    return chr(ord(c) + 1) if c.isascii() and c.isalnum() else c
+
+
+def hidden_part_faults(
+    hub: Hub,
+    fa: FormatAdapter,
+    case: Case,
+    name: str,
+    thrown: BaseException,
+    port: PortRefusal,
+    read: Callable[[str], Outcome],
+) -> list[str]:
+    """Whether a refusal holds a part of the input the adapter names (``hidden_parts``): the text
+    is read again with each such part moved (``moved_part``), and where the refusal is the same,
+    of kind, name, index, count, bound and figures, its message, its notes and the plain items of
+    its ``args`` must be the same too, since they may hold nothing else of the input. Where the
+    refusal is another, or no part can be moved, nothing is held, and the read is counted under
+    ``NOT HELD:``."""
+    text = case.input
+    if fa.hidden_parts is None or text is None:
+        return []
+    parts = [p for p in dict.fromkeys(fa.hidden_parts(case)) if p and p in text]
+    if not parts:
+        return []
+    altered = text
+    for part in sorted(parts, key=len, reverse=True):
+        altered = altered.replace(part, moved_part(part))
+    other = read(altered) if altered != text else None
+    other_port = (
+        port_refusal(hub, fa, other.raised)[0]
+        if other is not None and other.raised is not None
+        else None
+    )
+    if other_port is None or other is None or _figures(other_port) != _figures(port):
+        TALLY.hidden[case.format] += 1
+        return []
+    assert other.raised is not None
+    if _words_of(other.raised) != _words_of(thrown):
+        return [f"{name}'s refusal changes with a part of the input the adapter names"]
+    return []
+
+
+def _figures(port: PortRefusal) -> tuple[Any, ...]:
+    return (port.kind, port.name, port.index, port.count, port.bound, dict(port.figures))
+
+
+_PLAIN = (str, bytes, int, float, bool, type(None))
+
+
+def _plain(held: Any) -> Any:
+    """A value as words: a string, octets or a number by its ``repr``, and a tuple or a list by
+    those of its items, one level down; None of anything else, which is not compared."""
+    if isinstance(held, _PLAIN):
+        return repr(held)
+    if isinstance(held, (tuple, list)):
+        return tuple(repr(item) for item in held if isinstance(item, _PLAIN))
+    return None
+
+
+def _words_of(thrown: BaseException) -> tuple[Any, ...]:
+    """What of a refusal is words: its message, its notes, and the items of its ``args`` and of
+    its members, its slots among them, that are strings, octets or numbers, or tuples or lists of
+    them."""
+    members = dict(getattr(thrown, "__dict__", {}))
+    for cls in type(thrown).__mro__:
+        for slot in getattr(cls, "__slots__", ()):
+            if isinstance(slot, str) and hasattr(thrown, slot):
+                members.setdefault(slot, getattr(thrown, slot))
+    args = tuple(_plain(a) for a in thrown.args)
+    held = tuple(sorted((k, _plain(v)) for k, v in members.items() if k != "__notes__"))
+    return str(thrown), tuple(map(str, getattr(thrown, "__notes__", ()))), args, held
 
 
 def source_of(given: Given) -> Source:
@@ -3449,6 +3702,18 @@ def source_of(given: Given) -> Source:
     and the buffer a view is of."""
     texts = [(given.as_given, "the whole text")]
     objects = [(given.text, "the object read")]
+    if given.continues:
+        # Among characters that continue the text, what the caller gave is the case's text and
+        # the object, and no more: the surroundings are the text's own characters again, and a
+        # run of three of them, or of them and the text, is no part of the input; whereas the text
+        # whole, the octets read and the object are held, and a refusal that holds the
+        # surroundings is held by the plain range of the same case, whose surroundings are of none
+        # of a case's characters (``around_faults``).
+        if not given.octets:
+            return Source(tuple(texts), (), tuple(objects))
+        part = bytes(memoryview(given.text))[given.pos : given.endpos]
+        texts.append((part.decode("utf-8", "replace"), "the octets read"))
+        return Source(tuple(dict.fromkeys(texts)), (part,), tuple(objects))
     if given.octets:
         whole = bytes(memoryview(given.text))
         base = getattr(given.text, "obj", None) if isinstance(given.text, memoryview) else None
@@ -3492,9 +3757,10 @@ def judge_writes(
     expected: str | Expected,
     out: list[str],
     again: bool = False,
+    answered: dict[str, Outcome] | None = None,
 ) -> None:
     """The writes of one value by every format of ``writers``, and their checks, each held to the
-    text ``expected`` or to its refusal."""
+    text ``expected`` or to its refusal; what each answered is kept in ``answered``."""
     suffix = " again" if again else ""
     verdict_alone = WRITE_REASONS in hub.adapter.declared
     if writers:
@@ -3511,6 +3777,8 @@ def judge_writes(
             if entry.name not in hub.plant.drop:
                 TALLY.note(f"by {asked.name}")
                 outcome = call_entry(hub, asked.fmt, entry.name, args, f"{entry.name}{suffix}")
+                if answered is not None:
+                    answered[name] = outcome
                 _judge_write(
                     hub, fa, case, asked, name, outcome, args, fields, expected, verdict_alone, out
                 )
@@ -4028,6 +4296,7 @@ def judge_one(hub: Hub, case: Case) -> list[str]:
         )
         if not written_by_some(hub, fa, case, fields, held.value, out):
             return out
+        answered: dict[str, Outcome] = {}
         judge_writes(
             hub,
             fa,
@@ -4037,7 +4306,9 @@ def judge_one(hub: Hub, case: Case) -> list[str]:
             held.value,
             expected,
             out,
+            answered=answered,
         )
+        out += fa.more_value(case, held.value, answered) if fa.more_value is not None else []
         return out
     if not fa.reads_strings and case.input is not None and holds_lone_surrogate(case.input):
         out.append(f"{fa.factory} reads octets alone, and the case's input holds a lone surrogate")
@@ -4294,6 +4565,7 @@ def run(hub: Hub, figures: bool = True, whole: bool = True) -> Line:
     TALLY.methods = set()
     TALLY.declined = Counter()
     TALLY.cut = Counter()
+    TALLY.hidden = Counter()
     for family in hub.families:
         line.faults += [f"{family.name}: {fault}" for fault in family.faults]
         for case in family.cases:
@@ -4418,6 +4690,61 @@ def _version(text: str) -> tuple[int, ...]:
     return tuple(int(part) for part in text.split("."))
 
 
+def past_ceiling(host: str, ceiling: str) -> bool:
+    """Whether a host's version of Unicode is past a ceiling, by the ceiling's own parts: a host
+    of 15.1.0 or 15.1.1 is within 15.1, and one of 16.0.0 past it."""
+    parts = _version(ceiling)
+    return _version(host)[: len(parts)] > parts
+
+
+def figured(name: str, value: Any) -> bool:
+    """Whether a statement of ``option_figures`` is of an option so set: one that is set, and is
+    no length, integer or switch, whose bound the README and the case state."""
+    return value is not ABSENT and type(value) not in (int, bool) and name not in LENGTHS
+
+
+def figures_faults(hub: Hub) -> list[str]:
+    """A statement of ``option_figures`` that could take the place of what the README or a case
+    states: of a length, or of an option no case sets but to an integer or a switch, which is
+    judged where no case is kept from the suite by a fault."""
+    faults = []
+    whole = not any(f.faults for f in hub.families)
+    for fname, fa in sorted(hub.adapter.formats.items()):
+        for name in sorted(fa.option_figures):
+            settings = [
+                (c.options or {})[name]
+                for c in hub.cases
+                if c.format == fname and name in (c.options or {})
+            ]
+            if name in LENGTHS:
+                faults.append(
+                    f"the adapter states the figures of {fname}'s option {name}, a length"
+                )
+            elif whole and settings and not any(figured(name, v) for v in settings):
+                faults.append(
+                    f"the adapter states the figures of {fname}'s option {name}, which every case"
+                    " sets to an integer or a switch"
+                )
+    return faults
+
+
+def unfigured(hub: Hub) -> Counter[str]:
+    """Of each format and option, the cases run that are refused for the option, set to what is
+    neither an integer nor a switch, whose figures the adapter does not state
+    (``FormatAdapter.option_figures``)."""
+    out: Counter[str] = Counter()
+    for case in hub.cases:
+        name = (case.refused or {}).get("constraint")
+        fa = hub.adapter.formats.get(case.format)
+        if name is None or fa is None or skipped_by(hub, case):
+            continue
+        value = (case.options or {}).get(name, ABSENT)
+        if not figured(name, value) or name in fa.option_figures:
+            continue
+        out[f"{case.format}: the option {name}"] += 1
+    return out
+
+
 def notes(hub: Hub, line: Line) -> list[str]:
     """What the adapter leaves unset or unasked, each a line a reader of the run can check. First,
     under a heading of their own, what no reader can hold, for the port's assessor to read against
@@ -4439,13 +4766,54 @@ def notes(hub: Hub, line: Line) -> list[str]:
         f"NOT HELD: {where} held more than {_BOUND} items, and was read to them, {n} times"
         for where, n in sorted(TALLY.cut.items())
     ]
+    for name, fa in sorted(adapter.formats.items()):
+        if fa.continues is not own_characters:
+            claimed.append(
+                f"NOT HELD: {name}: the characters that continue a range's text are the adapter's,"
+                f" {getattr(fa.continues, '__qualname__', repr(fa.continues))}, which the reader"
+                " cannot judge"
+            )
+        if fa.hidden_parts is None:
+            claimed.append(
+                f"NOT HELD: {name}: the adapter names no part of the input a refusal must not hold"
+                " whatever its length, so one of one or two code points of printable ASCII is held"
+                " by no hold"
+            )
+        else:
+            claimed.append(
+                f"NOT HELD: {name}: the parts of the input a refusal must not hold whatever their"
+                f" length are the adapter's,"
+                f" {getattr(fa.hidden_parts, '__qualname__', repr(fa.hidden_parts))}, which the"
+                " reader cannot judge"
+            )
+        if fa.more_value is not None and fa.more_required is None:
+            claimed.append(
+                f"NOT HELD: {name}: more_value is stated and more_required is not, so no figure"
+                " holds what it asks"
+            )
+    claimed += [
+        f"NOT HELD: {name}: the parts of the input the adapter names, in {n} reads whose refusal"
+        " is another where they are moved, or which have no digit or letter to move"
+        for name, n in sorted(TALLY.hidden.items())
+    ]
+    claimed += [
+        f"NOT HELD: {name}: the class of its refusals, of which the adapter states none: each is"
+        " held to its kind alone"
+        for name, fa in sorted(adapter.formats.items())
+        if fa.refusal_class is None
+    ]
+    claimed += [
+        f"NOT HELD: {where}: the figures of a refusal for it, an option that is no integer, of"
+        f" which the adapter states none: {n} cases"
+        for where, n in sorted(unfigured(hub).items())
+    ]
     ceiling = adapter.unicode_ceiling
     if ceiling is not None:
         claimed.append(
             f"NOT HELD: the adapter states {ceiling} as the newest version of Unicode the hub"
             " states its answers for, which the reader does not read from the README"
         )
-    if ceiling is not None and _version(adapter.unicode_host) > _version(ceiling):
+    if ceiling is not None and past_ceiling(adapter.unicode_host, ceiling):
         claimed.append(
             f"NOT HELD: the host's Unicode {adapter.unicode_host} is past {ceiling}, the newest"
             " version the hub states its answers for: no case states an answer that turns on a"

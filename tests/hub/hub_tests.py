@@ -28,6 +28,7 @@ from .suite import (
     ABSENT,
     BEGIN,
     CAPABILITIES_HEADING,
+    CONTINUED,
     END,
     FAMILIES_HEADING,
     LIMITS_HEADING,
@@ -596,12 +597,22 @@ def _count(hub: Hub, raw: dict[str, Any], case: Case, out: Counter[str]) -> None
         text = "".join(map(chr, text))
     ranged = fa.ranged_case(case) if fa.ranged_case is not None else True
     forms: list[tuple[str, bool]] = []
+    sides = fa.continues(text) if text else ("", "")
+    continued = ranged and all(sides)
     if text is not None and fa.reads_strings:
         forms += [("str", False)] + ([("a range of a str", True)] if ranged else [])
+        forms += [(f"a range of a str {CONTINUED}", True)] if continued else []
     lone = text is not None and any(0xD800 <= ord(c) <= 0xDFFF for c in text)
     if fa.reads_octets and ("octets" in raw or (text is not None and not lone)):
         forms += [(kind, False) for kind in _WHOLE_OCTETS]
         forms += [(kind, True) for kind in _RANGED_OCTETS] if ranged else []
+        raw_text = bytes.fromhex(raw.get("octets") or "").decode("latin-1")
+        mine = (
+            continued
+            if text is not None and not lone
+            else ranged and bool(raw_text) and all(fa.continues(raw_text))
+        )
+        forms += [(f"a range of bytes {CONTINUED}", True)] if mine else []
     others = {id(entry): [each.name] for entry, each in other_readers(fa, case)}
     for kind, of_range in forms:
         for entry in fa.reads:

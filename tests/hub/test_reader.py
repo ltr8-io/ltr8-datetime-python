@@ -16,7 +16,7 @@ import sys
 import time
 import types
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -42,6 +42,7 @@ from .hub_tests import (
 from .made_up import CASES, PIN, adapter, planted, write_hub
 from .suite import (
     ABSENT,
+    CONTINUED,
     TALLY,
     Case,
     Counts,
@@ -59,6 +60,7 @@ from .suite import (
     Write,
     _held_faults,
     _words_faults,
+    _words_of,
     _writer_limits_faults,
     altered_text,
     bound_of,
@@ -69,16 +71,22 @@ from .suite import (
     form_fault,
     givens,
     held_objects,
+    hidden_part_faults,
     judge_case,
     judged,
     leak_faults,
     lifted_options,
     marks,
+    moved_part,
     notes,
     open_hub,
+    own_characters,
     partner_of,
     partners_of,
+    past_ceiling,
+    read_expected,
     read_readme,
+    recorded,
     refusal_differs,
     required_handed,
     run,
@@ -198,6 +206,43 @@ PLANTS: dict[str, tuple[str, str]] = {
         "count-reads.a.1",
         "read(a range of a str) raised MadeSyntaxError('CHARACTER', 0), expected accepted",
     ),
+    "word-class-in-count": (
+        "count-reads.r.1",
+        "the refusal is of the class WordSyntaxError, and the format's syntax refusal is of the"
+        " class MadeSyntaxError",
+    ),
+    "count-class-in-word": (
+        "words.r.1",
+        "the refusal is of the class MadeSyntaxError, and the format's syntax refusal is of the"
+        " class WordSyntaxError",
+    ),
+    "leak-short": ("words.r.1", "WordFormat.read(str)'s refusal changes with a part of the input"),
+    "leak-short-note": (
+        "words.r.1",
+        "WordFormat.read(str)'s refusal changes with a part of the input",
+    ),
+    "leak-short-member": (
+        "words.r.1",
+        "WordFormat.read(str)'s refusal changes with a part of the input",
+    ),
+    "leak-short-tuple": (
+        "words.r.1",
+        "WordFormat.read(str)'s refusal changes with a part of the input",
+    ),
+    "leak-short-list": (
+        "words.r.1",
+        "WordFormat.read(str)'s refusal changes with a part of the input",
+    ),
+    "one-past-end": (
+        "count-options.again.1",
+        f"read(a range of a str {CONTINUED}) refused with constraint MAX: the caller refusal was"
+        " handed another endpos, 7",
+    ),
+    "one-before-start": (
+        "count-options.digits.1",
+        f"CountFormat.read(a range of a str {CONTINUED}) refused with syntax CHARACTER: the index"
+        " 1, expected syntax CHARACTER at 2",
+    ),
     "past-end": (
         "count-reads.a.1",
         "read(a range of a str) raised MadeSyntaxError('CHARACTER', 4), expected accepted",
@@ -271,6 +316,19 @@ PLANTS: dict[str, tuple[str, str]] = {
         "words.a.1",
         "WordFormat.why(str) raised MadeSyntaxError('EMPTY', 0), and it raises nothing",
     ),
+    "max-figure-bound": (
+        "count-options.max.1",
+        "CountFormat.read(str) refused with constraint MAX: the bound 42, where it is 41",
+    ),
+    "max-figure-inclusive": (
+        "count-options.max.1",
+        "CountFormat.read(str) refused with constraint MAX: the inclusive False, where it is True",
+    ),
+    "max-handed-bound": (
+        "count-options.max.1",
+        "CountFormat with the reader's refusals.read(str) refused with constraint MAX: the bound"
+        " -41, where it is 41",
+    ),
     "leak-second-reader": (
         "count-options.long.1",
         "DigitReader.read_digits(str)'s refusal __notes__[0] holds the whole text",
@@ -303,6 +361,11 @@ case and the hold that fail."""
 
 ELSEWHERE = {
     "cause-library": "test_a_library_cause_is_held_as_a_refusal_in_turn",
+    "name-of-five": "test_a_value_s_case_asks_more_value_after_its_writes",
+    "length-bound-off": "test_a_statement_of_figures_takes_no_place_of_the_readme_s_or_the_case_s",
+    "max-handed-int-bound": (
+        "test_a_statement_of_figures_takes_no_place_of_the_readme_s_or_the_case_s"
+    ),
     "leak-key": "test_a_write_s_refusal_holds_nothing_of_the_value",
 }
 
@@ -444,11 +507,14 @@ def test_the_read_back_and_the_write_again_are_of_the_case_s_options(tmp_path: P
 # shares no code with the reader.
 
 
-def _forms(prefix: str, figure: int, ranged_str: int, *, octets: bool = True) -> dict[str, int]:
+def _forms(prefix: str, figure: int, ranged_str: int, empty: int) -> dict[str, int]:
+    """A read's times in each form: of a ``str`` and of octets, and among a text's own characters
+    less the ``empty`` texts, which have none."""
     out = {f"{prefix}(str)": ranged_str, f"{prefix}(a range of a str)": ranged_str}
-    if octets:
-        for form in _OCTET_FORMS:
-            out[f"{prefix}({form})"] = figure
+    for form in _OCTET_FORMS:
+        out[f"{prefix}({form})"] = figure
+    out[f"{prefix}(a range of a str {CONTINUED})"] = ranged_str - empty
+    out[f"{prefix}(a range of bytes {CONTINUED})"] = figure - empty
     return out
 
 
@@ -469,21 +535,21 @@ FIGURES = Counts(
     asked={
         "CountFormat": 2,
         "CountFormat with the reader's refusals": 2,
-        "by CountFormat": 1748,
-        "by CountFormat with the reader's refusals": 1748,
-        "by STANDARD": 1020,
-        "by WordFormat": 126,
-        "by DigitReader": 118,
+        "by CountFormat": 2049,
+        "by CountFormat with the reader's refusals": 2049,
+        "by STANDARD": 1185,
+        "by WordFormat": 144,
+        "by DigitReader": 139,
         "digit_name": 2,
-        **_forms("is_valid", 66, 63),
-        **_forms("read", 66, 63),
-        **_forms("try_read", 58, 55),
-        **_forms("read_value", 58, 55),
-        **_forms("read_int", 58, 55),
-        **_forms("read_str", 58, 55),
-        **_forms("read_end", 58, 55),
-        **_forms("read_digits", 12, 11),
-        **_forms("why", 8, 8),
+        **_forms("is_valid", 66, 63, 5),
+        **_forms("read", 66, 63, 5),
+        **_forms("try_read", 58, 55, 3),
+        **_forms("read_value", 58, 55, 3),
+        **_forms("read_int", 58, 55, 3),
+        **_forms("read_str", 58, 55, 3),
+        **_forms("read_end", 58, 55, 3),
+        **_forms("read_digits", 12, 11, 1),
+        **_forms("why", 8, 8, 2),
         "write_str": 55,
         "write_str(a range of a str)": 55,
         "is_writable_str": 55,
@@ -569,8 +635,12 @@ def _count_case(case: dict[str, Any], out: Counter[str]) -> None:
     if isinstance(text, list):
         text = "".join(map(chr, text))
     forms = ["str", "a range of a str"] if text is not None else []
-    if "octets" in case or (text is not None and not any(0xD800 <= ord(c) <= 0xDFFF for c in text)):
+    forms += [f"a range of a str {CONTINUED}"] if text else []
+    lone = text is not None and any(0xD800 <= ord(c) <= 0xDFFF for c in text)
+    if "octets" in case or (text is not None and not lone):
         forms += _OCTET_FORMS
+        if text if text is not None and not lone else case.get("octets"):
+            forms.append(f"a range of bytes {CONTINUED}")
     for form in forms:
         for name in _READS[kind]:
             ask(f"{name}({form})")
@@ -906,7 +976,7 @@ def test_each_section_of_the_readme_is_read_or_stated(tmp_path: Path) -> None:
     line = run(_hub(tmp_path, counts=FIGURES))
     assert "the section The names of digits is asked through digit_name 2 times" in line.notes
     claimed = [n for n in line.notes if n.startswith("NOT HELD: ")]
-    assert claimed[0].startswith("NOT HELD: 4 claims of the adapter and objects the run read")
+    assert claimed[0].startswith("NOT HELD: 7 claims of the adapter and objects the run read")
     assert "NOT HELD: count: write: 2 values declined by the adapter" in claimed
     assert line.notes[: len(claimed)] == claimed
     assert "NOT HELD: the section The reasons: its table of the reasons, read and held to the" in (
@@ -951,6 +1021,7 @@ def test_the_listing_is_held_to_the_readme_both_ways(tmp_path: Path) -> None:
         _hub(tmp_path, fewer).faults,
         "the listing gives count max, which no case of it states",
         "the capability write_options marks",
+        "the adapter states the figures of count's option max, which every case sets to an",
     )
     said = {"count": {"max": "made up"}, "word": {}}
     _faults_by(
@@ -1018,7 +1089,8 @@ def test_the_adapter_s_reading_of_a_refusal_is_held_to_its_class(tmp_path: Path)
 
 
 def test_a_refusal_of_no_module_of_the_library_fails(tmp_path: Path) -> None:
-    classes = {**adapter(tmp_path).refusal_classes, "syntax": (made_up.MadeSyntaxError, ValueError)}
+    syntax = (made_up.MadeSyntaxError, made_up.WordSyntaxError, ValueError)
+    classes = {**adapter(tmp_path).refusal_classes, "syntax": syntax}
 
     def read(thrown: BaseException) -> PortRefusal | None:
         if type(thrown) is ValueError:
@@ -1648,12 +1720,20 @@ def test_each_form_of_octets_is_asked_and_held(tmp_path: Path) -> None:
     fa = hub.adapter.formats["count"]
     case = next(c for c in hub.cases if c.id == "count-reads.octets.1")
     kinds = [g.kind for g in givens(case, fa)]
-    assert kinds == ["bytes", *_OCTET_FORMS[1:]]
+    assert kinds == ["bytes", *_OCTET_FORMS[1:], f"a range of bytes {CONTINUED}"]
     text = next(c for c in hub.cases if c.id == "count-reads.r.5")
-    assert [g.kind for g in givens(text, fa)][:2] == ["str", "a range of a str"]
-    assert len(givens(text, fa)) == 10
+    kinds = [g.kind for g in givens(text, fa)]
+    assert kinds[:3] == ["str", "a range of a str", f"a range of a str {CONTINUED}"]
+    assert len(kinds) == 12
     lone = next(c for c in hub.cases if c.id == "count-reads.lone.1")
-    assert [g.kind for g in givens(lone, fa)] == ["str", "a range of a str"]
+    assert [g.kind for g in givens(lone, fa)] == [
+        "str",
+        "a range of a str",
+        f"a range of a str {CONTINUED}",
+    ]
+    continued, octets = givens(case, fa)[-1], case.octets or b""
+    assert continued.continues
+    assert continued.text == octets[:1] * 3 + octets + octets[-1:] * 3
     for given in givens(case, fa):
         assert form_fault(given, case.octets, None) is None, given.kind
     wrong = replace(givens(case, fa)[1], text=b"\x31\xff\x32")
@@ -2308,3 +2388,263 @@ def test_the_shared_files_name_no_library() -> None:
     assert found == {name: [] for name in found}
     sample = "ltr8-" + "internet"
     assert named.findall(f"as {sample}'s length of a text") == [sample]
+
+
+def test_a_host_is_past_the_ceiling_by_the_ceiling_s_own_parts() -> None:
+    """A host's version of Unicode is compared to the ceiling by as many parts as the ceiling
+    states: 15.1.0 and 15.1.1 are within 15.1, 16.0.0 and 15.2 are past it. The run notes a host
+    of 15.1.0 under a ceiling of 15.1 as within it."""
+    assert not past_ceiling("15.1.0", "15.1")
+    assert not past_ceiling("15.1.1", "15.1")
+    assert not past_ceiling("15.0.0", "15.1")
+    assert past_ceiling("16.0.0", "15.1")
+    assert past_ceiling("15.2.0", "15.1")
+    assert not past_ceiling("15.1", "15.1.0")
+    assert past_ceiling("15.1.1", "15.1.0")
+
+
+def test_a_host_of_the_ceiling_s_version_is_noted_within_it(tmp_path: Path) -> None:
+    """A host of 15.1.0 under a ceiling of 15.1 is within it, and the run notes no host past it."""
+    notes = _line(tmp_path, unicode_ceiling="15.1", unicode_host="15.1.0").notes
+    assert not [n for n in notes if "the host's Unicode" in n]
+    past = _line(tmp_path, unicode_ceiling="15.1", unicode_host="16.0.0").notes
+    assert [n for n in past if "the host's Unicode 16.0.0 is past 15.1" in n]
+
+
+def test_the_figures_of_an_option_that_is_no_integer_are_held_as_the_adapter_states(
+    tmp_path: Path,
+) -> None:
+    """A refusal for an option that is no integer carries exactly the figures the adapter makes of
+    the option as the case sets it, on the library's refusal and in what the caller's refusal is
+    handed: with no statement, a wrong figure passes, and the run lists the option under the
+    heading of what is not held, by its cases."""
+    unstated = _formats(tmp_path, "count", option_figures={})
+    for plant in ("max-figure-bound", "max-figure-inclusive", "max-handed-bound"):
+        with planted(plant):
+            assert not _line(tmp_path, formats=unstated).failed
+    note = (
+        "NOT HELD: count: the option max: the figures of a refusal for it, an option that is no"
+        " integer, of which the adapter states none: 1 cases"
+    )
+    assert note in _line(tmp_path, formats=unstated).notes
+    assert not [n for n in _line(tmp_path).notes if "an option that is no integer" in n]
+    hub = _hub(tmp_path)
+    case = next(c for c in hub.cases if c.id == "count-options.max.1")
+    port = PortRefusal("constraint", "MAX", bound=41, figures={"inclusive": True})
+    assert refusal_differs(port, read_expected(hub, case, case.refused or {}), None) is None
+    for wrong, words in (
+        (replace(port, figures={}), "no inclusive, where it is True"),
+        (replace(port, figures={"inclusive": 1}), "the inclusive 1, where it is True"),
+        (
+            replace(port, figures={"inclusive": True, "more": 2}),
+            "the more 2, where it carries none",
+        ),
+    ):
+        assert refusal_differs(wrong, read_expected(hub, case, case.refused or {}), None) == words
+
+
+def test_a_range_is_also_read_among_characters_that_continue_its_text(tmp_path: Path) -> None:
+    """A read one character past the range's end, or one before its start, into a character the
+    format reads, passes among the plain surroundings, which hold no such character, and fails
+    among those the adapter states continue the text, by default its own first and last
+    characters three times; and the plain surroundings are still asked."""
+    assert own_characters("42") == ("444", "222")
+    one_side = _formats(tmp_path, "count", continues=lambda text: ("", "7"))
+    line = _line(tmp_path, formats=one_side)
+    assert not line.failed
+    claim = "NOT HELD: count: the characters that continue a range's text are the adapter's"
+    assert [n for n in line.notes if n.startswith(claim)]
+    assert not [n for n in _line(tmp_path).notes if n.startswith(claim)]
+    assert not [name for name in line.asked if CONTINUED in name and "read_end(" in name]
+    hub = _hub(tmp_path)
+    fa = hub.adapter.formats["count"]
+    case = next(c for c in hub.cases if c.id == "count-reads.r.5")
+    text = case.input or ""
+    of_str = next(g for g in givens(case, fa) if g.kind == f"a range of a str {CONTINUED}")
+    assert source_of(of_str).texts == ((text, "the whole text"),)
+    assert source_of(of_str).objects == ((of_str.text, "the object read"),)
+    of_bytes = next(g for g in givens(case, fa) if g.kind == f"a range of bytes {CONTINUED}")
+    assert source_of(of_bytes).octets == (text.encode("utf-8"),)
+    unranged = _hub(tmp_path, formats=_formats(tmp_path, "count", ranged_case=lambda c: False))
+    assert not [name for name in counted(unranged) if CONTINUED in name and "read_end(" in name]
+    plain = _formats(tmp_path, "count", continues=lambda text: ("", ""))
+    digits = _formats(tmp_path, "count", continues=lambda text: ("7", "7"))
+    for plant in ("one-past-end", "one-before-start"):
+        with planted(plant):
+            assert not _line(tmp_path, formats=plain).failed
+            assert _line(tmp_path, formats=digits).failed
+    with planted("past-end"):
+        line = _line(tmp_path, formats=plain)
+    _fails_by(line, "count-reads.a.1", "read(a range of a str) raised MadeSyntaxError")
+    line = _line(tmp_path)
+    assert not line.failed
+    assert line.asked[f"read(a range of bytes {CONTINUED})"] == 61
+
+
+def test_a_refusal_is_of_the_one_class_its_format_raises_where_the_adapter_states_it(
+    tmp_path: Path,
+) -> None:
+    """Where the adapter states the class of each kind a format's refusals are, a refusal of
+    another format's class of the kind fails, and one of a kind it states none of; where it states
+    none, the refusal is held to its kind alone and the format is listed under the heading of what
+    is not held; and a class of no kind the adapter lists is a fault of the adapter."""
+    unstated = _formats(tmp_path, "word", refusal_class=None)
+    with planted("count-class-in-word"):
+        line = _line(tmp_path, formats=unstated)
+    assert not line.failed
+    note = (
+        "NOT HELD: word: the class of its refusals, of which the adapter states none: each is held"
+        " to its kind alone"
+    )
+    assert note in line.notes
+    assert not [n for n in _line(tmp_path).notes if "the class of its refusals" in n]
+    none = _formats(tmp_path, "word", refusal_class={})
+    _fails_by(_line(tmp_path, formats=none), "words.r.1", "and the format has no syntax refusal")
+    other = _formats(tmp_path, "word", refusal_class={"syntax": made_up.OtherSyntaxError})
+    assert (
+        "the adapter states word's syntax refusal of the class OtherSyntaxError, which is no class"
+        " of the kind" in _line(tmp_path, formats=other).faults
+    )
+
+
+def test_a_part_of_the_input_the_adapter_names_is_held_whatever_its_length(
+    tmp_path: Path,
+) -> None:
+    """A refusal that holds two letters of the input passes the hold of a run of three, and fails
+    where the adapter names them; a part the text does not hold is passed over, and one that
+    cannot be moved holds nothing, and its reads are listed under the heading of what is not
+    held."""
+    assert moved_part("a9zZ:é") == "b0aA:é"
+    unnamed = _formats(tmp_path, "word", hidden_parts=None)
+    for plant in ("leak-short", "leak-short-note", "leak-short-member", "leak-short-tuple"):
+        with planted(plant):
+            assert not _line(tmp_path, formats=unnamed).failed
+    with planted("leak-short-list"):
+        line = _line(tmp_path, formats=unnamed)
+    assert not line.failed
+    assert (
+        "NOT HELD: word: the adapter names no part of the input a refusal must not hold whatever"
+        " its length, so one of one or two code points of printable ASCII is held by no hold"
+        in line.notes
+    )
+    assert (
+        "NOT HELD: word: the parts of the input a refusal must not hold whatever their length are"
+        " the adapter's, word_format.<locals>.<lambda>, which the reader cannot judge"
+        in _line(tmp_path).notes
+    )
+    line = _line(tmp_path)
+    assert not line.failed
+    assert not [n for n in line.notes if "the parts of the input the adapter names, in" in n]
+    unmoved = _formats(tmp_path, "word", hidden_parts=lambda case: [":"])
+    assert not [
+        n
+        for n in _line(tmp_path, formats=unmoved).notes
+        if "the parts of the input the adapter names, in" in n
+    ]
+    hub = _hub(tmp_path)
+    fa = hub.adapter.formats["word"]
+    case = next(c for c in hub.cases if c.id == "words.r.1")
+    here = made_up.WordSyntaxError("refused at 2", "CHARACTER", 2)
+    port = PortRefusal("syntax", "CHARACTER", index=2)
+    elsewhere = made_up.WordSyntaxError("refused at 1", "CHARACTER", 1)
+    again = hidden_part_faults(
+        hub, fa, case, "read", here, port, lambda t: Outcome(raised=elsewhere)
+    )
+    assert again == []
+    said = made_up.WordSyntaxError("refused at 2", "CHARACTER", 2)
+    made_up._SAID[id(said)] = (said, " after bc")
+    asked: list[str] = []
+
+    def reading(text: str) -> Outcome:
+        asked.append(text)
+        return Outcome(raised=here)
+
+    class Slotted(made_up.WordSyntaxError):
+        __slots__ = ("detail",)
+        detail: str
+
+    slotted = [Slotted("refused at 2", "CHARACTER", 2) for _ in range(2)]
+    slotted[0].detail, slotted[1].detail = "ab", "bc"
+    assert _words_of(slotted[0]) != _words_of(slotted[1])
+    two = replace(fa, hidden_parts=lambda case: ["C", "ab"])
+    assert hidden_part_faults(hub, two, case, "read", here, port, reading) == []
+    assert asked == ["bcD"]
+    holding = made_up.WordSyntaxError("refused at 2", "CHARACTER", 2)
+    holding.args = (*holding.args, "bc")
+    assert hidden_part_faults(hub, fa, case, "read", here, port, lambda t: Outcome(raised=holding))
+    assert hidden_part_faults(hub, fa, case, "read", here, port, lambda t: Outcome(raised=said))
+    breaking = _formats(tmp_path, "word", hidden_parts=lambda case: ["\u00e9"])
+    note = (
+        "NOT HELD: word: the parts of the input the adapter names, in 1 reads whose refusal is"
+        " another where they are moved, or which have no digit or letter to move"
+    )
+    assert note in _line(tmp_path, formats=breaking).notes
+
+
+def test_a_value_s_case_asks_more_value_after_its_writes(tmp_path: Path) -> None:
+    """A case of a value asks ``more_value`` after its writes, with the port's value and what each
+    write answered; what it asks through ``recorded`` is tallied and held to the figures, and a
+    fault of the library only it asks fails the case."""
+    seen: list[tuple[str, Any, dict[str, Any]]] = []
+
+    def named(case: Any, value: Any, answered: Mapping[str, Outcome]) -> list[str]:
+        seen.append((case.id, value, {k: v.value for k, v in answered.items()}))
+        if value is None or not 0 <= value.n <= 9:
+            return []
+        name = recorded(made_up.digit_name, value.n)
+        return [] if name == "five" or value.n != 5 else [f"digit_name answered {name!a}"]
+
+    def required(case: Any) -> list[str]:
+        return ["digit_name"] if case.value is not ABSENT and 0 <= case.value["n"] <= 9 else []
+
+    unrequired = _formats(tmp_path, "count", more_value=named)
+    assert (
+        "NOT HELD: count: more_value is stated and more_required is not, so no figure holds what"
+        " it asks" in _line(tmp_path, formats=unrequired).notes
+    )
+    asking = _formats(tmp_path, "count", more_value=named, more_required=required)
+    line = _line(tmp_path, formats=asking)
+    assert not line.failed
+    assert line.asked["digit_name"] == FIGURES.asked["digit_name"] + 1
+    five = next(each for each in seen if each[1] == made_up.Count(5))
+    assert five[2]["CountFormat.write"] == "5"
+    with planted("name-of-five"):
+        assert not _line(tmp_path).failed
+        line = _line(tmp_path, formats=asking)
+    assert [d for ds in line.failed.values() for d in ds] == ["digit_name answered 'fiv'"]
+    held = run(_hub(tmp_path, counts=FIGURES, formats=asking))
+    _faults_by(
+        held.faults,
+        "the run asked digit_name 3 times, and the adapter states 2",
+        "the run asked digit_name, of the section The names of digits, 3 times",
+    )
+
+
+def test_a_statement_of_figures_takes_no_place_of_the_readme_s_or_the_case_s(
+    tmp_path: Path,
+) -> None:
+    """A statement of ``option_figures`` is used only of an option set to what is no length,
+    integer or switch: a length's bound is the README's, and an integer's the case's, whatever the
+    adapter states, and a statement that could take their place is a fault of the adapter."""
+
+    def off(value: Any, side: str, caller: bool) -> dict[str, Any]:
+        return {"bound": value + (0 if caller else 1)}
+
+    def negated(value: Any, side: str, caller: bool) -> dict[str, Any]:
+        n = value["n"] if isinstance(value, dict) else value
+        return {"bound": -n} if caller else made_up._max_figures(value, side, caller)
+
+    lengths = _formats(tmp_path, "count", option_figures={"max_length": off, "min_length": off})
+    with planted("length-bound-off"):
+        line = _line(tmp_path, formats=lengths)
+    assert line.failed
+    assert "the adapter states the figures of count's option max_length, a length" in line.faults
+    ints = _formats(tmp_path, "count", option_figures={"max": negated})
+    with planted("max-handed-int-bound"):
+        assert _line(tmp_path, formats=ints).failed
+    digits = _formats(tmp_path, "count", option_figures={"max_digits": off})
+    assert (
+        "the adapter states the figures of count's option max_digits, which every case sets to an"
+        " integer or a switch" in _line(tmp_path, formats=digits).faults
+    )
+    assert not _line(tmp_path).faults

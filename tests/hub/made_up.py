@@ -72,18 +72,38 @@ class MadeSyntaxError(MadeError):
         self.index = index
 
 
+class WordSyntaxError(MadeSyntaxError):
+    """The syntax refusal of ``WordFormat``, which no other format raises."""
+
+    def __str__(self) -> str:
+        said = _SAID.get(id(self))
+        return str(self.args[0]) + (said[1] if said is not None and said[0] is self else "")
+
+
+# What a plant has a refusal say beyond its ``args``, by the refusal's id, the refusal kept with it
+# so that no other takes its id.
+_SAID: dict[int, tuple[BaseException, str]] = {}
+
+
 class OtherSyntaxError(MadeSyntaxError):
     """A subclass, which no refusal of the library is."""
 
 
 class MadeConstraintError(MadeError):
     def __init__(
-        self, message: str, constraint: str, bound: int | None = None, count: int | None = None
+        self,
+        message: str,
+        constraint: str,
+        bound: int | None = None,
+        count: int | None = None,
+        inclusive: bool | None = None,
     ) -> None:
         super().__init__(message, constraint, bound, count)
         self.constraint = constraint
         self.bound = bound
         self.count = count
+        # Of a ``max`` set as an object, whether the bound itself is admitted.
+        self.inclusive = inclusive
 
 
 class MadeLimitError(MadeError):
@@ -184,7 +204,16 @@ def _given(text: Any, pos: int, endpos: int) -> tuple[str | bytes, int, int, boo
         pos = 0
     if bug("past-end"):
         endpos = size
+    # A scan that reads on into a digit about the range, which the plain surroundings hold none of.
+    if bug("one-past-end") and endpos < size and _a_digit(data[endpos]):
+        endpos += 1
+    if bug("one-before-start") and pos > 0 and _a_digit(data[pos - 1]):
+        pos -= 1
     return data, pos, endpos, octets
+
+
+def _a_digit(unit: str | int) -> bool:
+    return (unit if isinstance(unit, str) else chr(unit)) in "0123456789"
 
 
 def _code_points(part: str | bytes) -> int:
@@ -195,7 +224,9 @@ class _Refusals(Protocol):
     def syntax(self, *args: Any) -> Exception: ...
 
 
-def _syntax_error(text: Any, reason: str, index: int) -> Exception:
+def _syntax_error(
+    text: Any, reason: str, index: int, of: type[MadeSyntaxError] = MadeSyntaxError
+) -> Exception:
     shown = text if isinstance(text, str) else bytes(memoryview(text)).decode("latin-1")
     if bug("index"):
         index += 1
@@ -210,6 +241,7 @@ def _syntax_error(text: Any, reason: str, index: int) -> Exception:
         message += "".join(c for c in shown if not c.isascii())[:1]
     if bug("message-varies"):
         message += f" ({sum(map(ord, shown)) % 7})"
+    near = "".join(c for c in shown if c.isascii())[:2]
     if bug("leak-attribute") or bug("leak-property") or bug("leak-method"):
         return Leaky(message, reason, index, shown)
     if bug("leak-repr"):
@@ -229,7 +261,21 @@ def _syntax_error(text: Any, reason: str, index: int) -> Exception:
         return OtherSyntaxError(message, reason, index)
     if bug("foreign"):
         return ValueError(message)
-    error = MadeSyntaxError(message, reason, index)
+    if bug("word-class-in-count") and of is MadeSyntaxError:
+        of = WordSyntaxError
+    if bug("count-class-in-word") and of is WordSyntaxError:
+        of = MadeSyntaxError
+    error = of(message, reason, index)
+    if bug("leak-short") and of is WordSyntaxError:
+        _SAID[id(error)] = (error, f" after {near}")
+    if bug("leak-short-note") and of is WordSyntaxError:
+        error.add_note(near)
+    if bug("leak-short-member") and of is WordSyntaxError:
+        error.shown = near  # type: ignore[attr-defined]
+    if bug("leak-short-tuple") and of is WordSyntaxError:
+        error.args = (*error.args, (near,))
+    if bug("leak-short-list") and of is WordSyntaxError:
+        error.args = (*error.args, [near])
     if bug("leak-note"):
         error.add_note(shown)
     if bug("leak-name"):
@@ -363,18 +409,25 @@ class _Read:
         if bug("bound-missing"):
             bound = None  # type: ignore[assignment]
         if self.refusal is None or bug("caller-ignored"):
+            carried = bound + 1 if bug("length-bound-off") else bound
             return MadeConstraintError(
-                f"{constraint} of {bound}: {count}", constraint, bound, count
+                f"{constraint} of {carried}: {count}", constraint, carried, count
             )
         return self.refusal.length(  # type: ignore[no-any-return]
             self.text, self.pos, self.endpos, self.fmt, constraint, count, bound
         )
 
-    def bound(self, constraint: str, bound: int) -> Exception:
+    def bound(self, constraint: str, bound: int, inclusive: bool | None = None) -> Exception:
         if self.refusal is None or bug("caller-ignored"):
-            return MadeConstraintError(f"{constraint}", constraint)
+            if inclusive is None:
+                return MadeConstraintError(f"{constraint}", constraint)
+            carried = bound + 1 if bug("max-figure-bound") else bound
+            inclusive = not inclusive if bug("max-figure-inclusive") else inclusive
+            return MadeConstraintError(f"{constraint}", constraint, carried, None, inclusive)
+        handed = -bound if bug("max-handed-bound") and inclusive is not None else bound
+        handed = -bound if bug("max-handed-int-bound") and inclusive is None else handed
         return self.refusal.bound(  # type: ignore[no-any-return]
-            self.text, self.pos, self.endpos, self.fmt, constraint, bound
+            self.text, self.pos, self.endpos, self.fmt, constraint, handed
         )
 
     def limit(self, limit: str, bound: int, index: int) -> Exception:
@@ -462,7 +515,7 @@ class CountFormat:
         min_length: int | None = None,
         max_length: int | None = None,
         max_digits: int | None = None,
-        max: int | None = None,
+        max: int | Mapping[str, Any] | None = None,
         allow_plus: bool = False,
         read_refusal: Any = None,
         write_refusal: Any = None,
@@ -477,10 +530,18 @@ class CountFormat:
             raise (MadeError if bug("options-class") else ValueError)("the lengths admit nothing")
         if max_digits is not None and max_digits < 1:
             raise ValueError("max_digits is below 1")
-        if max is not None and max < 0:
+        inclusive = None
+        most: int | None = None
+        if isinstance(max, Mapping):
+            most, inclusive = max["n"], max["inclusive"]
+        else:
+            most = max
+        if most is not None and most < 0:
             raise ValueError("max is below 0")
         self.min_length, self.max_length = shortest, longest
-        self.max_digits, self.max, self.allow_plus = max_digits, max, allow_plus
+        self.max_digits, self.allow_plus = max_digits, allow_plus
+        self.max: int | None = most
+        self.max_inclusive: bool | None = inclusive
         self._read_refusal, self._write_refusal = read_refusal, write_refusal
 
     # A read.
@@ -513,8 +574,10 @@ class CountFormat:
         n = int(digits)
         if n > RANGE:
             return read.limit("RANGE", RANGE + (1 if bug("limit-bound") else 0), start)
-        if self.max is not None and n > self.max:
-            return read.bound("MAX", self.max)
+        if self.max is not None and (
+            n > self.max or (n == self.max and self.max_inclusive is False)
+        ):
+            return read.bound("MAX", self.max, self.max_inclusive)
         return n, start
 
     def _read(self, text: Any, pos: int, endpos: int, quiet: bool = False) -> int | None:
@@ -798,7 +861,7 @@ class WordFormat:
     def read(self, text: Any, /, pos: int = 0, endpos: int = sys.maxsize) -> Word:
         why = self._why(text, pos, endpos)
         if why is not None:
-            _raise(_syntax_error(text, why.reason, why.index))
+            _raise(_syntax_error(text, why.reason, why.index, WordSyntaxError))
         data, pos, endpos, _ = _given(text, pos, endpos)
         part = data[pos:endpos]
         return Word(part if isinstance(part, str) else part.decode("ascii"))
@@ -823,7 +886,7 @@ class WordFormat:
         if why is not None:
             message = f"refused for {why.reason}" + (f": {word}" if bug("leak-value") else "")
             message += " of a word" if bug("leak-key") else ""
-            _raise(MadeSyntaxError(message, why.reason, why.index))
+            _raise(WordSyntaxError(message, why.reason, why.index))
         return word
 
     def is_writable_value(self, word: str, /) -> bool:
@@ -843,6 +906,8 @@ def digit_name(digit: int) -> str | Unnamed:
     names = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
     if not 0 <= digit <= 9:
         return Unnamed("RANGE") if not bug("unnamed-mutable") else _Mutable("RANGE", 0)  # type: ignore[return-value]
+    if bug("name-of-five") and digit == 5:
+        return "fiv"
     return names[digit] + ("s" if bug("name") else "")
 
 
@@ -997,7 +1062,7 @@ CASES: dict[str, list[dict[str, Any]]] = {
             "id": "count-options.max.1",
             "format": "count",
             "input": "42",
-            "options": {"max": 41},
+            "options": {"max": {"n": 41, "inclusive": True}},
             "refused": {"constraint": "max"},
         },
         {
@@ -1322,7 +1387,10 @@ def _refusal(thrown: BaseException) -> PortRefusal | None:
     if isinstance(thrown, MadeSyntaxError):
         return PortRefusal("syntax", thrown.reason, index=thrown.index)
     if isinstance(thrown, MadeConstraintError):
-        return PortRefusal("constraint", thrown.constraint, count=thrown.count, bound=thrown.bound)
+        figures = {} if thrown.inclusive is None else {"inclusive": thrown.inclusive}
+        return PortRefusal(
+            "constraint", thrown.constraint, count=thrown.count, bound=thrown.bound, figures=figures
+        )
     if isinstance(thrown, MadeLimitError):
         return PortRefusal(
             "limit", thrown.limit, index=thrown.index, count=thrown.count, bound=thrown.bound
@@ -1346,12 +1414,30 @@ def _digit_name(case: Case) -> list[str]:
     return []
 
 
+def _bound_of(value: Any) -> bool:
+    """Whether an option is ``max`` as an object: its figure and whether it is admitted."""
+    return (
+        isinstance(value, dict)
+        and value.keys() == {"n", "inclusive"}
+        and _int(value["n"])
+        and type(value["inclusive"]) is bool
+    )
+
+
+def _max_figures(value: Any, side: str, caller: bool) -> dict[str, Any]:
+    """The figures a refusal for ``max`` set as an object carries: the caller's is handed the
+    bound; the library's read carries the bound and whether it is admitted, and its write none."""
+    if caller:
+        return {"bound": value["n"]}
+    return {"bound": value["n"], "inclusive": value["inclusive"]} if side == "read" else {}
+
+
 COUNT_LISTING = Listing(
     options={
         "min_length": _int,
         "max_length": _int,
         "max_digits": _int,
-        "max": _int,
+        "max": lambda v: _int(v) or _bound_of(v),
         "allow_plus": lambda v: type(v) is bool,
     },
     reasons={"CHARACTER": True, "EMPTY": True, "RANGE": True},
@@ -1422,6 +1508,13 @@ def count_format(**changes: Any) -> FormatAdapter:
         value=lambda f: Count(f["n"]) if 0 <= f["n"] <= RANGE else None,
         fields=_count_of,
         digit_run=lambda option, text, options: len(text) if option == "max_digits" else None,
+        option_figures={"max": _max_figures},
+        refusal_class={
+            "syntax": MadeSyntaxError,
+            "constraint": MadeConstraintError,
+            "limit": MadeLimitError,
+            "unwritable": MadeTextError,
+        },
         value_texts=lambda case, fields: [],
         spelling=lambda case, fields: str(fields["n"]) if fields["n"] >= 0 else None,
         unasked={
@@ -1456,6 +1549,8 @@ def word_format(**changes: Any) -> FormatAdapter:
         ),
         factory="WordFormat",
         make=lambda options, callers: WordFormat(),
+        refusal_class={"syntax": WordSyntaxError},
+        hidden_parts=lambda case: [(case.input or "")[:2]],
         reads=(
             Read("read", "raising", answer=lambda v, c: word_of(v)),
             Read("why", "refusal", refusal=why),
@@ -1481,6 +1576,7 @@ def name_format(**changes: Any) -> FormatAdapter:
         ),
         factory="digit_name",
         make=lambda options, callers: digit_name,
+        refusal_class={},
         reads=(),
         reads_octets=False,
         more=_digit_name,
@@ -1507,7 +1603,7 @@ def adapter(root: Path, **changes: Any) -> Adapter:
             "MadeError": "the base of the refusals",
         },
         refusal_classes={
-            "syntax": (MadeSyntaxError, Leaky, Shown),
+            "syntax": (MadeSyntaxError, WordSyntaxError, Leaky, Shown),
             "constraint": (MadeConstraintError,),
             "limit": (MadeLimitError,),
             "unwritable": (MadeTextError,),
@@ -1524,6 +1620,7 @@ def adapter(root: Path, **changes: Any) -> Adapter:
             "again": "words",
             "label": "name",
             "ceiling": "bound",
+            "inclusive": "figure",
         },
         own={"words": lambda case: case.format == "word"},
         differences={
