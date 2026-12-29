@@ -87,11 +87,14 @@ class MadeConstraintError(MadeError):
 
 
 class MadeLimitError(MadeError):
-    def __init__(self, message: str, limit: str, bound: int, index: int) -> None:
+    def __init__(
+        self, message: str, limit: str, bound: int, index: int, count: int | None = None
+    ) -> None:
         super().__init__(message, limit, bound, index)
         self.limit = limit
         self.bound = bound
         self.index = index
+        self.count = count
 
 
 class MadeTextError(ValueError):
@@ -598,12 +601,14 @@ class CountFormat:
                 return None
             if bug("write-kind"):
                 _raise(MadeSyntaxError(f"refused for {reason}", reason, 0))
-            if reason == "RANGE" and (bug("write-range-as-limit") or bug("write-limit-bound")):
+            as_limit = bug("write-range-as-limit") or bug("write-limit-bound")
+            if reason == "RANGE" and (as_limit or bug("write-limit-count")):
                 bound = RANGE + (1 if bug("write-limit-bound") else 0)
+                count = len(str(n)) if bug("write-limit-count") else None
                 self._refuse_write(
                     str(n),
                     lambda r: r.limit(str(n), self._handed_fmt, "RANGE", bound, None),
-                    MadeLimitError("past the limit RANGE", "RANGE", bound, None),  # type: ignore[arg-type]
+                    MadeLimitError("past the limit RANGE", "RANGE", bound, None, count),  # type: ignore[arg-type]
                 )
             self._refuse_write(
                 "",
@@ -1319,7 +1324,9 @@ def _refusal(thrown: BaseException) -> PortRefusal | None:
     if isinstance(thrown, MadeConstraintError):
         return PortRefusal("constraint", thrown.constraint, count=thrown.count, bound=thrown.bound)
     if isinstance(thrown, MadeLimitError):
-        return PortRefusal("limit", thrown.limit, index=thrown.index, bound=thrown.bound)
+        return PortRefusal(
+            "limit", thrown.limit, index=thrown.index, count=thrown.count, bound=thrown.bound
+        )
     if isinstance(thrown, MadeTextError):
         return PortRefusal("unwritable", thrown.reason)
     return None

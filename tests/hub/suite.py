@@ -118,10 +118,12 @@ by another hold fails (``test_each_plant_fails_by_the_hold_that_catches_it``):
     ``why-`` and ``unnamed-`` plants).
 
 Each hold the contract's "A reader's own tests" lists is proved in ``test_reader.py``, by a test
-whose name says it. 283 mutants of the holds were run, each alone, against ``test_reader.py``
-alone, and 282 were killed. The one that survives is equivalent: it holds no ``str`` or ``bytes``
+whose name says it. 303 mutants of the holds were run, each alone, against ``test_reader.py``
+alone, and 301 were killed. The two that survive are equivalent. One holds no ``str`` or ``bytes``
 by identity, and a ``str`` or ``bytes`` of three or more is found by its words or its octets in any
-case, while one shorter is not held on purpose. Five mutants of ``hub_tests.py`` were run also
+case, while one shorter is not held on purpose. The other gives a write by the adapter's
+``writer_limits`` for a reason that is no writer's, which the README's check makes a fault in any
+case. Five mutants of ``hub_tests.py`` were run also
 against a port's ``tests/test_hub_suite.py``, and four survive there: three weaken an assertion of
 ``_held_by`` and so pass a correct reader, and one counts a difference once where the port lists
 none; ``test_reader.py`` kills each.
@@ -163,12 +165,17 @@ What the reader does not hold, its stated limits:
   question to hold here: a write's answer is held to be a ``str`` and no subclass, and a refused
   write to answer nothing.
 - A key of a value is held only where the adapter's ``value_texts`` names it.
-- A rule the README states for every case, with no question of its own to ask (ltr8-internet's
-  length of a text, answered from at most four octets a code point), is held only as each case
-  holds it; its section is stated as a string, under ``NOT HELD:``.
-- Where an answer turns on the host's Unicode and the adapter states the newest version the hub
-  answers for (``Adapter.unicode_ceiling``), a host past it is listed under ``NOT HELD:``
-  (``test_a_host_past_the_hub_s_unicode_is_noted_as_not_held``).
+- A rule the README states for every case, with no question of its own to ask (a length answered
+  from at most four octets a code point), is held only as each case holds it; its section is
+  stated as a string, under ``NOT HELD:``.
+- The newest version of Unicode a hub answers for is the adapter's statement
+  (``Adapter.unicode_ceiling``): the hubs state it in no one form a reader can parse. The run lists
+  the statement under ``NOT HELD:`` on every host, for the assessor to read against the README,
+  and a host past it besides (``test_a_host_past_the_hub_s_unicode_is_noted_as_not_held``).
+- The ``by`` names tally a call by the name of the format that answered it, the factory's among
+  them. Two formats one factory makes are tallied under its one name, and the count of the case
+  files sums them alike: the figure is the factory's, and not each format's. A fault in one of the
+  two is found by its case, and not by the figure.
 """
 
 import array
@@ -1250,9 +1257,10 @@ class FormatAdapter:
     # read is asked (``hub_tests.counted``). ``value`` where None.
     accepted_value: Callable[[Json], Any] | None = None
     # Of each writer's reason the port gives by its limit refusal, as the hub's ``docs/surface.md``
-    # names a limit for that write: the limit's name and its bound. A write refused for the reason
-    # is held to a limit refusal of that name and bound, at no index, and to nothing else.
-    writer_limits: Mapping[str, tuple[str, int]] = field(default_factory=dict)
+    # names a limit for that write: the limit's name. A write refused for the reason is held to a
+    # limit refusal of that name, of the figure the README's limits table states for the format,
+    # at no index and with no count, and to nothing else.
+    writer_limits: Mapping[str, str] = field(default_factory=dict)
     # The read whose answer is the value written; the first raising read by default.
     value_read: str | None = None
     # The options of a read again, once each that names a constraint on the value is left out.
@@ -1564,7 +1572,7 @@ def readme_faults(readme: Readme, adapter: Adapter, formats: Mapping[str, Format
         if "max_length" in fmt.listing.constraints and length_row(readme, name) is None:
             faults.append(f"its ceilings of max_length have no row of {name}")
     faults += _tables_of_names_faults(readme, formats)
-    faults += _writer_limits_faults(adapter, formats)
+    faults += _writer_limits_faults(readme, adapter, formats)
     faults += _tabled_faults(readme, adapter, formats)
     faults += _sections_faults(readme, adapter)
     return faults
@@ -1622,13 +1630,16 @@ def _tables_of_names_faults(readme: Readme, formats: Mapping[str, Format]) -> li
     return faults
 
 
-def _writer_limits_faults(adapter: Adapter, formats: Mapping[str, Format]) -> list[str]:
+def _writer_limits_faults(
+    readme: Readme, adapter: Adapter, formats: Mapping[str, Format]
+) -> list[str]:
     """Each writer's reason the adapter gives by a limit refusal is a writer's reason of the
-    format, and its limit one of the format's limits."""
+    format, and its limit one of the format's limits, whose figure the README states for it."""
     faults: list[str] = []
     for name, fa in sorted(adapter.formats.items()):
         fmt = formats.get(name)
-        for reason, (limit, _) in sorted(fa.writer_limits.items()):
+        for reason, limit in sorted(fa.writer_limits.items()):
+            rows = [r for r in readme.limits if r.refusal == limit and name in r.reads]
             if fmt is None or reason not in fmt.writer_reasons:
                 faults.append(
                     f"the adapter gives {reason} of {name} by a limit, and it is no writer's"
@@ -1638,6 +1649,11 @@ def _writer_limits_faults(adapter: Adapter, formats: Mapping[str, Format]) -> li
                 faults.append(
                     f"the adapter gives {reason} of {name} by the limit {limit}, which {name}"
                     " has not"
+                )
+            elif not any(r.high is not None for r in rows):
+                faults.append(
+                    f"the adapter gives {reason} of {name} by the limit {limit}, whose figure the"
+                    f" README's table {LIMITS_HEADING} does not state for {name}"
                 )
     return faults
 
@@ -2334,7 +2350,8 @@ def write_expected(
     if "reason" in refused and fa is not None and refused["reason"] in fmt.writer_reasons:
         limit = fa.writer_limits.get(refused["reason"])
         if limit is not None:
-            return Expected("limit", limit[0], None, ("absent",), (limit[1],), True)
+            figures = _limit_figures(hub, case, limit)
+            return Expected("limit", limit, None, ("absent",), figures, True)
     if "reason" in refused:
         reason = refused["reason"]
         kind: RefusalKind = (
@@ -4423,6 +4440,11 @@ def notes(hub: Hub, line: Line) -> list[str]:
         for where, n in sorted(TALLY.cut.items())
     ]
     ceiling = adapter.unicode_ceiling
+    if ceiling is not None:
+        claimed.append(
+            f"NOT HELD: the adapter states {ceiling} as the newest version of Unicode the hub"
+            " states its answers for, which the reader does not read from the README"
+        )
     if ceiling is not None and _version(adapter.unicode_host) > _version(ceiling):
         claimed.append(
             f"NOT HELD: the host's Unicode {adapter.unicode_host} is past {ceiling}, the newest"

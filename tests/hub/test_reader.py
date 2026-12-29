@@ -59,6 +59,7 @@ from .suite import (
     Write,
     _held_faults,
     _words_faults,
+    _writer_limits_faults,
     altered_text,
     bound_of,
     caller_refusal,
@@ -279,6 +280,10 @@ PLANTS: dict[str, tuple[str, str]] = {
         "write_value refused with limit RANGE: another kind or name, expected unwritable RANGE",
     ),
     "write-limit-bound": (
+        "count-writes.w.6",
+        "write_value refused with limit RANGE: another kind or name, expected unwritable RANGE",
+    ),
+    "write-limit-count": (
         "count-writes.w.6",
         "write_value refused with limit RANGE: another kind or name, expected unwritable RANGE",
     ),
@@ -1972,7 +1977,7 @@ def test_the_drop_of_the_one_row_a_table_must_hold_is_its_fault_exactly(tmp_path
         "the format has no reason 'NEGATIVE'",
     )
     uncounted = {k: v for k, v in hub.readme.capabilities.items() if k != "RANGE"}
-    count = replace(hub.adapter.formats["count"], writer_limits={"RANGE": ("RANGE", made_up.RANGE)})
+    count = replace(hub.adapter.formats["count"], writer_limits={"RANGE": "RANGE"})
     limited = replace(
         hub,
         readme=replace(hub.readme, capabilities=uncounted),
@@ -2025,11 +2030,14 @@ def test_an_answer_that_is_an_index_is_mapped_from_the_range(tmp_path: Path) -> 
 
 def test_a_writer_s_reason_given_by_the_port_s_limit_is_held_as_stated(tmp_path: Path) -> None:
     """Where the adapter states that the port gives a writer's reason by its limit refusal, the
-    write is held to a limit of that name and bound at no index, and to nothing else: the
-    library's refusal of the reason's own kind fails, and so does a limit of another bound; a
-    statement of no writer's reason, or of a limit the format has not, is a fault."""
+    write is held to a limit of that name, of the figure the README states, at no index and with
+    no count, and to nothing else: the library's refusal of the reason's own kind fails, and so do
+    a limit of another figure and one with a count. The statement holds no figure, so no library
+    and statement agree on a wrong one: the README's moved, a right library fails. A statement of
+    no writer's reason, of a limit the format has not, or of one whose figure the README does not
+    state, is a fault."""
     count = adapter(tmp_path).formats["count"]
-    stated = _formats(tmp_path, "count", writer_limits={"RANGE": ("RANGE", made_up.RANGE)})
+    stated = _formats(tmp_path, "count", writer_limits={"RANGE": "RANGE"})
     with planted("write-range-as-limit"):
         assert not _line(tmp_path, formats=stated).failed
     _fails_by(
@@ -2044,7 +2052,24 @@ def test_a_writer_s_reason_given_by_the_port_s_limit_is_held_as_stated(tmp_path:
             "count-writes.w.6",
             "write_value refused with limit RANGE: the bound 2147483648",
         )
-    wrong = {"NEGATIVE": ("NONE", 1), "CHARACTER": ("RANGE", 1)}
+    with planted("write-limit-count"):
+        _fails_by(
+            _line(tmp_path, formats=stated),
+            "count-writes.w.6",
+            "write_value refused with limit RANGE: a count, where the refusal holds none",
+        )
+    readme = tmp_path / "conformance" / "cases" / "README.md"
+    text = readme.read_text(encoding="utf-8")
+    moved = "| `RANGE` | `count` | a count | 2^31 - 2 |"
+    readme.write_text(text.replace("| `RANGE` | `count` | a count | 2^31 - 1 |", moved), "utf-8")
+    with planted("write-range-as-limit"):
+        _fails_by(
+            run(open_hub(adapter(tmp_path, formats=stated), tmp_path), figures=False),
+            "count-writes.w.6",
+            "write_value refused with limit RANGE: the bound 2147483647, expected limit RANGE",
+        )
+    readme.write_text(text, encoding="utf-8")
+    wrong = {"NEGATIVE": "NONE", "CHARACTER": "RANGE"}
     hub = _hub(
         tmp_path,
         formats={**adapter(tmp_path).formats, "count": replace(count, writer_limits=wrong)},
@@ -2054,6 +2079,23 @@ def test_a_writer_s_reason_given_by_the_port_s_limit_is_held_as_stated(tmp_path:
         " of count",
         "README.md: the adapter gives NEGATIVE of count by the limit NONE, which count has not",
     ]
+    assert hub.readme is not None
+    unfigured = replace(
+        hub.readme, limits=tuple(replace(r, low=None, high=None) for r in hub.readme.limits)
+    )
+    limited = replace(hub.adapter, formats=stated)
+    assert _writer_limits_faults(unfigured, limited, hub.formats) == [
+        "the adapter gives RANGE of count by the limit RANGE, whose figure the README's table"
+        " The limits does not state for count"
+    ]
+    elsewhere = replace(
+        hub.readme, limits=tuple(replace(r, reads=("word",)) for r in hub.readme.limits)
+    )
+    assert _writer_limits_faults(elsewhere, limited, hub.formats) == [
+        "the adapter gives RANGE of count by the limit RANGE, whose figure the README's table"
+        " The limits does not state for count"
+    ]
+    assert not _writer_limits_faults(hub.readme, limited, hub.formats)
 
 
 def test_a_function_asked_with_its_form_and_a_format_of_functions_are_held(tmp_path: Path) -> None:
@@ -2117,17 +2159,28 @@ def test_the_run_of_digits_is_judged_with_the_case_s_options(tmp_path: Path) -> 
 
 
 def test_a_host_past_the_hub_s_unicode_is_noted_as_not_held(tmp_path: Path) -> None:
-    """Where the adapter states the newest Unicode the hub answers for, a host past it is listed
-    under the heading of what is not held, and a host within it is not."""
+    """Where the adapter states the newest Unicode the hub answers for, the statement is listed
+    under the heading of what is not held on every host, as a claim no reader reads from the
+    README, and a host past it besides; a host within it is not."""
     past = _line(tmp_path, unicode_ceiling="6.3", unicode_host="15.0.0").notes
     assert (
         "NOT HELD: the host's Unicode 15.0.0 is past 6.3, the newest version the hub states its"
         " answers for: no case states an answer that turns on a code point assigned or changed"
         " since"
     ) in past
-    newer = _line(tmp_path, unicode_ceiling="15.1", unicode_host="15.0.0").notes
+    newer = _line(tmp_path, unicode_ceiling="99.0", unicode_host="15.0.0").notes
     for notes_of in (newer, _line(tmp_path).notes):
         assert not [n for n in notes_of if "the host's Unicode" in n]
+
+    def claim(ceiling: str) -> str:
+        return (
+            f"NOT HELD: the adapter states {ceiling} as the newest version of Unicode the hub"
+            " states its answers for, which the reader does not read from the README"
+        )
+
+    assert claim("6.3") in past
+    assert claim("99.0") in newer
+    assert not [n for n in _line(tmp_path).notes if "the adapter states" in n]
 
 
 def test_the_count_reads_a_value_as_the_run_does(tmp_path: Path) -> None:
@@ -2223,3 +2276,35 @@ def test_a_second_reader_that_cannot_be_made_fails_the_case(tmp_path: Path) -> N
     assert line.failed["count-reads.a.1"][0] == (
         "the reader DigitReader of read_digits raised RuntimeError, made of the case"
     )
+
+
+_LIBRARIES = (
+    "iregex",
+    "unicode-identifier",
+    "uuid",
+    "bytes",
+    "datetime",
+    "http",
+    "internet",
+    "number",
+    "jsonpointer",
+    "unicode-units",
+    "http-structuredfields",
+)
+"""The libraries of the family, by their hubs' names but the prefix."""
+
+
+def test_the_shared_files_name_no_library() -> None:
+    """The five files every port copies name no library of the family, but where they say which
+    repository keeps them: a word of one port in them is a word every port copies."""
+    named = re.compile(r"ltr8[-_.](?:" + "|".join(re.escape(n) for n in _LIBRARIES) + r")\b")
+    home = "ltr8-io/ltr8-datetime-python, ``tests/hub/``"
+    here = Path(__file__).parent
+    found = {
+        path.name: named.findall(path.read_text(encoding="utf-8").replace(home, ""))
+        for path in sorted(here.glob("*.py"))
+    }
+    assert len(found) == 5
+    assert found == {name: [] for name in found}
+    sample = "ltr8-" + "internet"
+    assert named.findall(f"as {sample}'s length of a text") == [sample]
