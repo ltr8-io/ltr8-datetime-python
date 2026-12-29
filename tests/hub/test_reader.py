@@ -122,6 +122,7 @@ from .suite import (
     same_json,
     source_of,
     spelling_out_of_bounds,
+    swapped_case,
     value_read,
     window_faults,
     with_around,
@@ -431,10 +432,14 @@ ELSEWHERE = {
     "leak-value-note": "test_a_write_s_own_wording_is_no_string_of_the_value",
     "place-item": "test_an_index_of_each_place_of_a_list_is_mapped_from_the_range",
     **dict.fromkeys(
-        ("leak-punctuation", "leak-punctuation-note", "leak-mixed"),
+        ("leak-punctuation", "leak-punctuation-note", "leak-mixed", "leak-lowered"),
         "test_a_run_of_the_input_s_punctuation_a_refusal_holds_is_a_copy",
     ),
     "own-punctuation": "test_a_library_s_own_words_of_punctuation_are_its_own",
+    **dict.fromkeys(
+        ("own-mixed", "held-mixed"),
+        "test_a_library_s_own_words_of_the_text_in_either_case_are_its_own",
+    ),
     "str-methods": "test_a_str_whose_methods_lie_is_read_as_the_str_it_is",
     "check-range-ignored": "test_a_check_of_a_write_may_take_a_range_the_write_does_not",
     "handed-copy": "test_what_a_value_function_is_handed_is_held",
@@ -1063,7 +1068,7 @@ def test_each_section_of_the_readme_is_read_or_stated(tmp_path: Path) -> None:
     line = run(_hub(tmp_path, counts=FIGURES))
     assert "the section The names of digits is asked through digit_name 2 times" in line.notes
     claimed = [n for n in line.notes if n.startswith("NOT HELD: ")]
-    assert claimed[0].startswith("NOT HELD: 7 claims of the adapter and objects the run read")
+    assert claimed[0].startswith("NOT HELD: 8 claims of the adapter and objects the run read")
     assert "NOT HELD: count: write: 2 values declined by the adapter" in claimed
     assert line.notes[: len(claimed)] == claimed
     assert "NOT HELD: the section The reasons: its table of the reasons, read and held to the" in (
@@ -1372,14 +1377,32 @@ def test_a_figure_of_the_refusal_is_no_leak_of_the_text() -> None:
 
 
 def _punctuated(cases: Cases) -> None:
-    """A word refused at its first character that is no letter: the case's text holds a run of
-    three characters of punctuation, ``~/%``, and the fixed words ``'~/'`` of one plant."""
+    """Words refused at their first character that is no letter: the text of one holds a run of
+    three characters of punctuation, ``~/%``, and the fixed words ``'~/'`` of one plant; the other
+    begins with the part the adapter names, of punctuation that moving keeps, so that the moved
+    text holds none of its reads, and it mixes punctuation with letters."""
     cases["words"].append(
         {
             "id": "words.r.4",
             "format": "word",
             "input": "ab~/%c'~/'",
             "refused": {"reason": "CHARACTER", "index": 2},
+        }
+    )
+    cases["words"].append(
+        {
+            "id": "words.r.5",
+            "format": "word",
+            "input": "~/ab~%x",
+            "refused": {"reason": "CHARACTER", "index": 0},
+        }
+    )
+    cases["words"].append(
+        {
+            "id": "words.r.6",
+            "format": "word",
+            "input": "~/1~x",
+            "refused": {"reason": "CHARACTER", "index": 0},
         }
     )
 
@@ -1401,7 +1424,12 @@ def test_a_run_of_the_input_s_punctuation_a_refusal_holds_is_a_copy(tmp_path: Pa
     _fails_by(noted, "words.r.4", "refusal __notes__[0] holds '~/%', a run of the input")
     with planted("leak-mixed"):
         mixed = _line(tmp_path, cases)
-    _fails_by(mixed, "words.r.4", "refusal message holds 'ab~', a run of the input")
+    _fails_by(mixed, "words.r.5", "refusal message holds '~/a', a run of the input")
+    _fails_by(mixed, "words.r.6", "refusal message holds '~/1', a run of the input")
+    with planted("leak-lowered"):
+        lowered = _line(tmp_path, cases)
+    _fails_by(lowered, "words.r.5", "refusal message holds 'ab~', a run of the input")
+    _fails_by(mixed, "words.r.4", "refusal changes with a part of the input the adapter names")
 
 
 def test_a_library_s_own_words_of_punctuation_are_its_own(tmp_path: Path) -> None:
@@ -1410,6 +1438,18 @@ def test_a_library_s_own_words_of_punctuation_are_its_own(tmp_path: Path) -> Non
     and digits that the text holds is left to the hold of the text moved."""
     cases = _cases(_punctuated)
     with planted("own-punctuation"):
+        assert _line(tmp_path, cases).ok
+
+
+def test_a_library_s_own_words_of_the_text_in_either_case_are_its_own(tmp_path: Path) -> None:
+    """Words of the library's that mix punctuation with letters, which every refusal of the case's
+    text in either case holds, are its own: the text with its letters in the other case is refused
+    alike and its words hold a window it does not; and a run past the part the adapter names, in a
+    case whose read the moved text holds, is left to that hold."""
+    cases = _cases(_punctuated)
+    with planted("own-mixed"):
+        assert _line(tmp_path, cases).ok
+    with planted("held-mixed"):
         assert _line(tmp_path, cases).ok
 
 
@@ -1433,10 +1473,21 @@ def test_a_window_is_of_printable_ascii_with_punctuation_in_it() -> None:
     nor the library's own."""
     assert punctuated_windows("1, '~'") == frozenset({"1, ", ", '", " '~", "'~'"})
     assert punctuated_windows("abc 123 \u00e9") == frozenset({"bc ", "c 1", " 12", "23 "})
-    TALLY.copied, TALLY.own = set(), set()
+    TALLY.copied, TALLY.own, TALLY.mixed, TALLY.held = set(), set(), {}, set()
     note_windows("c", "w", "x/a%", ["q/a%r"], ["q/a%r"])
-    assert TALLY.copied == {("c", "w", w) for w in ("/a%",)}
+    assert TALLY.copied == set()
+    assert TALLY.mixed == {"c": {("w", "/a%")}}
     assert TALLY.own == {"x/a"}
+    assert window_faults() == {
+        "c": [
+            "w holds '/a%', a run of the input with punctuation in it that no refusal of a text"
+            " without it holds"
+        ]
+    }
+    TALLY.held = {"c"}
+    assert window_faults() == {}
+    assert swapped_case("xN--\u00e9") == "Xn--\u00e9"
+    TALLY.mixed, TALLY.held = {}, set()
     TALLY.copied, TALLY.own = set(), set()
     note_windows("c", "w", "x ~/% y", ["a~"], ["a~/%"])
     assert TALLY.copied == set()

@@ -188,13 +188,16 @@ What the reader does not hold, its stated limits:
   one or two code points may be held whole by its refusal and pass where it is ASCII; a port's
   ``CLAUDE.md`` gives how many its suite has. A window of three code points of the input with
   punctuation in it, which a refusal's strings hold, is a copy unless a refusal of a text without
-  it holds it (``window_faults``), judged by a run of every case alone; a part of one or two code
-  points is held by no window, and every run says so under ``NOT HELD:``. Nor is a string spelt
-  another way found: its characters reversed, or the one ASCII character at the fault, as a
-  message's "unexpected 'x'".
-  Octets are found as an object of octets, an ordered run of integers, or a run of three or more
-  in hexadecimal as hold 4 spells it, and not otherwise: not in base64 or another encoding, not in
-  hexadecimal by another separator or in a run of one or two octets, and not as decimal figures.
+  it holds it (``window_faults``), judged by a run of every case alone: of punctuation alone in
+  every case, and mixed with digits or letters in a case whose read the moved text did not hold.
+  The text with its letters in the other case, refused alike, is such a text (``learn_swapped``),
+  so a copy the library makes in one case, of every text in either, is taken as its own. A part
+  of one or two code points is held by no window, and every run says so under ``NOT HELD:``. Nor
+  is a string spelt another way found: its characters reversed, or the one ASCII character at the
+  fault, as a message's "unexpected 'x'". Octets are found as an object of octets, an ordered run
+  of integers, or a run of three or more in hexadecimal as hold 4 spells it, and not otherwise:
+  not in base64 or another encoding, not in hexadecimal by another separator or in a run of one or
+  two octets, and not as decimal figures.
 - The library's own wording is told by reading or writing again: a text the refusal's words hold
   is no leak where the text and the text with its digits and letters moved are refused by the
   library alike in every string the refusal holds, its message, ``repr``, arguments, notes and
@@ -2423,6 +2426,10 @@ class _Tally:
         # and of nothing the caller gave, which is then the library's own wording.
         self.copied: set[tuple[str, str, str]] = set()
         self.own: set[str] = set()
+        # Each window of the input that mixes punctuation with digits or letters, a copy unless
+        # the moved text held the case's read (``hidden_part_faults``), whose cases are ``held``.
+        self.mixed: dict[str, set[tuple[str, str]]] = {}
+        self.held: set[str] = set()
 
     def note(self, name: str) -> None:
         if self.on:
@@ -3221,10 +3228,13 @@ def note_windows(
     for window in punctuated_windows(words):
         if window in TALLY.own:
             continue
-        if any(window in text for text in texts):
+        if not any(window in text for text in texts):
+            if not any(window in text for text in gave):
+                TALLY.own.add(window)
+        elif any(c.isalnum() for c in window):
+            TALLY.mixed.setdefault(case_id, set()).add((what, window))
+        else:
             TALLY.copied.add((case_id, what, window))
-        elif not any(window in text for text in gave):
-            TALLY.own.add(window)
 
 
 def gave_texts(source: Source) -> list[str]:
@@ -3241,9 +3251,16 @@ def gave_texts(source: Source) -> list[str]:
 
 def window_faults() -> dict[str, list[str]]:
     """Of each case, the windows of its input its refusals' strings hold that no refusal of a text
-    without them holds."""
+    without them holds: of punctuation alone in every case, and mixed with digits or letters in a
+    case whose read the moved text did not hold (``TALLY.held``)."""
     out: dict[str, list[str]] = {}
-    for case_id, what, window in sorted(TALLY.copied):
+    mixed = {
+        (case_id, what, window)
+        for case_id, held in TALLY.mixed.items()
+        if case_id not in TALLY.held
+        for what, window in held
+    }
+    for case_id, what, window in sorted(TALLY.copied | mixed):
         if window not in TALLY.own:
             out.setdefault(case_id, []).append(
                 f"{what} holds {window!a}, a run of the input with punctuation in it that no"
@@ -4280,6 +4297,8 @@ def _refused_with(
     out += leak_faults(hub, fa, case, name, thrown, port, source, again)
     if first:
         out += hidden_part_faults(hub, fa, case, name, thrown, port, read_of)
+        if fa.reads_strings and case.id not in TALLY.held:
+            learn_swapped(hub, fa, case, port, read_of)
 
 
 def _read_worded(
@@ -4375,9 +4394,42 @@ def hidden_part_faults(
         TALLY.hidden[case.format] += 1
         return []
     assert other.raised is not None
+    TALLY.held.add(case.id)
     if _words_of(other.raised) != _words_of(thrown):
         return [f"{name}'s refusal changes with a part of the input the adapter names"]
     return []
+
+
+def swapped_case(text: str) -> str:
+    """The text with each ASCII letter in the other case."""
+    return "".join(c.swapcase() if c.isascii() else c for c in text)
+
+
+def learn_swapped(
+    hub: Hub, fa: FormatAdapter, case: Case, port: PortRefusal, read: Callable[[str], Outcome]
+) -> None:
+    """Of a case whose read the moved text did not hold, the windows that mix punctuation with
+    digits or letters that its refusal holds of the input (``TALLY.mixed``), learnt as the
+    library's own where the text with its letters in the other case (``swapped_case``) is refused
+    alike, of kind, name, index, count, bound and figures, and that refusal's strings hold a window
+    the swapped text does not: a refusal of a text without the window, as ``note_windows`` learns
+    one, of a text the case's grammar reads the same."""
+    windows = {w for _, w in TALLY.mixed.get(case.id, ()) if w not in TALLY.own}
+    text = case.input
+    if not windows or text is None or swapped_case(text) == text:
+        return
+    swapped = swapped_case(text)
+    other = read(swapped)
+    if other.raised is None:
+        return
+    other_port = port_refusal(hub, fa, other.raised)[0]
+    if other_port is None or _figures(other_port) != _figures(port):
+        return
+    every = wording_of(other.raised)
+    words = [every[0], every[1], *(held for _, held in every[2:])]
+    for window in windows:
+        if window not in swapped and any(window in w for w in words):
+            TALLY.own.add(window)
 
 
 def _figures(port: PortRefusal) -> tuple[Any, ...]:
@@ -5405,6 +5457,8 @@ def run(hub: Hub, figures: bool = True, whole: bool = True) -> Line:
     TALLY.hidden = Counter()
     TALLY.copied = set()
     TALLY.own = set()
+    TALLY.mixed = {}
+    TALLY.held = set()
     line.whole = whole
     for family in hub.families:
         line.faults += [f"{family.name}: {fault}" for fault in family.faults]

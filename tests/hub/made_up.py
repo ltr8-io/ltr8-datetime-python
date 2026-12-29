@@ -266,6 +266,17 @@ def _syntax_error(
         )[:10]
     if bug("own-punctuation"):
         message += " ('~/')"
+    if bug("own-mixed") and shown.lower().find("ab~") >= 2:
+        # The library's own words, of every text with this run in either case past the part the
+        # adapter names.
+        message += " (ab~ begins it)"
+    if bug("held-mixed") and shown[2:5] == "~/%":
+        # A run of the text past the part the adapter names, which moving that part keeps.
+        message += f" near {shown[5:8]}"
+    if bug("leak-lowered") and shown.startswith("~/"):
+        # A run of the text in lower case, and another index where the text has upper case.
+        message += f" after {shown.lower()[2:5]}"
+        index += any(c.isupper() for c in shown)
     if bug("leak-mixed"):
         # The first run of three of the text that mixes its punctuation with its letters.
         message += "".join(
@@ -273,6 +284,7 @@ def _syntax_error(
             for at in range(len(shown) - 2)
             if any(c in "~/%" for c in shown[at : at + 3])
             and any(c.isalnum() for c in shown[at : at + 3])
+            and all(" " <= c <= "~" for c in shown[at : at + 3])
         )[:10]
     octets = None if isinstance(text, str) else bytes(memoryview(text))
     if octets is not None and bug("leak-hex"):
@@ -301,7 +313,7 @@ def _syntax_error(
         return error
     runs = [shown[at : at + 3] for at in range(len(shown) - 2)]
     if bug("leak-punctuation-note") and any(all(c in "~/%" for c in r) for r in runs):
-        error = MadeSyntaxError(message, reason, index)
+        error = of(message, reason, index)
         error.add_note(next(r for r in runs if all(c in "~/%" for c in r)))
         return error
     if bug("subclass"):
