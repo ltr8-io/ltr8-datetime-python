@@ -262,7 +262,7 @@ import unicodedata
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass, field, replace
-from functools import partial, wraps
+from functools import lru_cache, partial, wraps
 from pathlib import Path
 from typing import Any, Literal, TypeAlias
 
@@ -2414,6 +2414,11 @@ class _Tally:
         self.cut: Counter[str] = Counter()
         # Of each format, the reads whose parts the adapter names were not held (``hidden``).
         self.hidden: Counter[str] = Counter()
+        # Each window of three code points of no digit or letter a refusal's words hold
+        # (``note_windows``): of the input, with the case and where, judged when the run ends;
+        # and of no text the refusal was of, which is then the library's own wording.
+        self.copied: set[tuple[str, str, str]] = set()
+        self.own: set[str] = set()
 
     def note(self, name: str) -> None:
         if self.on:
@@ -3181,6 +3186,64 @@ def _held_faults(what: str, value: Any, given: Input, invariant: bool) -> list[s
     return list(dict.fromkeys(out))
 
 
+# The printable ASCII that ``moved_part`` keeps: a window of these alone is the same in the text
+# moved, so that no hold of a moved text can tell the input's from the library's own words.
+_UNMOVED = frozenset(chr(c) for c in range(0x20, 0x7F) if not chr(c).isalnum())
+
+
+@lru_cache(maxsize=1 << 16)
+def unmoved_windows(words: str) -> frozenset[str]:
+    """Each window of three code points of ``words`` that is printable ASCII and holds no digit
+    or letter."""
+    return frozenset(
+        words[at : at + 3]
+        for at in range(len(words) - 2)
+        if all(c in _UNMOVED for c in words[at : at + 3])
+    )
+
+
+def note_windows(
+    case_id: str, what: str, words: str, texts: Sequence[str], gave: Sequence[str]
+) -> None:
+    """Notes of a refusal's words each window ``unmoved_windows`` gives: one the input's
+    ``texts`` hold is noted as a copy, and one that nothing the caller ``gave`` holds is the
+    library's own wording. The run judges the copies when every case is read
+    (``window_faults``): a window is the library's own where a refusal of a text without it holds
+    it, and the input's otherwise."""
+    for window in unmoved_windows(words):
+        if window in TALLY.own:
+            continue
+        if any(window in text for text in texts):
+            TALLY.copied.add((case_id, what, window))
+        elif not any(window in text for text in gave):
+            TALLY.own.add(window)
+
+
+def gave_texts(source: Source) -> list[str]:
+    """The texts of everything the caller gave a read or a write, its surroundings with it."""
+    out = [text for text, _ in source.texts]
+    out += [octets.decode("latin-1") for octets in source.octets]
+    for held, _ in source.objects:
+        if isinstance(held, str):
+            out.append(str.__str__(held))
+        elif isinstance(held, (bytes, bytearray, memoryview)):
+            out.append(bytes(memoryview(held)).decode("latin-1"))
+    return out
+
+
+def window_faults() -> dict[str, list[str]]:
+    """Of each case, the windows of its input its refusals' words hold that no refusal of a text
+    without them holds."""
+    out: dict[str, list[str]] = {}
+    for case_id, what, window in sorted(TALLY.copied):
+        if window not in TALLY.own:
+            out.setdefault(case_id, []).append(
+                f"{what} holds {window!a}, a run of the input of no digit or letter that no"
+                " refusal of a text without it holds"
+            )
+    return out
+
+
 def leak_faults(
     hub: Hub,
     fa: FormatAdapter,
@@ -3225,9 +3288,13 @@ def leak_faults(
     if given.worded:
         # A string the refusal holds that is its own message, as ``args[0]`` is, is its message.
         given = replace(given, wording=given.wording | {message})
+    texts = [text for text, _ in source.texts]
+    texts += [octets.decode("latin-1") for octets in source.octets]
+    gave = gave_texts(source)
     for what, words in (("message", message), ("repr", repr(thrown))):
         for fault in _words_faults(what, words, given, invariant, True):
             said(fault)
+        note_windows(case.id, f"{name}'s refusal {what}", words, texts, gave)
     for at, held in enumerate(thrown.args):
         for fault in _held_faults(f"args[{at}]", held, given, invariant):
             said(fault)
@@ -5283,6 +5350,8 @@ class Line:
     notes: list[str] = field(default_factory=list)
     # Each string of a value set aside as no caller's text, with the cases that hold it.
     aside: dict[str, list[str]] = field(default_factory=dict)
+    # Whether the run read every case, so that the windows its refusals hold were judged.
+    whole: bool = True
 
     @property
     def ok(self) -> bool:
@@ -5324,6 +5393,9 @@ def run(hub: Hub, figures: bool = True, whole: bool = True) -> Line:
     TALLY.declined = Counter()
     TALLY.cut = Counter()
     TALLY.hidden = Counter()
+    TALLY.copied = set()
+    TALLY.own = set()
+    line.whole = whole
     for family in hub.families:
         line.faults += [f"{family.name}: {fault}" for fault in family.faults]
         for case in family.cases:
@@ -5343,6 +5415,11 @@ def run(hub: Hub, figures: bool = True, whole: bool = True) -> Line:
                 line.failed[case.id] = differs
             else:
                 line.passed += 1
+    if whole:
+        for case_id, differs in window_faults().items():
+            if case_id not in line.failed:
+                line.passed -= 1
+            line.failed.setdefault(case_id, []).extend(differs)
     line.asked = Counter({k: v for k, v in TALLY.run.items() if not k.startswith("set aside: ")})
     # A case a fault of the README or of a file keeps from the suite is no difference missing.
     if whole and hub.readme is not None and not any(f.faults for f in hub.families):
@@ -5586,6 +5663,12 @@ def notes(hub: Hub, line: Line) -> list[str]:
         for where, n in sorted(unfigured(hub).items())
     ]
     ceiling = adapter.unicode_ceiling
+    if not line.whole:
+        claimed.append(
+            "NOT HELD: the windows of three code points of no digit or letter of the input that"
+            " a refusal's words hold, which a run of every case alone judges: this run is of some"
+            " cases"
+        )
     if ceiling is not None:
         claimed.append(
             f"NOT HELD: the adapter states {ceiling} as the newest version of Unicode the hub"

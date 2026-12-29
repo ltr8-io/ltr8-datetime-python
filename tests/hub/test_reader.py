@@ -87,6 +87,7 @@ from .suite import (
     export_faults,
     file_text,
     form_fault,
+    gave_texts,
     given_range,
     givens,
     handed_faults,
@@ -101,6 +102,7 @@ from .suite import (
     lifted_options,
     marks,
     moved_part,
+    note_windows,
     notes,
     open_hub,
     own_characters,
@@ -119,7 +121,9 @@ from .suite import (
     same_json,
     source_of,
     spelling_out_of_bounds,
+    unmoved_windows,
     value_read,
+    window_faults,
     with_around,
     within,
 )
@@ -426,6 +430,8 @@ ELSEWHERE = {
     "leak-key": "test_a_write_s_refusal_holds_nothing_of_the_value",
     "leak-value-note": "test_a_write_s_own_wording_is_no_string_of_the_value",
     "place-item": "test_an_index_of_each_place_of_a_list_is_mapped_from_the_range",
+    "leak-punctuation": "test_a_run_of_the_input_s_punctuation_a_refusal_holds_is_a_copy",
+    "own-punctuation": "test_a_library_s_own_words_of_punctuation_are_its_own",
     "str-methods": "test_a_str_whose_methods_lie_is_read_as_the_str_it_is",
     "check-range-ignored": "test_a_check_of_a_write_may_take_a_range_the_write_does_not",
     "handed-copy": "test_what_a_value_function_is_handed_is_held",
@@ -1360,6 +1366,84 @@ def test_a_figure_of_the_refusal_is_no_leak_of_the_text() -> None:
     assert _words_faults("message", repr("1\\2x"), escaped, False) == [
         "message holds the whole text"
     ]
+
+
+def _punctuated(cases: Cases) -> None:
+    """A word refused at its first character that is no letter: the case's text holds a run of
+    three characters of punctuation, ``~/%``, and the fixed words ``'~/'`` of one plant."""
+    cases["words"].append(
+        {
+            "id": "words.r.4",
+            "format": "word",
+            "input": "ab~/%c'~/'",
+            "refused": {"reason": "CHARACTER", "index": 2},
+        }
+    )
+
+
+def test_a_run_of_the_input_s_punctuation_a_refusal_holds_is_a_copy(tmp_path: Path) -> None:
+    """A window of three code points of the input that no letter or digit is in, which moving the
+    text's letters keeps, is a copy where the refusal's words hold it and no refusal of a text
+    without it does: judged when the run ends, and the case leaves the cases passed."""
+    cases = _cases(_punctuated)
+    assert _line(tmp_path, cases).ok
+    with planted("leak-punctuation"):
+        line = _line(tmp_path, cases)
+    _fails_by(line, "words.r.4", "holds '~/%', a run of the input of no digit or letter")
+    assert line.passed == line.run - len(line.failed)
+    assert set(line.failed) == {"words.r.4"}
+    assert _line(tmp_path, cases).ok
+
+
+def test_a_library_s_own_words_of_punctuation_are_its_own(tmp_path: Path) -> None:
+    """Words of the library's that hold punctuation are its own where a refusal of a text without
+    them holds them, though the case's text holds them too; and a reason or a figure of letters
+    and digits that the text holds is left to the hold of the text moved."""
+    cases = _cases(_punctuated)
+    with planted("own-punctuation"):
+        assert _line(tmp_path, cases).ok
+
+
+def test_a_run_of_some_cases_judges_no_window_and_says_so(tmp_path: Path) -> None:
+    """A run of some cases cannot tell the library's own words, so it judges no window, and its
+    notes say so under NOT HELD."""
+    hub = _hub(tmp_path, _cases(_punctuated))
+    with planted("leak-punctuation"):
+        line = run(hub, figures=False, whole=False)
+    assert "words.r.4" not in line.failed
+    assert any("NOT HELD: the windows of three code points" in n for n in line.notes)
+    assert not any("NOT HELD: the windows" in n for n in _line(tmp_path).notes)
+
+
+def test_a_window_is_of_printable_ascii_that_no_letter_or_digit_is_in() -> None:
+    """The windows of words judged: three code points each of printable ASCII and none a letter
+    or a digit; a window of what the caller gave beside the input is neither a copy nor the
+    library's own."""
+    assert unmoved_windows("at 1, '~' ok") == frozenset({", '", " '~", "'~'", "~' "})
+    assert unmoved_windows("abc 123 \u00e9") == frozenset()
+    TALLY.copied, TALLY.own = set(), set()
+    note_windows("c", "w", "x ~/% y", ["a~"], ["a~/%"])
+    assert TALLY.copied == set()
+    assert "~/%" not in TALLY.own
+    note_windows("c", "w", "x ~/% y", ["a~/%b"], ["a~/%b"])
+    assert TALLY.copied == {("c", "w", "~/%")}
+    note_windows("c", "w", "x ~/% y", ["ab"], ["ab"])
+    assert {"~/%", " ~/", "/% "} <= TALLY.own
+    TALLY.copied, TALLY.own = set(), set()
+    note_windows("c", "w", "x '~/' y", ["a'~/'b"], ["a'~/'b"])
+    assert window_faults() == {
+        "c": [
+            f"w holds {w!a}, a run of the input of no digit or letter that no refusal of a text"
+            " without it holds"
+            for w in ("'~/", "~/'")
+        ]
+    }
+    note_windows("d", "w", "x '~/' y", ["zz"], ["zz"])
+    assert window_faults() == {}
+    given = Source((("a~", "the whole text"),), (b"o%%",), (("x~/%y", "the object read"),))
+    assert {"x~/%y", "o%%"} <= set(gave_texts(given))
+    viewed = Source((), (), ((memoryview(b"/~~"), "the object read"),))
+    assert gave_texts(viewed) == ["/~~"]
 
 
 def test_a_message_the_same_is_held_only_of_the_same_refusal(tmp_path: Path) -> None:

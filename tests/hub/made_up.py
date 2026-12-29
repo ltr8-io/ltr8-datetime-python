@@ -257,6 +257,15 @@ def _syntax_error(
         message += f": {shown}"
     if bug("leak-char"):
         message += "".join(c for c in shown if not c.isascii())[:1]
+    if bug("leak-punctuation"):
+        # The first run of three of the text's punctuation, which moving its letters keeps.
+        message += "".join(
+            f" after {shown[at : at + 3]}"
+            for at in range(len(shown) - 2)
+            if all(c in "~/%" for c in shown[at : at + 3])
+        )[:10]
+    if bug("own-punctuation"):
+        message += " ('~/')"
     octets = None if isinstance(text, str) else bytes(memoryview(text))
     if octets is not None and bug("leak-hex"):
         message += f" ({octets.hex()})"
