@@ -270,6 +270,12 @@ def _syntax_error(
         _SAID[id(error)] = (error, f" after {near}")
     if bug("leak-short-note") and of is WordSyntaxError:
         error.add_note(near)
+    if bug("leak-short-member") and of is WordSyntaxError:
+        error.shown = near  # type: ignore[attr-defined]
+    if bug("leak-short-tuple") and of is WordSyntaxError:
+        error.args = (*error.args, (near,))
+    if bug("leak-short-list") and of is WordSyntaxError:
+        error.args = (*error.args, [near])
     if bug("leak-note"):
         error.add_note(shown)
     if bug("leak-name"):
@@ -403,8 +409,9 @@ class _Read:
         if bug("bound-missing"):
             bound = None  # type: ignore[assignment]
         if self.refusal is None or bug("caller-ignored"):
+            carried = bound + 1 if bug("length-bound-off") else bound
             return MadeConstraintError(
-                f"{constraint} of {bound}: {count}", constraint, bound, count
+                f"{constraint} of {carried}: {count}", constraint, carried, count
             )
         return self.refusal.length(  # type: ignore[no-any-return]
             self.text, self.pos, self.endpos, self.fmt, constraint, count, bound
@@ -418,6 +425,7 @@ class _Read:
             inclusive = not inclusive if bug("max-figure-inclusive") else inclusive
             return MadeConstraintError(f"{constraint}", constraint, carried, None, inclusive)
         handed = -bound if bug("max-handed-bound") and inclusive is not None else bound
+        handed = -bound if bug("max-handed-int-bound") and inclusive is None else handed
         return self.refusal.bound(  # type: ignore[no-any-return]
             self.text, self.pos, self.endpos, self.fmt, constraint, handed
         )
@@ -1417,14 +1425,11 @@ def _bound_of(value: Any) -> bool:
 
 
 def _max_figures(value: Any, side: str, caller: bool) -> dict[str, Any]:
-    """The figures a refusal for ``max`` carries: the caller's is handed the bound; the library's
-    read carries the bound and whether it is admitted, where ``max`` is an object."""
-    n = value["n"] if isinstance(value, dict) else value
+    """The figures a refusal for ``max`` set as an object carries: the caller's is handed the
+    bound; the library's read carries the bound and whether it is admitted, and its write none."""
     if caller:
-        return {"bound": n}
-    if side == "read" and isinstance(value, dict):
-        return {"bound": n, "inclusive": value["inclusive"]}
-    return {}
+        return {"bound": value["n"]}
+    return {"bound": value["n"], "inclusive": value["inclusive"]} if side == "read" else {}
 
 
 COUNT_LISTING = Listing(

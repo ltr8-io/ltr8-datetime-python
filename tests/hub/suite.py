@@ -134,12 +134,13 @@ by another hold fails (``test_each_plant_fails_by_the_hold_that_catches_it``):
     (``test_a_value_s_case_asks_more_value_after_its_writes``).
 
 Each hold the contract's "A reader's own tests" lists is proved in ``test_reader.py``, by a test
-whose name says it. 343 mutants of the holds were run, each alone, against ``test_reader.py``
-alone, and 341 were killed. The two that survive are equivalent. One holds no ``str`` or ``bytes``
-by identity, and a ``str`` or ``bytes`` of three or more is found by its words or its octets in any
-case, while one shorter is not held on purpose. The other gives a write by the adapter's
+whose name says it. 361 mutants of the holds were run, each alone, against ``test_reader.py``
+alone, and 358 were killed. The three that survive are equivalent. One holds no ``str`` or
+``bytes`` by identity, and a ``str`` or ``bytes`` of three or more is found by its words or its
+octets in any case, while one shorter is not held on purpose. One gives a write by the adapter's
 ``writer_limits`` for a reason that is no writer's, which the README's check makes a fault in any
-case. Five mutants of ``hub_tests.py`` were run also
+case. One lets ``figured`` admit a length, which a case sets only to an integer, which it admits
+not. Five mutants of ``hub_tests.py`` were run also
 against a port's ``tests/test_hub_suite.py``, and four survive there: three weaken an assertion of
 ``_held_by`` and so pass a correct reader, and one counts a difference once where the port lists
 none; ``test_reader.py`` kills each.
@@ -2158,6 +2159,7 @@ def suite_faults(hub: Hub) -> list[str]:
                     f"the adapter says why no case of {name} states {each}, no name of it"
                 )
     faults += around_faults(hub)
+    faults += figures_faults(hub)
     faults += [
         f"the adapter states {name}'s {kind} refusal of the class {cls.__name__}, which is no"
         f" class of the kind"
@@ -2371,7 +2373,7 @@ def _value_bounds(hub: Hub, case: Case, name: str) -> tuple[Any, ...] | None:
 def _constraint_bounds(hub: Hub, case: Case, name: str, side: str) -> dict[str, Any]:
     stated = hub.adapter.formats[case.format].option_figures.get(name)
     value = (case.options or {}).get(name, ABSENT)
-    if stated is not None and value is not ABSENT:
+    if stated is not None and figured(name, value):
         return {"figures": (dict(stated(value, side, False)), dict(stated(value, side, True)))}
     if name in LENGTHS and hub.readme is not None:
         bound = length_bound(hub.readme, case.format, case.options, name)
@@ -3667,12 +3669,31 @@ def _figures(port: PortRefusal) -> tuple[Any, ...]:
     return (port.kind, port.name, port.index, port.count, port.bound, dict(port.figures))
 
 
+_PLAIN = (str, bytes, int, float, bool, type(None))
+
+
+def _plain(held: Any) -> Any:
+    """A value as words: a string, octets or a number by its ``repr``, and a tuple or a list by
+    those of its items, one level down; None of anything else, which is not compared."""
+    if isinstance(held, _PLAIN):
+        return repr(held)
+    if isinstance(held, (tuple, list)):
+        return tuple(repr(item) for item in held if isinstance(item, _PLAIN))
+    return None
+
+
 def _words_of(thrown: BaseException) -> tuple[Any, ...]:
-    """What of a refusal is words: its message, its notes, and the items of its ``args`` that are
-    strings, octets or numbers."""
-    plain = (str, bytes, int, float, bool, type(None))
-    args = tuple(repr(a) for a in thrown.args if isinstance(a, plain))
-    return str(thrown), tuple(map(str, getattr(thrown, "__notes__", ()))), args
+    """What of a refusal is words: its message, its notes, and the items of its ``args`` and of
+    its members, its slots among them, that are strings, octets or numbers, or tuples or lists of
+    them."""
+    members = dict(getattr(thrown, "__dict__", {}))
+    for cls in type(thrown).__mro__:
+        for slot in getattr(cls, "__slots__", ()):
+            if isinstance(slot, str) and hasattr(thrown, slot):
+                members.setdefault(slot, getattr(thrown, slot))
+    args = tuple(_plain(a) for a in thrown.args)
+    held = tuple(sorted((k, _plain(v)) for k, v in members.items() if k != "__notes__"))
+    return str(thrown), tuple(map(str, getattr(thrown, "__notes__", ()))), args, held
 
 
 def source_of(given: Given) -> Source:
@@ -4676,6 +4697,37 @@ def past_ceiling(host: str, ceiling: str) -> bool:
     return _version(host)[: len(parts)] > parts
 
 
+def figured(name: str, value: Any) -> bool:
+    """Whether a statement of ``option_figures`` is of an option so set: one that is set, and is
+    no length, integer or switch, whose bound the README and the case state."""
+    return value is not ABSENT and type(value) not in (int, bool) and name not in LENGTHS
+
+
+def figures_faults(hub: Hub) -> list[str]:
+    """A statement of ``option_figures`` that could take the place of what the README or a case
+    states: of a length, or of an option no case sets but to an integer or a switch, which is
+    judged where no case is kept from the suite by a fault."""
+    faults = []
+    whole = not any(f.faults for f in hub.families)
+    for fname, fa in sorted(hub.adapter.formats.items()):
+        for name in sorted(fa.option_figures):
+            settings = [
+                (c.options or {})[name]
+                for c in hub.cases
+                if c.format == fname and name in (c.options or {})
+            ]
+            if name in LENGTHS:
+                faults.append(
+                    f"the adapter states the figures of {fname}'s option {name}, a length"
+                )
+            elif whole and settings and not any(figured(name, v) for v in settings):
+                faults.append(
+                    f"the adapter states the figures of {fname}'s option {name}, which every case"
+                    " sets to an integer or a switch"
+                )
+    return faults
+
+
 def unfigured(hub: Hub) -> Counter[str]:
     """Of each format and option, the cases run that are refused for the option, set to what is
     neither an integer nor a switch, whose figures the adapter does not state
@@ -4684,10 +4736,10 @@ def unfigured(hub: Hub) -> Counter[str]:
     for case in hub.cases:
         name = (case.refused or {}).get("constraint")
         fa = hub.adapter.formats.get(case.format)
-        if name is None or fa is None or name in LENGTHS or skipped_by(hub, case):
+        if name is None or fa is None or skipped_by(hub, case):
             continue
         value = (case.options or {}).get(name, ABSENT)
-        if value is ABSENT or type(value) in (int, bool) or name in fa.option_figures:
+        if not figured(name, value) or name in fa.option_figures:
             continue
         out[f"{case.format}: the option {name}"] += 1
     return out
@@ -4714,6 +4766,31 @@ def notes(hub: Hub, line: Line) -> list[str]:
         f"NOT HELD: {where} held more than {_BOUND} items, and was read to them, {n} times"
         for where, n in sorted(TALLY.cut.items())
     ]
+    for name, fa in sorted(adapter.formats.items()):
+        if fa.continues is not own_characters:
+            claimed.append(
+                f"NOT HELD: {name}: the characters that continue a range's text are the adapter's,"
+                f" {getattr(fa.continues, '__qualname__', repr(fa.continues))}, which the reader"
+                " cannot judge"
+            )
+        if fa.hidden_parts is None:
+            claimed.append(
+                f"NOT HELD: {name}: the adapter names no part of the input a refusal must not hold"
+                " whatever its length, so one of one or two code points of printable ASCII is held"
+                " by no hold"
+            )
+        else:
+            claimed.append(
+                f"NOT HELD: {name}: the parts of the input a refusal must not hold whatever their"
+                f" length are the adapter's,"
+                f" {getattr(fa.hidden_parts, '__qualname__', repr(fa.hidden_parts))}, which the"
+                " reader cannot judge"
+            )
+        if fa.more_value is not None and fa.more_required is None:
+            claimed.append(
+                f"NOT HELD: {name}: more_value is stated and more_required is not, so no figure"
+                " holds what it asks"
+            )
     claimed += [
         f"NOT HELD: {name}: the parts of the input the adapter names, in {n} reads whose refusal"
         " is another where they are moved, or which have no digit or letter to move"

@@ -60,6 +60,7 @@ from .suite import (
     Write,
     _held_faults,
     _words_faults,
+    _words_of,
     _writer_limits_faults,
     altered_text,
     bound_of,
@@ -220,6 +221,18 @@ PLANTS: dict[str, tuple[str, str]] = {
         "words.r.1",
         "WordFormat.read(str)'s refusal changes with a part of the input",
     ),
+    "leak-short-member": (
+        "words.r.1",
+        "WordFormat.read(str)'s refusal changes with a part of the input",
+    ),
+    "leak-short-tuple": (
+        "words.r.1",
+        "WordFormat.read(str)'s refusal changes with a part of the input",
+    ),
+    "leak-short-list": (
+        "words.r.1",
+        "WordFormat.read(str)'s refusal changes with a part of the input",
+    ),
     "one-past-end": (
         "count-options.again.1",
         f"read(a range of a str {CONTINUED}) refused with constraint MAX: the caller refusal was"
@@ -349,6 +362,10 @@ case and the hold that fail."""
 ELSEWHERE = {
     "cause-library": "test_a_library_cause_is_held_as_a_refusal_in_turn",
     "name-of-five": "test_a_value_s_case_asks_more_value_after_its_writes",
+    "length-bound-off": "test_a_statement_of_figures_takes_no_place_of_the_readme_s_or_the_case_s",
+    "max-handed-int-bound": (
+        "test_a_statement_of_figures_takes_no_place_of_the_readme_s_or_the_case_s"
+    ),
     "leak-key": "test_a_write_s_refusal_holds_nothing_of_the_value",
 }
 
@@ -959,7 +976,7 @@ def test_each_section_of_the_readme_is_read_or_stated(tmp_path: Path) -> None:
     line = run(_hub(tmp_path, counts=FIGURES))
     assert "the section The names of digits is asked through digit_name 2 times" in line.notes
     claimed = [n for n in line.notes if n.startswith("NOT HELD: ")]
-    assert claimed[0].startswith("NOT HELD: 4 claims of the adapter and objects the run read")
+    assert claimed[0].startswith("NOT HELD: 7 claims of the adapter and objects the run read")
     assert "NOT HELD: count: write: 2 values declined by the adapter" in claimed
     assert line.notes[: len(claimed)] == claimed
     assert "NOT HELD: the section The reasons: its table of the reasons, read and held to the" in (
@@ -1004,6 +1021,7 @@ def test_the_listing_is_held_to_the_readme_both_ways(tmp_path: Path) -> None:
         _hub(tmp_path, fewer).faults,
         "the listing gives count max, which no case of it states",
         "the capability write_options marks",
+        "the adapter states the figures of count's option max, which every case sets to an",
     )
     said = {"count": {"max": "made up"}, "word": {}}
     _faults_by(
@@ -2434,6 +2452,9 @@ def test_a_range_is_also_read_among_characters_that_continue_its_text(tmp_path: 
     one_side = _formats(tmp_path, "count", continues=lambda text: ("", "7"))
     line = _line(tmp_path, formats=one_side)
     assert not line.failed
+    claim = "NOT HELD: count: the characters that continue a range's text are the adapter's"
+    assert [n for n in line.notes if n.startswith(claim)]
+    assert not [n for n in _line(tmp_path).notes if n.startswith(claim)]
     assert not [name for name in line.asked if CONTINUED in name and "read_end(" in name]
     hub = _hub(tmp_path)
     fa = hub.adapter.formats["count"]
@@ -2495,13 +2516,31 @@ def test_a_part_of_the_input_the_adapter_names_is_held_whatever_its_length(
     held."""
     assert moved_part("a9zZ:é") == "b0aA:é"
     unnamed = _formats(tmp_path, "word", hidden_parts=None)
-    with planted("leak-short"):
-        assert not _line(tmp_path, formats=unnamed).failed
+    for plant in ("leak-short", "leak-short-note", "leak-short-member", "leak-short-tuple"):
+        with planted(plant):
+            assert not _line(tmp_path, formats=unnamed).failed
+    with planted("leak-short-list"):
+        line = _line(tmp_path, formats=unnamed)
+    assert not line.failed
+    assert (
+        "NOT HELD: word: the adapter names no part of the input a refusal must not hold whatever"
+        " its length, so one of one or two code points of printable ASCII is held by no hold"
+        in line.notes
+    )
+    assert (
+        "NOT HELD: word: the parts of the input a refusal must not hold whatever their length are"
+        " the adapter's, word_format.<locals>.<lambda>, which the reader cannot judge"
+        in _line(tmp_path).notes
+    )
     line = _line(tmp_path)
     assert not line.failed
-    assert not [n for n in line.notes if "the parts of the input" in n]
+    assert not [n for n in line.notes if "the parts of the input the adapter names, in" in n]
     unmoved = _formats(tmp_path, "word", hidden_parts=lambda case: [":"])
-    assert not [n for n in _line(tmp_path, formats=unmoved).notes if "the parts of the input" in n]
+    assert not [
+        n
+        for n in _line(tmp_path, formats=unmoved).notes
+        if "the parts of the input the adapter names, in" in n
+    ]
     hub = _hub(tmp_path)
     fa = hub.adapter.formats["word"]
     case = next(c for c in hub.cases if c.id == "words.r.1")
@@ -2514,6 +2553,22 @@ def test_a_part_of_the_input_the_adapter_names_is_held_whatever_its_length(
     assert again == []
     said = made_up.WordSyntaxError("refused at 2", "CHARACTER", 2)
     made_up._SAID[id(said)] = (said, " after bc")
+    asked: list[str] = []
+
+    def reading(text: str) -> Outcome:
+        asked.append(text)
+        return Outcome(raised=here)
+
+    class Slotted(made_up.WordSyntaxError):
+        __slots__ = ("detail",)
+        detail: str
+
+    slotted = [Slotted("refused at 2", "CHARACTER", 2) for _ in range(2)]
+    slotted[0].detail, slotted[1].detail = "ab", "bc"
+    assert _words_of(slotted[0]) != _words_of(slotted[1])
+    two = replace(fa, hidden_parts=lambda case: ["C", "ab"])
+    assert hidden_part_faults(hub, two, case, "read", here, port, reading) == []
+    assert asked == ["bcD"]
     holding = made_up.WordSyntaxError("refused at 2", "CHARACTER", 2)
     holding.args = (*holding.args, "bc")
     assert hidden_part_faults(hub, fa, case, "read", here, port, lambda t: Outcome(raised=holding))
@@ -2542,6 +2597,11 @@ def test_a_value_s_case_asks_more_value_after_its_writes(tmp_path: Path) -> None
     def required(case: Any) -> list[str]:
         return ["digit_name"] if case.value is not ABSENT and 0 <= case.value["n"] <= 9 else []
 
+    unrequired = _formats(tmp_path, "count", more_value=named)
+    assert (
+        "NOT HELD: count: more_value is stated and more_required is not, so no figure holds what"
+        " it asks" in _line(tmp_path, formats=unrequired).notes
+    )
     asking = _formats(tmp_path, "count", more_value=named, more_required=required)
     line = _line(tmp_path, formats=asking)
     assert not line.failed
@@ -2558,3 +2618,33 @@ def test_a_value_s_case_asks_more_value_after_its_writes(tmp_path: Path) -> None
         "the run asked digit_name 3 times, and the adapter states 2",
         "the run asked digit_name, of the section The names of digits, 3 times",
     )
+
+
+def test_a_statement_of_figures_takes_no_place_of_the_readme_s_or_the_case_s(
+    tmp_path: Path,
+) -> None:
+    """A statement of ``option_figures`` is used only of an option set to what is no length,
+    integer or switch: a length's bound is the README's, and an integer's the case's, whatever the
+    adapter states, and a statement that could take their place is a fault of the adapter."""
+
+    def off(value: Any, side: str, caller: bool) -> dict[str, Any]:
+        return {"bound": value + (0 if caller else 1)}
+
+    def negated(value: Any, side: str, caller: bool) -> dict[str, Any]:
+        n = value["n"] if isinstance(value, dict) else value
+        return {"bound": -n} if caller else made_up._max_figures(value, side, caller)
+
+    lengths = _formats(tmp_path, "count", option_figures={"max_length": off, "min_length": off})
+    with planted("length-bound-off"):
+        line = _line(tmp_path, formats=lengths)
+    assert line.failed
+    assert "the adapter states the figures of count's option max_length, a length" in line.faults
+    ints = _formats(tmp_path, "count", option_figures={"max": negated})
+    with planted("max-handed-int-bound"):
+        assert _line(tmp_path, formats=ints).failed
+    digits = _formats(tmp_path, "count", option_figures={"max_digits": off})
+    assert (
+        "the adapter states the figures of count's option max_digits, which every case sets to an"
+        " integer or a switch" in _line(tmp_path, formats=digits).faults
+    )
+    assert not _line(tmp_path).faults
