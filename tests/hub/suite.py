@@ -44,7 +44,12 @@ by another hold fails (``test_each_plant_fails_by_the_hold_that_catches_it``):
    count and bound where the contract gives them, and their absence where it does not; its
    ``__cause__`` (none, or a refusal of the library held as a refusal in turn) and its
    ``__context__`` (none) (``test_refusal_differs_holds_each_part``,
-   ``test_a_library_cause_is_held_as_a_refusal_in_turn``).
+   ``test_a_library_cause_is_held_as_a_refusal_in_turn``). An answer that is an index, named by
+   ``Read.indexes``, is mapped the same way, from the larger text of a range and from octets to
+   code points (``test_an_answer_that_is_an_index_is_mapped_from_the_range``, the
+   ``end-from-the-range`` plant). A writer's reason the adapter gives by the port's limit
+   (``FormatAdapter.writer_limits``) is held to a limit of that name and figure at no index, and
+   to nothing else (``test_a_writer_s_reason_given_by_the_port_s_limit_is_held_as_stated``).
 4. A refusal holds nothing of the input, on a read and on a write. Every object reachable from it
    is held, to a depth of eight (``held_objects``): its message, ``repr``, ``args``,
    ``__notes__``, its cause, and every member found by reading the object and its classes short of
@@ -71,7 +76,9 @@ by another hold fails (``test_each_plant_fails_by_the_hold_that_catches_it``):
    range and the format by identity; on a write the text and the format, but a length and a value
    that cannot be written, which are handed the format alone. A method handed less fails
    (``test_a_caller_refusal_handed_less_than_the_shape_fails``). A quiet read and a check call
-   none (``test_each_plant_fails_by_the_hold_that_catches_it``).
+   none (``test_each_plant_fails_by_the_hold_that_catches_it``). A second reader of a format,
+   named by ``Read.reader``, is asked of every form with every hold of a read
+   (``test_each_plant_fails_by_the_hold_that_catches_it``, its ``leak-second-reader`` plant).
 6. A spelling out of bounds is asked as the contract amended a fifth time says: the write of the
    value read under the case's options refused for the bound ``written`` breaks; the format with
    each bound ``written`` breaks lifted (a ``max_length`` to its ceiling, any other the case sets
@@ -86,7 +93,14 @@ by another hold fails (``test_each_plant_fails_by_the_hold_that_catches_it``):
    value read again (the names ending `` again``), which no case states, and the ``by`` names,
    held to that count with the writes again beside it (``hub_tests.py``, run by a port through its
    adapter; its judges are held in ``test_the_judge_of_a_hub_plant_holds_each_way_it_can_depart``
-   and ``test_the_port_s_count_of_the_figures_is_the_made_up_suite_s``).
+   and ``test_the_port_s_count_of_the_figures_is_the_made_up_suite_s``). Each test of
+   ``hub_tests.py`` but the plants of the hub's tool passes over the made-up library, with its
+   tables of one row, a format that takes no caller's refusal, a capability declared and a format
+   with no entry named ``read``
+   (``test_each_shared_test_passes_over_the_made_up_library`` and the four tests after it). The
+   hub's tool runs on the interpreter ``LTR8_HUB_TOOLS_PYTHON`` names, and one that refuses the
+   tests' Python fails by the variable's name
+   (``test_the_hub_s_tool_runs_on_the_interpreter_the_environment_names``).
 8. An allowed difference is the adapter's data, the port's answer in the case's terms: the case is
    judged with it in place of what the case states, and a listed case that the port answers as the
    hub does fails, and so does one answered otherwise than stated
@@ -104,13 +118,15 @@ by another hold fails (``test_each_plant_fails_by_the_hold_that_catches_it``):
     ``why-`` and ``unnamed-`` plants).
 
 Each hold the contract's "A reader's own tests" lists is proved in ``test_reader.py``, by a test
-whose name says it. 243 mutants of the holds were run, each alone, against ``test_reader.py``
-alone, and 242 were killed. The one that survives is equivalent: it holds no ``str`` or ``bytes``
+whose name says it. 303 mutants of the holds were run, each alone, against ``test_reader.py``
+alone, and 301 were killed. The two that survive are equivalent. One holds no ``str`` or ``bytes``
 by identity, and a ``str`` or ``bytes`` of three or more is found by its words or its octets in any
-case, while one shorter is not held on purpose. Of the five mutants of ``hub_tests.py`` among them,
-run also against a port's ``tests/test_hub_suite.py``, four survive there: three weaken an
-assertion of ``_held_by`` and so pass a correct reader, and one counts a difference once where
-the port lists none; ``test_reader.py`` kills each.
+case, while one shorter is not held on purpose. The other gives a write by the adapter's
+``writer_limits`` for a reason that is no writer's, which the README's check makes a fault in any
+case. Five mutants of ``hub_tests.py`` were run also
+against a port's ``tests/test_hub_suite.py``, and four survive there: three weaken an assertion of
+``_held_by`` and so pass a correct reader, and one counts a difference once where the port lists
+none; ``test_reader.py`` kills each.
 
 What the reader does not hold, its stated limits:
 
@@ -149,6 +165,17 @@ What the reader does not hold, its stated limits:
   question to hold here: a write's answer is held to be a ``str`` and no subclass, and a refused
   write to answer nothing.
 - A key of a value is held only where the adapter's ``value_texts`` names it.
+- A rule the README states for every case, with no question of its own to ask (a length answered
+  from at most four octets a code point), is held only as each case holds it; its section is
+  stated as a string, under ``NOT HELD:``.
+- The newest version of Unicode a hub answers for is the adapter's statement
+  (``Adapter.unicode_ceiling``): the hubs state it in no one form a reader can parse. The run lists
+  the statement under ``NOT HELD:`` on every host, for the assessor to read against the README,
+  and a host past it besides (``test_a_host_past_the_hub_s_unicode_is_noted_as_not_held``).
+- The ``by`` names tally a call by the name of the format that answered it, the factory's among
+  them. Two formats one factory makes are tallied under its one name, and the count of the case
+  files sums them alike: the figure is the factory's, and not each format's. A fault in one of the
+  two is found by its case, and not by the figure.
 """
 
 import array
@@ -158,6 +185,7 @@ import json
 import os
 import re
 import types
+import unicodedata
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass, field, replace
@@ -1137,6 +1165,33 @@ class Read:
     expected: Callable[[Json, str], Json] | None = None
     # Of a ``refusal`` read, the refusal its answer states.
     refusal: Callable[[Any], PortRefusal | None] | None = None
+    # The fields of ``answer`` that are an index into the text, as the library counts it in what
+    # it was given: from the start of the larger text of a range, in octets of octets. The reader
+    # maps each to the case's index, in code points from the start of the case's text, as it maps
+    # a refusal's index, so that an adapter states no range.
+    indexes: tuple[str, ...] = ()
+    # Another reader of the library this read is asked of, in place of the format: its name, as
+    # the tally and a difference name it, and its object, made of the case, or None where the case
+    # asks nothing of it. It is asked once of each form, with every hold of a read, beside the
+    # formats the case is asked of.
+    reader: tuple[str, Callable[["Case"], Any]] | None = None
+
+
+def other_readers(fa: "FormatAdapter", case: "Case", out: list[str] | None = None) -> list[Any]:
+    """Each read of a format asked of another reader, with the object the case makes of it; the
+    fault of a reader that raises where it is made, in ``out``."""
+    found: list[Any] = []
+    for entry in fa.reads:
+        if entry.reader is None:
+            continue
+        name, maker = entry.reader
+        made = outcome_of(partial(maker, case))
+        if made.raised is not None:
+            if out is not None:
+                out.append(f"the reader {name} of {entry.name} {described(made)}, made of the case")
+        elif made.value is not None:
+            found.append((entry, Asked(name, made.value, False)))
+    return found
 
 
 @dataclass(frozen=True)
@@ -1201,6 +1256,11 @@ class FormatAdapter:
     # read, where ``accepted`` is not of the shape ``value`` takes: the count of the writes a value
     # read is asked (``hub_tests.counted``). ``value`` where None.
     accepted_value: Callable[[Json], Any] | None = None
+    # Of each writer's reason the port gives by its limit refusal, as the hub's ``docs/surface.md``
+    # names a limit for that write: the limit's name. A write refused for the reason is held to a
+    # limit refusal of that name, of the figure the README's limits table states for the format,
+    # at no index and with no count, and to nothing else.
+    writer_limits: Mapping[str, str] = field(default_factory=dict)
     # The read whose answer is the value written; the first raising read by default.
     value_read: str | None = None
     # The options of a read again, once each that names a constraint on the value is left out.
@@ -1214,8 +1274,9 @@ class FormatAdapter:
     ranged_case: Callable[[Case], bool] | None = None
     reads_octets: bool = True
     reads_strings: bool = True
-    # The run of digits ``option`` bounds in a text, and the figure an option holds by default.
-    digit_run: Callable[[str, str], int | None] | None = None
+    # The run of digits ``option`` bounds in a text written, given the case's options, on which the
+    # run may turn; and the figure an option holds by default.
+    digit_run: Callable[[str, str, Options | None], int | None] | None = None
     option_default: Callable[[str], int | None] | None = None
     # What else a case asks of the library, each difference a line, and the names of the
     # package's functions it asks through ``recorded``.
@@ -1284,6 +1345,10 @@ class Adapter:
     # heading (``READ_HEADINGS``): the questions the adapter asks of it, each by the name the run
     # tallies with the times the suite asks it, or why it asks a port nothing.
     sections: Mapping[str, Mapping[str, int] | str] = field(default_factory=dict)
+    # The newest version of Unicode the hub states its answers for, as its README gives it, where
+    # an answer turns on the host's Unicode; and the host's version, ``unicodedata``'s by default.
+    unicode_ceiling: str | None = None
+    unicode_host: str = unicodedata.unidata_version
 
     @property
     def variable(self) -> str:
@@ -1507,6 +1572,7 @@ def readme_faults(readme: Readme, adapter: Adapter, formats: Mapping[str, Format
         if "max_length" in fmt.listing.constraints and length_row(readme, name) is None:
             faults.append(f"its ceilings of max_length have no row of {name}")
     faults += _tables_of_names_faults(readme, formats)
+    faults += _writer_limits_faults(readme, adapter, formats)
     faults += _tabled_faults(readme, adapter, formats)
     faults += _sections_faults(readme, adapter)
     return faults
@@ -1561,6 +1627,34 @@ def _tables_of_names_faults(readme: Readme, formats: Mapping[str, Format]) -> li
         }
         stated = {f"{option} of {reason}" for option, reason in listing.digit_bounds.items()}
         held(DIGIT_BOUNDS_HEADING, "bound of a run of digits", digits, stated, name)
+    return faults
+
+
+def _writer_limits_faults(
+    readme: Readme, adapter: Adapter, formats: Mapping[str, Format]
+) -> list[str]:
+    """Each writer's reason the adapter gives by a limit refusal is a writer's reason of the
+    format, and its limit one of the format's limits, whose figure the README states for it."""
+    faults: list[str] = []
+    for name, fa in sorted(adapter.formats.items()):
+        fmt = formats.get(name)
+        for reason, limit in sorted(fa.writer_limits.items()):
+            rows = [r for r in readme.limits if r.refusal == limit and name in r.reads]
+            if fmt is None or reason not in fmt.writer_reasons:
+                faults.append(
+                    f"the adapter gives {reason} of {name} by a limit, and it is no writer's"
+                    f" reason of {name}"
+                )
+            elif limit not in fmt.limits:
+                faults.append(
+                    f"the adapter gives {reason} of {name} by the limit {limit}, which {name}"
+                    " has not"
+                )
+            elif not any(r.high is not None for r in rows):
+                faults.append(
+                    f"the adapter gives {reason} of {name} by the limit {limit}, whose figure the"
+                    f" README's table {LIMITS_HEADING} does not state for {name}"
+                )
     return faults
 
 
@@ -2079,11 +2173,13 @@ TALLY = _Tally()
 
 def recorded(function: Callable[..., Any], *args: Any) -> Any:
     """Calls a function of the package the adapter asks, and notes its name to the tally; a plant
-    may put another answer in place of its own."""
+    may leave it out of the tally, as an adapter that does not ask it, or put another answer in
+    place of its own."""
     name = getattr(function, "__qualname__", repr(function))
-    TALLY.note(name)
-    outcome = outcome_of(lambda: function(*args))
     plant = TALLY.plant
+    if plant is None or name not in plant.drop:
+        TALLY.note(name)
+    outcome = outcome_of(lambda: function(*args))
     if plant is not None and plant.answer is not None:
         outcome = plant.answer(name, name, outcome)
     if outcome.raised is not None:
@@ -2247,8 +2343,15 @@ def read_expected(hub: Hub, case: Case, refused: Mapping[str, Json]) -> Expected
 def write_expected(
     hub: Hub, case: Case, refused: Mapping[str, Json], count: tuple[Any, ...]
 ) -> Expected:
-    """The refusal a write is asked to give (The kind of a write's refusal); no index compared."""
+    """The refusal a write is asked to give (The kind of a write's refusal); no index compared,
+    but of a writer's reason the port gives by its limit refusal, which names none."""
     fmt = hub.formats[case.format]
+    fa = hub.adapter.formats.get(case.format)
+    if "reason" in refused and fa is not None and refused["reason"] in fmt.writer_reasons:
+        limit = fa.writer_limits.get(refused["reason"])
+        if limit is not None:
+            figures = _limit_figures(hub, case, limit)
+            return Expected("limit", limit, None, ("absent",), figures, True)
     if "reason" in refused:
         reason = refused["reason"]
         kind: RefusalKind = (
@@ -3254,6 +3357,18 @@ def _accepted(
             f" {type(mapped.raised).__name__}: {mapped.raised}"
         )
         return
+    if entry.indexes:
+        if not isinstance(mapped.value, Mapping):
+            out.append(f"{name} answered {_answer_text(mapped.value)}, which holds no index")
+            return
+        answer = dict(mapped.value)
+        for field_name in entry.indexes:
+            at = outcome_of(partial(given.index, answer.get(field_name, ABSENT)))
+            if at.raised is not None:
+                out.append(f"{name} answered the index {field_name}: {at.raised}")
+                return
+            answer[field_name] = at.value
+        mapped = Outcome(answer)
     if not same_json(mapped.value, want):
         out.append(f"{name} read {_answer_text(mapped.value)}, expected {_answer_text(want)}")
 
@@ -3568,7 +3683,7 @@ def _text_written(
 def value_read(hub: Hub, fa: FormatAdapter, fmt: Any, text: Any) -> Outcome:
     """The value of ``text`` the adapter's value read gives, noted to nothing."""
     entry = next((e for e in fa.reads if e.name == fa.value_read), None) or next(
-        (e for e in fa.reads if e.kind == "raising"), None
+        (e for e in fa.reads if e.kind == "raising" and e.reader is None), None
     )
     if entry is None:
         return Outcome(raised=TypeError("the adapter names no raising read"))
@@ -3586,7 +3701,13 @@ def _without(options: Options | None, left: Sequence[str]) -> dict[str, Json]:
 
 
 def written_by_some(
-    hub: Hub, fa: FormatAdapter, case: Case, fields: Json, held: Any, out: list[str]
+    hub: Hub,
+    fa: FormatAdapter,
+    case: Case,
+    fields: Json,
+    held: Any,
+    out: list[str],
+    again: bool = False,
 ) -> bool:
     """Whether a write of the port is asked of the value: where none is, the case fails, but where
     the adapter names the host's limit that keeps every write from it, which is noted."""
@@ -3596,7 +3717,7 @@ def written_by_some(
     if reason is None:
         out.append(f"no write of {fa.factory} is asked of the value {_answer_text(fields)}")
     else:
-        TALLY.note(f"held by no write: {reason}")
+        TALLY.note(f"held by no write{' again' if again else ''}: {reason}")
     return False
 
 
@@ -3649,7 +3770,7 @@ def spelling_out_of_bounds(hub: Hub, case: Case) -> Spelling | None:
             if type(set_to) is int
             else (fa.option_default(row.option) if fa.option_default else None)
         )
-        run = fa.digit_run(row.option, written) if fa.digit_run is not None else None
+        run = fa.digit_run(row.option, written, case.options) if fa.digit_run else None
         if figure_ is not None and run is not None and run > figure_:
             kind: RefusalKind = "limit" if row.reason in fmt.limits else "syntax"
             found.append((row.option, set_to is not None, False, Expected(kind, row.reason)))
@@ -3709,7 +3830,13 @@ def judge_written(hub: Hub, fa: FormatAdapter, case: Case, out: list[str]) -> No
     if fmt.listing.writes_by_text and case.input is not None:
         fields: Json = case.input
         held = outcome_of(lambda: fields if fa.value is None else fa.value(fields))
-        if not held.ok or not written_by_some(hub, fa, case, fields, held.value, out):
+        if not held.ok:
+            out.append(
+                f"the port's value of the text {described(held)}: a value the adapter cannot make"
+                " is None, which each write declines"
+            )
+            return
+        if not written_by_some(hub, fa, case, fields, held.value, out):
             return
         expected: str | Expected = case.input
         if case.refused is not None:
@@ -3796,7 +3923,7 @@ def judge_constraint(hub: Hub, fa: FormatAdapter, case: Case, out: list[str]) ->
     fields = _fields_of(fa, held)
     if "write again" in hub.plant.skip:
         return
-    if not written_by_some(hub, fa, case, fields, held, out):
+    if not written_by_some(hub, fa, case, fields, held, out, again=True):
         return
     expected = written_again(hub, fa, case, refused, fields, held)
     judge_writes(
@@ -3922,13 +4049,17 @@ def judge_one(hub: Hub, case: Case) -> list[str]:
         out += fa.more(case) if fa.more is not None else []
         return out
     asked = asked_formats(hub, fa, case.options, out)
+    others = other_readers(fa, case, out)
     for given in givens(case, fa):
         fault = form_fault(given, case.octets, case.input)
         if fault is not None:
             out.append(fault)
         for each in asked:
             for entry in fa.reads:
-                judge_read(hub, fa, case, entry, given, each, out)
+                if entry.reader is None:
+                    judge_read(hub, fa, case, entry, given, each, out)
+        for entry, each in others:
+            judge_read(hub, fa, case, entry, given, each, out)
     judge_write_text(hub, fa, case, asked, out)
     judge_written(hub, fa, case, out)
     judge_constraint(hub, fa, case, out)
@@ -3968,7 +4099,7 @@ def _required(hub: Hub, fa: FormatAdapter, case: Case) -> set[str]:
                 if entry.check is not None:
                     names.add(entry.check + suffix)
         if not names and fa.unwritten is not None and (reason := fa.unwritten(case)) is not None:
-            names.add(f"held by no write: {reason}")
+            names.add(f"held by no write{suffix}: {reason}")
         return names
 
     if case.value is not ABSENT:
@@ -3977,10 +4108,15 @@ def _required(hub: Hub, fa: FormatAdapter, case: Case) -> set[str]:
         return names | (asked if _calls(names) else set()) | more
     if not fmt.listing.reads_text:
         return more
+    others = {id(entry): each.name for entry, each in other_readers(fa, case)}
     for given in givens(case, fa):
         for entry in fa.reads:
+            if entry.reader is not None and id(entry) not in others:
+                continue
             if given.pos is None or entry.ranged:
                 out.add(f"{entry.name}({given.kind})")
+                if id(entry) in others:
+                    out.add(f"by {others[id(entry)]}")
     if fa.write_text is not None and case.input is not None:
         out.add(fa.write_text.name)
         if fa.write_text.check is not None:
@@ -3997,9 +4133,9 @@ def _required(hub: Hub, fa: FormatAdapter, case: Case) -> set[str]:
     elif case.refused is None and case.written is not None and text is not None:
         made = make(hub, fa, case.options, False)
         read = value_read(hub, fa, made.value, text) if made.ok else made
-        if read.ok:
-            fields = _fields_of(fa, read.value)
-            out |= writes(fields, read.value)
+        written = writes(_fields_of(fa, read.value), read.value) if read.ok else set()
+        out |= written
+        if _calls(written):
             spelling = spelling_out_of_bounds(hub, case)
             if spelling is not None and spelling.past_ceiling:
                 out.add("written past the ceiling")
@@ -4015,12 +4151,15 @@ def _required(hub: Hub, fa: FormatAdapter, case: Case) -> set[str]:
     return out | (asked if _calls(out) else set()) | more
 
 
+_UNHELD = ("held by no write: ", "held by no write again: ")
+"""The notes of a value no write holds, of a value read and of a value read again."""
+
 _STEPS = ("read back", "read again", "read again, nothing read", "written past the ceiling")
 
 
 def _calls(names: set[str]) -> bool:
     """Whether names of the tally hold a call of an entry point of a format."""
-    return any(n not in _STEPS and not n.startswith("held by no write: ") for n in names)
+    return any(n not in _STEPS and not n.startswith(_UNHELD) for n in names)
 
 
 def _asked_names(fa: FormatAdapter, options: Options | None) -> set[str]:
@@ -4066,7 +4205,7 @@ def judge_case(hub: Hub, case: Case) -> list[str]:
     shape = required(hub, case)
     noted = {n for n in asked if not n.startswith("set aside: ")}
     out += [f"the shape asks {n}, and the reader did not ask it" for n in sorted(shape - noted)]
-    extra = {n for n in noted - shape if not n.startswith("held by no write: ")}
+    extra = {n for n in noted - shape if not n.startswith(_UNHELD)}
     out += [f"the reader asked {n}, which the shape does not ask" for n in sorted(extra)]
     return out
 
@@ -4136,6 +4275,12 @@ class Line:
         return "\n".join(lines)
 
 
+def skipped_by(hub: Hub, case: Case) -> frozenset[str]:
+    """The declarations that skip a case: each capability it marks that the adapter declares the
+    port lacks, but those of an answer, which the case is still run for."""
+    return (marks(hub, case) & set(hub.adapter.declared)) - set(ANSWERS)
+
+
 def run(hub: Hub, figures: bool = True, whole: bool = True) -> Line:
     """Judges every case of the hub that no declaration skips, and reports; ``figures`` holds the
     run to the adapter's counts. A run of some of the cases alone (``whole`` false) holds nothing
@@ -4153,7 +4298,7 @@ def run(hub: Hub, figures: bool = True, whole: bool = True) -> Line:
         line.faults += [f"{family.name}: {fault}" for fault in family.faults]
         for case in family.cases:
             line.cases += 1
-            skip = (marks(hub, case) & set(adapter.declared)) - set(ANSWERS)
+            skip = skipped_by(hub, case)
             if skip:
                 line.skipped.update(skip)
                 continue
@@ -4218,6 +4363,12 @@ def figure_faults(counts: Counts, line: Line) -> list[str]:
     return faults
 
 
+def _asked_name(tallied: str) -> str:
+    """The name of the package a name of the tally asks: a function noted through ``recorded``,
+    a member of a format, or a function asked of an object of the adapter's, with its form."""
+    return re.split(r"[.( ]", tallied, maxsplit=1)[0]
+
+
 def export_faults(hub: Hub, line: Line) -> list[str]:
     """The package's ``__all__`` held to the reader both ways: each name asked, as a factory, a
     class of a refusal, or a function noted through ``recorded``, or set aside with why; and each
@@ -4225,8 +4376,9 @@ def export_faults(hub: Hub, line: Line) -> list[str]:
     adapter = hub.adapter
     exported = set(getattr(adapter.package, "__all__", ()))
     asked = {fa.factory for fa in adapter.formats.values()}
+    asked |= {e.reader[0] for fa in adapter.formats.values() for e in fa.reads if e.reader}
     asked |= {c.__name__ for classes in adapter.refusal_classes.values() for c in classes}
-    asked |= {n.split(".")[0] for n in line.asked if n.split(".")[0] in exported}
+    asked |= {_asked_name(n) for n in line.asked if _asked_name(n) in exported}
     faults = []
     for name in sorted(exported - asked - set(adapter.set_aside)):
         faults.append(f"the export {name} is neither asked nor set aside")
@@ -4240,9 +4392,11 @@ def export_faults(hub: Hub, line: Line) -> list[str]:
         made = outcome_of(partial(fa.make, None, None))
         if not made.ok:
             continue
+        own = vars(made.value) if hasattr(made.value, "__dict__") else {}
         members = {n for n in dir(type(made.value)) if not n.startswith("_")}
+        members |= {n for n, v in own.items() if callable(v) and not n.startswith("_")}
         entries = (
-            {e.name for e in fa.reads}
+            {e.name for e in fa.reads if e.reader is None}
             | {w.name for w in fa.writes}
             | {w.check for w in fa.writes if w.check}
         )
@@ -4257,6 +4411,11 @@ def export_faults(hub: Hub, line: Line) -> list[str]:
         for name in sorted(entries & set(fa.unasked)):
             faults.append(f"the adapter names {fname}.{name} unasked, and asks it")
     return faults
+
+
+def _version(text: str) -> tuple[int, ...]:
+    """A version of Unicode as its numbers, to be compared."""
+    return tuple(int(part) for part in text.split("."))
 
 
 def notes(hub: Hub, line: Line) -> list[str]:
@@ -4280,6 +4439,18 @@ def notes(hub: Hub, line: Line) -> list[str]:
         f"NOT HELD: {where} held more than {_BOUND} items, and was read to them, {n} times"
         for where, n in sorted(TALLY.cut.items())
     ]
+    ceiling = adapter.unicode_ceiling
+    if ceiling is not None:
+        claimed.append(
+            f"NOT HELD: the adapter states {ceiling} as the newest version of Unicode the hub"
+            " states its answers for, which the reader does not read from the README"
+        )
+    if ceiling is not None and _version(adapter.unicode_host) > _version(ceiling):
+        claimed.append(
+            f"NOT HELD: the host's Unicode {adapter.unicode_host} is past {ceiling}, the newest"
+            " version the hub states its answers for: no case states an answer that turns on a"
+            " code point assigned or changed since"
+        )
     if claimed:
         out.append(
             f"NOT HELD: {len(claimed)} claims of the adapter and objects the run read in part;"
@@ -4327,6 +4498,6 @@ def notes(hub: Hub, line: Line) -> list[str]:
                 f" raises {type(made.raised).__name__}"
             )
     for name, count in sorted(line.asked.items()):
-        if name.startswith("held by no write: "):
+        if name.startswith(_UNHELD):
             out.append(f"{count} values {name}")
     return out

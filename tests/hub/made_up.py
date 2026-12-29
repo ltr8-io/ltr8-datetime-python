@@ -87,11 +87,14 @@ class MadeConstraintError(MadeError):
 
 
 class MadeLimitError(MadeError):
-    def __init__(self, message: str, limit: str, bound: int, index: int) -> None:
+    def __init__(
+        self, message: str, limit: str, bound: int, index: int, count: int | None = None
+    ) -> None:
         super().__init__(message, limit, bound, index)
         self.limit = limit
         self.bound = bound
         self.index = index
+        self.count = count
 
 
 class MadeTextError(ValueError):
@@ -530,6 +533,10 @@ class CountFormat:
         assert n is not None
         return Count(False if bug("bool-for-zero") and n == 0 else n)
 
+    def read_count(self, text: Any, /, pos: int = 0, endpos: int = sys.maxsize) -> Count:
+        """The same as ``read``, for an adapter that asks no entry named ``read``."""
+        return self.read(text, pos, endpos)
+
     def try_read(self, text: Any, /, pos: int = 0, endpos: int = sys.maxsize) -> Count | None:
         n = self._read(text, pos, endpos, quiet=True)
         return None if n is None else Count(n)
@@ -552,6 +559,13 @@ class CountFormat:
         if bug("value-fn-twice"):
             value(n)
         return value(n)
+
+    def read_end(self, text: Any, /, pos: int = 0, endpos: int = sys.maxsize) -> int:
+        """The index the count read ends at, in what it was given: from the start of the larger
+        text of a range, in octets of octets."""
+        self._read(text, pos, endpos)
+        _, pos, endpos, _ = _given(text, pos, endpos)
+        return endpos - pos if bug("end-from-the-range") else endpos
 
     def read_str(self, text: Any, /, pos: int = 0, endpos: int = sys.maxsize) -> str:
         self._read(text, pos, endpos)
@@ -587,6 +601,15 @@ class CountFormat:
                 return None
             if bug("write-kind"):
                 _raise(MadeSyntaxError(f"refused for {reason}", reason, 0))
+            as_limit = bug("write-range-as-limit") or bug("write-limit-bound")
+            if reason == "RANGE" and (as_limit or bug("write-limit-count")):
+                bound = RANGE + (1 if bug("write-limit-bound") else 0)
+                count = len(str(n)) if bug("write-limit-count") else None
+                self._refuse_write(
+                    str(n),
+                    lambda r: r.limit(str(n), self._handed_fmt, "RANGE", bound, None),
+                    MadeLimitError("past the limit RANGE", "RANGE", bound, None, count),  # type: ignore[arg-type]
+                )
             self._refuse_write(
                 "",
                 lambda r: r.unwritable(self._handed_fmt, reason),
@@ -709,6 +732,19 @@ class CountFormat:
         return Handed()
 
 
+class DigitReader:
+    """Reads the digits of a count as written: a second reader of the library, beside the format,
+    as a grammar is beside a format of the value."""
+
+    def read_digits(self, text: Any, /, pos: int = 0, endpos: int = sys.maxsize) -> str:
+        try:
+            return CountFormat.STANDARD.read_str(text, pos, endpos)
+        except MadeError as error:
+            if bug("leak-second-reader") and isinstance(text, str):
+                error.add_note(text)
+            raise
+
+
 class _Str(str):
     """A subclass of ``str``, which no write answers."""
 
@@ -813,6 +849,7 @@ def digit_name(digit: int) -> str | Unnamed:
 __all__ = [
     "Count",
     "CountFormat",
+    "DigitReader",
     "MadeConstraintError",
     "MadeError",
     "MadeLimitError",
@@ -1287,7 +1324,9 @@ def _refusal(thrown: BaseException) -> PortRefusal | None:
     if isinstance(thrown, MadeConstraintError):
         return PortRefusal("constraint", thrown.constraint, count=thrown.count, bound=thrown.bound)
     if isinstance(thrown, MadeLimitError):
-        return PortRefusal("limit", thrown.limit, index=thrown.index, bound=thrown.bound)
+        return PortRefusal(
+            "limit", thrown.limit, index=thrown.index, count=thrown.count, bound=thrown.bound
+        )
     if isinstance(thrown, MadeTextError):
         return PortRefusal("unwritable", thrown.reason)
     return None
@@ -1329,6 +1368,11 @@ COUNT_LISTING = Listing(
 )
 
 
+def _digit_reader(case: Case) -> DigitReader | None:
+    """The second reader, of the cases of no option alone, which it reads as the standard does."""
+    return DigitReader() if case.options is None else None
+
+
 def count_format(**changes: Any) -> FormatAdapter:
     """The adapter's format ``count``, with ``changes`` in place of some of its statements."""
     made = FormatAdapter(
@@ -1351,6 +1395,20 @@ def count_format(**changes: Any) -> FormatAdapter:
                 answer=lambda v, c: v if type(v) is str else None,
                 expected=lambda a, t: t,
             ),
+            Read(
+                "read_end",
+                "raising",
+                answer=lambda v, c: {"n": v},
+                expected=lambda a, t: {"n": len(t)},
+                indexes=("n",),
+            ),
+            Read(
+                "read_digits",
+                "raising",
+                answer=lambda v, c: v if type(v) is str else None,
+                expected=lambda a, t: t,
+                reader=("DigitReader", _digit_reader),
+            ),
         ),
         writes=(
             Write("write", lambda f, h: None if h is None else (h,), "is_writable"),
@@ -1363,13 +1421,14 @@ def count_format(**changes: Any) -> FormatAdapter:
         options_refusal=(ValueError, TypeError),
         value=lambda f: Count(f["n"]) if 0 <= f["n"] <= RANGE else None,
         fields=_count_of,
-        digit_run=lambda option, text: len(text) if option == "max_digits" else None,
+        digit_run=lambda option, text, options: len(text) if option == "max_digits" else None,
         value_texts=lambda case, fields: [],
         spelling=lambda case, fields: str(fields["n"]) if fields["n"] >= 0 else None,
         unasked={
             "ReadRefusal": "the protocol of the reader's caller refusal",
             "WriteRefusal": "the same",
             "STANDARD": "asked as the format of no option",
+            "read_count": "the same as read, asked in its place by a test of a format with none",
         },
     )
     return FormatAdapter(**{**made.__dict__, **changes})

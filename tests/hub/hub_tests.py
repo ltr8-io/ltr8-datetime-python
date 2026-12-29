@@ -10,6 +10,7 @@ tests it answers.
 """
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -33,8 +34,10 @@ from .suite import (
     READ_HEADINGS,
     TABLED_KINDS,
     TALLY,
+    UNBROKEN_HEADING,
     Adapter,
     Case,
+    FormatAdapter,
     Hub,
     Line,
     Outcome,
@@ -49,7 +52,9 @@ from .suite import (
     marks,
     on_value,
     open_hub,
+    other_readers,
     run,
+    skipped_by,
     spelling_out_of_bounds,
 )
 
@@ -57,8 +62,25 @@ NOTED = frozenset({"read again, nothing read", "written past the ceiling"})
 """What the tally notes that is no question asked of the library."""
 
 
-_PLANT = (sys.executable, "-I")
-"""The hub's tool is run by the interpreter of the tests, isolated from their paths."""
+TOOLS_PYTHON = "LTR8_HUB_TOOLS_PYTHON"
+"""The environment's name of the interpreter the hub's tools run on, where they need a newer
+Python than the tests run on: the library under test runs on the tests' own."""
+
+
+def run_tool(hub: Hub, *args: str) -> subprocess.CompletedProcess[str]:
+    """The hub's ``ltr8cases.py`` run with ``args``, by the interpreter ``TOOLS_PYTHON`` names, or
+    the tests' own, isolated from their paths; an ``AssertionError`` where it fails, that names
+    the interpreter and the variable."""
+    python = os.environ.get(TOOLS_PYTHON) or sys.executable
+    tool = hub.root / "conformance" / "tools" / "ltr8cases.py"
+    done = subprocess.run(
+        [python, "-I", str(tool), *args], capture_output=True, text=True, check=False
+    )
+    assert done.returncode == 0, (
+        f"the hub's tool failed on {python}: {done.stderr.strip()}; where it needs a newer Python"
+        f" than the tests', {TOOLS_PYTHON} names one to run it on"
+    )
+    return done
 
 
 def _copy(hub: Hub, out: Path) -> Path:
@@ -230,6 +252,58 @@ def _moved_marks(hub: Hub, there: Hub, name: str) -> tuple[str, ...]:
     return tuple(f"the capability {c} marks" for c in sorted(moved))
 
 
+def asked_first(hub: Hub) -> dict[str, Case]:
+    """The first case that asks each entry point, found by the tally of a judgment of each case
+    the run judges: none that a declaration skips."""
+    found: dict[str, Case] = {}
+    for case in hub.cases:
+        if skipped_by(hub, case):
+            continue
+        judged(hub, case)
+        for name in TALLY.case:
+            found.setdefault(name, case)
+    return found
+
+
+def left_out(fa: FormatAdapter, case: Case, name: str) -> str | None:
+    """The entry of a case's format, or the reader's step, that a name of the tally asks: a step
+    (``read back``, ``read again``) by its own name, and an entry by the name its form or a value
+    read again adds to; None of a name that is neither, as a ``by`` name."""
+    members = {
+        *(e.name for e in fa.reads),
+        *(w.name for w in fa.writes),
+        *(w.check for w in fa.writes if w.check),
+        *(() if fa.write_text is None else (fa.write_text.name, fa.write_text.check)),
+        *(fa.more_required(case) if fa.more_required is not None else ()),
+        fa.factory,
+        "read back",
+        "read again",
+    }
+    for member in (name, name.split("(", 1)[0].removesuffix(" again")):
+        if member in members:
+            return member
+    return None
+
+
+def caller_sample(hub: Hub) -> list[Case]:
+    """Refused cases a caller's refusal is asked of, and that are run: of a format that takes a
+    caller's refusal, a text refused and not its options, listed as no difference, which the port
+    may accept, and skipped by no declaration; every
+    one where they are few, and a sample of about 64 spread over the suite where they are many."""
+    asked = [
+        c
+        for c in hub.cases
+        if c.refused is not None
+        and not c.options_refused
+        and c.format in hub.adapter.formats
+        and hub.adapter.formats[c.format].protocols is not None
+        and not skipped_by(hub, c)
+        and c.id not in hub.adapter.differences
+    ]
+    step = max(1, len(asked) // 64)
+    return asked[::step]
+
+
 def _of_id(name: str) -> Callable[[Case], bool]:
     return lambda case: case.id == name
 
@@ -247,6 +321,42 @@ def _expected(note: str) -> Expected | None:
         if (m := re.fullmatch(pattern, note)) is not None:
             return expected(m)
     return None
+
+
+_UNBROKEN_DROPPED = r"README\.md: the row of the constraint \S+ no write breaks dropped"
+_WRITER_REASON_DROPPED = r"README\.md: the row of the writer's reason (?P<r>\S+) dropped"
+
+
+def expected_of(hub: Hub, note: str) -> Expected | None:
+    """What a plant of the hub's tool asks of the reader, by its note and the hub it is planted
+    in. The table of the constraints no write breaks is one the README states only with a row, so
+    the drop of its one row is the fault of a table of no row, exactly, and the listing is not
+    held to it. A writer's reason that is also a reason of a read is still a reason of the format
+    when its row is dropped, so its drop is the fault of the listing alone; and where the README
+    counts it as a capability of its own, of that count too, since no case is then of it, and no
+    fault of a case's file keeps the count from being held. A writer's reason the adapter gives by
+    a limit is then no writer's reason, which is a fault of the drop too."""
+    expected = _expected(note)
+    if (
+        expected is not None
+        and re.fullmatch(_UNBROKEN_DROPPED, note)
+        and hub.readme is not None
+        and len(hub.readme.unbroken) == 1
+    ):
+        return set(), (f"its section {UNBROKEN_HEADING} has a table of no row",), _none
+    dropped = re.fullmatch(_WRITER_REASON_DROPPED, note)
+    if expected is not None and dropped is not None and hub.readme is not None:
+        reason = dropped["r"]
+        of = {f for row in hub.readme.writer_reasons if row.name == reason for f in row.formats}
+        failed, words, select = expected
+        if any(reason in hub.formats[f].listing.reasons for f in of if f in hub.formats):
+            words = words[:1]
+            if reason in hub.readme.capabilities:
+                words += (f"the capability {reason} marks",)
+        if any(reason in fa.writer_limits for fa in hub.adapter.formats.values()):
+            words += (f"the adapter gives {reason} of ",)
+        return failed, words, select
+    return expected
 
 
 def _lines_by_id(directory: Path) -> dict[str, tuple[str, str]]:
@@ -288,9 +398,13 @@ def _one_plant(
 
 # ── the README's tables, planted ─────────────────────────────────────────────────────────────
 
-ReadmePlant = tuple[str, list[str], tuple[str, ...], str | None]
+ReadmePlant = tuple[str, list[str], tuple[str, ...], tuple[str, ...] | None]
 """A plant of the README: what it plants, the README's lines planted, the words of the faults it
-gives, each of which the run holds, and the name every fault holds, where it drops a row."""
+gives, each of which the run holds, and the names one of which every fault holds, where it drops
+or renames a row."""
+
+PLANTED_NAME = "planted_name"
+"""The name a plant gives the one row of a table, in place of its own."""
 
 _NAMED = (*TABLED_KINDS, "writer's reason", "writer's option", "limit", "bound")
 
@@ -323,8 +437,10 @@ def _tables(lines: list[str]) -> Iterator[tuple[str, list[str], list[int]]]:
 def _readme_plants(hub: Hub) -> Iterator[ReadmePlant]:
     """Each table of the README the reader reads, planted: the first row of names dropped, of a
     table the reader reads by its heading or whose names no other table holds, held to the
-    adapter's listing, every fault naming it; a figure of
-    a capability, a family and the families' total, and a ceiling, moved by one; the version."""
+    adapter's listing, a fault of each of its names and every fault naming one; of a table of one
+    row, which a drop would leave a table of no row, its first name renamed ``PLANTED_NAME``,
+    every fault naming one of its names or that; a figure of a capability, a family and the
+    families' total, and a ceiling, moved by one; the version."""
     lines = (hub.root / "conformance" / "cases" / "README.md").read_text(encoding="utf-8")
     lines_of = lines.split("\n")
     tables = list(_tables(lines_of))
@@ -362,9 +478,16 @@ def _readme_plants(hub: Hub) -> Iterator[ReadmePlant]:
         elif heading in READ_HEADINGS or head[0].lower() in _NAMED:
             for at in rows:
                 names = leading_names(cells_of(lines_of[at])[0])
-                if names and (heading in READ_HEADINGS or all(named[n] == 1 for n in names)):
-                    yield heading, [*lines_of[:at], *lines_of[at + 1 :]], (names[0],), names[0]
-                    break
+                if not names or not (heading in READ_HEADINGS or all(named[n] == 1 for n in names)):
+                    continue
+                if len(rows) > 1:
+                    planted = [*lines_of[:at], *lines_of[at + 1 :]]
+                    yield heading, planted, tuple(names), tuple(names)
+                else:
+                    line = lines_of[at].replace(f"`{names[0]}`", f"`{PLANTED_NAME}`", 1)
+                    holds = (names[0], PLANTED_NAME)
+                    yield heading, changed(at, line), holds, (*names, PLANTED_NAME)
+                break
     version = [line.replace("version 3 of", "version 9 of", 1) for line in lines_of]
     yield "the version", version, ("the suite is of version 9",), None
 
@@ -380,7 +503,8 @@ _WHOLE_OCTETS = (
 )
 _RANGED_OCTETS = ("a range of bytes", "a range of a bytearray", "a range of a memoryview")
 RUN_ALONE = ("read again, nothing read",)
-"""What ``counted`` leaves to the run alone, beside each name of a write ending `` again``: a
+"""What ``counted`` leaves to the run alone, beside each name of a write ending `` again`` and
+each ``held by no write again`` of a value read again that no write holds: a
 value read again is the library's answer to a text the case states refused, and no case states
 it, so neither whether that read answers nor what it answers is in the case files. The ``by``
 names are held to the counted calls with those writes beside them (``by_faults``)."""
@@ -408,7 +532,7 @@ def counted(hub: Hub) -> Counter[str]:
     out: Counter[str] = Counter()
     for raw in _raw_cases(hub):
         case = by_id[raw["id"]]
-        if (marks(hub, case) & set(adapter.declared)) - {"write_reasons", "count"}:
+        if skipped_by(hub, case):
             continue
         _count(hub, raw, case, out)
         difference = adapter.differences.get(raw["id"])
@@ -451,15 +575,19 @@ def _count(hub: Hub, raw: dict[str, Any], case: Case, out: Counter[str]) -> None
                 ask(entry.name, under)
                 if entry.check is not None:
                     ask(entry.check, under)
+        reason = fa.unwritten(case) if not asked and fa.unwritten is not None else None
+        if reason is not None:
+            out[f"held by no write: {reason}"] += 1
         return asked
 
     def made(fields: Any, maker: Callable[[Any], Any] | None) -> Outcome:
         return Outcome(value=fields) if maker is None else _outcome(maker, fields)
 
     if "value" in raw:
-        held = made(raw["value"], fa.value)
+        # The value as the run reads it, a text of code points as its ``str``.
+        held = made(case.value, fa.value)
         if held.ok:
-            writes(raw["value"], held.value, formats)
+            writes(case.value, held.value, formats)
         return
     if not fmt.listing.reads_text:
         return
@@ -474,10 +602,12 @@ def _count(hub: Hub, raw: dict[str, Any], case: Case, out: Counter[str]) -> None
     if fa.reads_octets and ("octets" in raw or (text is not None and not lone)):
         forms += [(kind, False) for kind in _WHOLE_OCTETS]
         forms += [(kind, True) for kind in _RANGED_OCTETS] if ranged else []
+    others = {id(entry): [each.name] for entry, each in other_readers(fa, case)}
     for kind, of_range in forms:
         for entry in fa.reads:
+            of = formats if entry.reader is None else others.get(id(entry), [])
             if not of_range or entry.ranged:
-                ask(f"{entry.name}({kind})", formats)
+                ask(f"{entry.name}({kind})", of)
     if fa.write_text is not None and text is not None:
         for name in (fa.write_text.name, fa.write_text.check):
             if name is not None:
@@ -489,7 +619,7 @@ def _count(hub: Hub, raw: dict[str, Any], case: Case, out: Counter[str]) -> None
         if held.ok:
             writes(text, held.value, formats)
     elif refused is None and "written" in raw and (text is not None or "octets" in raw):
-        accepted = raw["accepted"]
+        accepted = case.accepted
         held = made(accepted, fa.accepted_value or fa.value)
         if held.ok and writes(accepted, held.value, formats):
             spelling = spelling_out_of_bounds(hub, case)
@@ -517,7 +647,7 @@ def _again(name: str) -> bool:
 
 
 def _run_alone(name: str) -> bool:
-    return name in RUN_ALONE or _again(name)
+    return name in RUN_ALONE or _again(name) or name.startswith("held by no write again: ")
 
 
 def by_faults(stated: Mapping[str, int], found: Counter[str]) -> list[str]:
@@ -561,14 +691,7 @@ def hub_tests(adapter: Adapter) -> dict[str, Callable[..., None]]:
 
     @cache
     def first_asking() -> dict[str, Case]:
-        """The first case that asks each entry point, found by the tally of a run of each."""
-        found: dict[str, Case] = {}
-        hub = opened()
-        for case in hub.cases:
-            judged(hub, case)
-            for name in TALLY.case:
-                found.setdefault(name, case)
-        return found
+        return asked_first(opened())
 
     def test_the_suite_passes() -> None:
         """Every case the port does not skip passes, the suite holds no fault, and the run's
@@ -613,29 +736,12 @@ def hub_tests(adapter: Adapter) -> dict[str, Callable[..., None]]:
         hub = opened()
         cases = hub.root / "conformance" / "cases"
         planted = tmp_path / "planted"
-        tool = hub.root / "conformance" / "tools" / "ltr8cases.py"
-        done = subprocess.run(
-            [
-                *_PLANT,
-                str(tool),
-                "plant",
-                "--kind",
-                kind,
-                "--cases",
-                str(cases),
-                "--out",
-                str(planted),
-            ],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        assert done.returncode == 0, done.stderr
+        done = run_tool(hub, "plant", "--kind", kind, "--cases", str(cases), "--out", str(planted))
         notes = [n for n in done.stdout.split("\n") if n]
         assert notes, f"the plant of {kind} planted nothing"
         departs: dict[str, list[str]] = {}
         for number, note in enumerate(notes):
-            expected = _expected(note)
+            expected = expected_of(hub, note)
             if expected is None:
                 departs[note] = ["the reader has no hold of this plant"]
                 continue
@@ -669,12 +775,12 @@ def hub_tests(adapter: Adapter) -> dict[str, Callable[..., None]]:
             readme = copy / "conformance" / "cases" / "README.md"
             readme.write_text("\n".join(lines), encoding="utf-8")
             faults = _line_of(open_hub(adapter, copy), _none).faults
-            held = [] if any(words[0] in f for f in faults) else [f"no fault of {words[0]!a}"]
+            held = [f"no fault of {w!a}" for w in words if not any(w in f for f in faults)]
             if row is not None:
                 held += [
-                    f"a fault that names not {row}: {f}"
+                    f"a fault that names none of {', '.join(row)}: {f}"
                     for f in faults
-                    if row not in f
+                    if not any(n in f for n in row)
                     and not (name == "The formats" and "gives it to all" in f)
                     and not f.startswith(_CAPABILITY_COUNTS)
                 ]
@@ -690,7 +796,7 @@ def hub_tests(adapter: Adapter) -> dict[str, Callable[..., None]]:
         hub = opened()
         survivors = []
         for name, case in sorted(first_asking().items()):
-            if name.startswith(("held by no write: ", "set aside: ", "by ")) or name in NOTED:
+            if name.startswith(("held by no write", "set aside: ", "by ")) or name in NOTED:
                 continue
             hub.plant = Plant(answer=partial(_flip_one, name))
             try:
@@ -706,17 +812,9 @@ def hub_tests(adapter: Adapter) -> dict[str, Callable[..., None]]:
         case by the tally: the shape of a case asks it."""
         hub = opened()
         survivors = []
-        members = {
-            *(e.name for fa in adapter.formats.values() for e in fa.reads),
-            *(w.name for fa in adapter.formats.values() for w in fa.writes),
-            *(w.check for fa in adapter.formats.values() for w in fa.writes if w.check),
-            "read back",
-            "read again",
-            *(fa.factory for fa in adapter.formats.values()),
-        }
         for name, case in sorted(first_asking().items()):
-            member = name.split("(")[0].removesuffix(" again")
-            if member not in members:
+            member = left_out(adapter.formats[case.format], case, name)
+            if member is None:
                 continue
             hub.plant = Plant(drop=frozenset({member}))
             try:
@@ -731,8 +829,7 @@ def hub_tests(adapter: Adapter) -> dict[str, Callable[..., None]]:
         """A format made with the reader's caller refusals that raises the library's refusals
         fails every refused case it is asked, by that hold."""
         hub = opened()
-        refused = [c for c in hub.cases if c.refused is not None and not c.options_refused]
-        sample = [c for i, c in enumerate(refused) if i % 97 == 0]
+        sample = caller_sample(hub)
         hub.plant = Plant(caller_as_library=True)
         try:
             judgments = {c.id: judged(hub, c) for c in sample}
