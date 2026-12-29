@@ -98,9 +98,15 @@ before a change to a pattern.
 - `scripts/fetch-suite.sh` takes the suite from the sibling checkout `../ltr8-datetime` where that
   holds the commit, and otherwise from GitHub, with no token. A suite that is not fetched, or is of
   another commit, fails the tests and is never skipped.
-- `LTR8_HUB_DATETIME` names another checkout of the hub to read the cases of, so that a change to
-  the suite is tried before the pin moves. With it, the hub's `ltr8cases.py plant` shows that the
-  reader finds a fault: give `--out` a directory `conformance/cases` within the one it names.
+- `LTR8_HUB_DATETIME` names another directory of the hub's suite to read the cases of. A git
+  checkout of the hub is held by its own commit: its `HEAD` must be `SUITE_PIN`, nothing under its
+  `conformance/` may differ from that commit, each file compared with the commit's blob so that no
+  index flag or ignore hides a change, and a `PIN` in it is not read. Any other directory is
+  held by its `PIN`, as `.suite/` is. To try a change to the suite before the pin moves, commit it
+  in a clone of the hub, set `SUITE_PIN` to that commit in the working tree alone, uncommitted, and
+  name the clone. With it, the hub's `ltr8cases.py plant` shows that the reader finds a fault: give
+  `--out` a directory `conformance/cases` within one that holds a `PIN` of the pin, and name that
+  directory.
 - `python scripts/measure.py` prints the time and the memory of a read of the dearest texts, which
   the README's What a read costs states. No test holds a clock.
 
