@@ -37,6 +37,7 @@ from tests.hub.suite import (
     Case,
     Counts,
     FormatAdapter,
+    Handed,
     Json,
     Listing,
     Options,
@@ -363,6 +364,8 @@ def _reads(kind: str) -> tuple[Read, ...]:
     own = "read_epoch_instant" if kind == "epoch-seconds" else "read"
     of_own = fields_of(kind)
     expected = _no_date_time if kind == "epoch-seconds" else None
+    # The value function is handed the value alone: its fields, or one count.
+    handed = Handed(len(_FIELDS.get(kind, ("count",))))
     reads = [
         Read(own, "raising", answer=lambda v, c: of_own(v), expected=expected),
         Read(f"try_{own}", "quiet", answer=lambda v, c: of_own(v), expected=expected),
@@ -373,6 +376,7 @@ def _reads(kind: str) -> tuple[Read, ...]:
             _value_function,
             answer=_through_fields(kind),
             expected=expected,
+            handed=handed,
         ),
         Read(
             "try_read_value",
@@ -380,6 +384,7 @@ def _reads(kind: str) -> tuple[Read, ...]:
             _value_function,
             answer=_through_fields(kind),
             expected=expected,
+            handed=handed,
         ),
         Read("read_str", "raising", answer=_through_str, expected=_as_given),
         Read("try_read_str", "quiet", answer=_through_str, expected=_as_given),

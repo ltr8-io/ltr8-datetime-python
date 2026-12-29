@@ -38,7 +38,10 @@ by another hold fails (``test_each_plant_fails_by_the_hold_that_catches_it``):
    A README that is no UTF-8, and a file nested past what the reader reads, are faults naming the
    file (``test_a_readme_that_is_no_utf8_and_a_file_nested_past_reading_are_faults``). The pin is
    a file ``PIN`` the fetch writes beside the hub's ``conformance/``, held to the adapter's ``pin``
-   (``test_a_checkout_at_another_commit_or_none_is_a_fault``).
+   (``test_a_checkout_at_another_commit_or_none_is_a_fault``). A git checkout is held by its
+   ``HEAD``, and each file under its ``conformance/`` by ``git hash-object`` against the commit's
+   tree, so that no index flag or ignore hides a change
+   (``test_a_git_checkout_is_held_by_its_own_commit``).
 3. A refusal is held whole: its kind, by its class, which is one of the library's own named for
    that kind; its reason or constraint; its index, mapped from the port's unit to the case's; its
    count and bound where the contract gives them, and their absence where it does not; its
@@ -77,8 +80,10 @@ by another hold fails (``test_each_plant_fails_by_the_hold_that_catches_it``):
    surroundings of a range are such that a leak of them cannot hide: non-empty on each side, of no
    printable ASCII, no character on both sides and none of a case; the octets ill-formed UTF-8 at
    each edge (``test_the_surroundings_of_a_range_are_held``). Where the adapter states none, the
-   reader chooses them from what no case of the format holds
-   (``test_the_surroundings_unstated_are_chosen_from_what_no_case_holds``). See the limits below.
+   reader chooses them from what no case of the format holds, in its input or, unescaped, in its
+   options (``test_the_surroundings_unstated_are_chosen_from_what_no_case_holds``,
+   ``test_the_surroundings_unstated_shun_the_characters_of_a_case_s_options``). See the limits
+   below.
 5. A format made with the reader's own refusals is held to raise them, and each is held to what
    the library handed it, as the contract's shape requires: on a read the text by identity, the
    range and the format by identity; on a write the text and the format, but a length and a value
@@ -123,8 +128,12 @@ by another hold fails (``test_each_plant_fails_by_the_hold_that_catches_it``):
    subclass whose methods lie too (``test_a_str_whose_methods_lie_is_read_as_the_str_it_is``),
    and a range of one with a lone surrogate directly before and after it
    (``test_each_form_of_octets_is_asked_and_held``, the plants ``lone-after`` and
-   ``lone-before``). A value function's text and range are held where ``Read.handed`` places
-   them (``test_what_a_value_function_is_handed_is_held``).
+   ``lone-before``). Each read given a value function states what it is handed (``Read.handed``),
+   or it is a fault of the adapter naming the read
+   (``test_a_read_given_a_value_function_states_what_it_is_handed``); the reader records each
+   call itself and holds its number of arguments, none by keyword, and where the statement places
+   them, the text by identity and the range asked (``test_what_a_value_function_is_handed_is_held``,
+   the plants ``handed-copy``, ``handed-range`` and ``value-fn-more``).
 10. A library that is no set of formats fits: a format that reads no text, answered through the
     adapter's own question (``more``), and a refusal answered as data, held to its fields and to be
     frozen, and to raise nothing (``test_each_plant_fails_by_the_hold_that_catches_it``, its
@@ -161,7 +170,10 @@ case. One lets ``figured`` admit a length, which a case sets only to an integer,
 not. Five mutants of ``hub_tests.py`` were run also
 against a port's ``tests/test_hub_suite.py``, and four survive there: three weaken an assertion of
 ``_held_by`` and so pass a correct reader, and one counts a difference once where the port lists
-none; ``test_reader.py`` kills each.
+none; ``test_reader.py`` kills each. Of the holds the eight ports' copies and their assessments
+added, 108 mutants were run so, each alone against ``test_reader.py``: each is killed, but two
+whose lines are gone, a check that git listed the commit's tree and a pass of an empty
+``conformance/``, which the comparison of the files holds alike.
 
 What the reader does not hold, its stated limits:
 
@@ -177,11 +189,21 @@ What the reader does not hold, its stated limits:
   in hexadecimal as hold 4 spells it, and not otherwise: not in base64 or another encoding, not in
   hexadecimal by another separator or in a run of one or two octets, and not as decimal figures.
 - The library's own wording is told by reading or writing again: a text the refusal's words hold
-  is no leak where the text and the text with its digits and letters moved are refused in the
-  same words, on a read, a write of a text and a write of a value alike. A write of a text is
-  held to keep its message where the text is moved only where the format's read keeps its own,
-  so a write's message that changes with the text where the read's does too is not held; a write
-  of a value is held by its wording alone. A refusal of a host class the adapter states
+  is no leak where the text and the text with its digits and letters moved are refused by the
+  library alike in every string the refusal holds, its message, ``repr``, arguments, notes and
+  members, on a read, a write of a text and a write of a value alike; a format of octets alone is
+  read again in UTF-8 (``test_a_read_s_own_wording_is_no_string_of_the_input``,
+  ``test_a_format_of_octets_alone_is_read_again_in_octets``). A text with no ASCII digit or letter,
+  and a reread the host refuses, prove nothing, and the text is held
+  (``test_a_text_no_move_changes_is_not_excused_as_wording``,
+  ``test_a_reread_refused_by_the_host_proves_no_wording``). The wording is excused in the
+  message and ``repr`` of each form, and in a string the refusal holds that is its message or one
+  of the reread's. A write of a text is held to keep its message where the text is moved only
+  where the format's read refuses both by the library in one message, so a write's message that
+  changes with the text where the read's does too is not held
+  (``test_a_write_s_message_that_follows_the_text_as_the_read_s_does_is_not_held``,
+  ``test_a_write_is_not_held_by_a_read_the_host_refuses``); a write of a value is held by its
+  wording alone. A refusal of a host class the adapter states
   (``host_refusals``) is held to hold nothing of the input as every refusal is, at no index.
 - An unordered container (a set, a mapping's keys) is held item by item, and is not read as a run
   of integers; an iterator and a generator are not walked, since reading one changes it; a weak
@@ -196,8 +218,9 @@ What the reader does not hold, its stated limits:
   under ``NOT HELD:``, the values each format's write declined, for the port's assessor to read
   against the hub's capability declarations.
 - A string of the input that is the decimal text of a figure the refusal carries as data (its
-  bound, its count) or of a figure the README states for its limit or its length is not held: the
-  message may write its bound. The string must equal that text whole.
+  bound, its count, its index) or of a figure the README states for its limit or its length is not
+  held: the message may write its bound (``test_a_refusal_s_index_is_a_figure_it_may_write``). The
+  string must equal that text whole.
 - A string the case's options state, found in a refusal, is not held where the refusal of the text
   altered past its index (``altered_text``) is the same and its message is too; where no text can
   be altered, it is held.
@@ -236,7 +259,7 @@ import unicodedata
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass, field, replace
-from functools import partial
+from functools import partial, wraps
 from pathlib import Path
 from typing import Any, Literal, TypeAlias
 
@@ -1197,6 +1220,48 @@ class PortRefusal:
     method: str | None = None
 
 
+@dataclass(frozen=True)
+class Handed:
+    """What a read's value functions are handed, as the hub's surface says. The reader records
+    each call of each callable of ``Read.extra`` itself, whatever the adapter records."""
+
+    # The number of arguments of each call, the same of every callable of ``extra``, or one
+    # figure for each, in their order. A call with more or fewer fails.
+    arity: int | tuple[int, ...]
+    # Where the value function is handed the text given and its range: the places of the text,
+    # ``pos`` and ``endpos`` among its arguments. The text is held to be the object the read was
+    # given, and the range the one asked, clamped to the text, ``(0, len)`` of a whole text. None
+    # states that it is handed the value alone, and none of the text.
+    text: tuple[int, int, int] | None = None
+
+
+@dataclass(frozen=True)
+class HandedCall:
+    """One call of a value function of a read, as the reader recorded it."""
+
+    function: int
+    args: tuple[Any, ...]
+    keywords: tuple[str, ...]
+
+
+def recorded_extra(extra: tuple[Any, ...], log: list[HandedCall]) -> tuple[Any, ...]:
+    """``extra`` with each callable in it recording each call into ``log``, by its place among
+    the callables."""
+
+    def recording(place: int, function: Callable[..., Any]) -> Callable[..., Any]:
+        @wraps(function)
+        def value(*args: Any, **keywords: Any) -> Any:
+            log.append(HandedCall(place, args, tuple(keywords)))
+            return function(*args, **keywords)
+
+        return value
+
+    made: list[Any] = []
+    for item in extra:
+        made.append(recording(sum(map(callable, made)), item) if callable(item) else item)
+    return tuple(made)
+
+
 class Calls(list[tuple[Any, ...]]):
     """What a value function the reader gives a read was handed, a tuple a call."""
 
@@ -1223,11 +1288,9 @@ class Read:
     expected: Callable[[Json, str], Json] | None = None
     # Of a ``refusal`` read, the refusal its answer states.
     refusal: Callable[[Any], PortRefusal | None] | None = None
-    # Where the hub's surface says the value function is handed the text given and its range:
-    # the places of the text, ``pos`` and ``endpos`` among the arguments of each call it records.
-    # The text is held to be the object the read was given, and the range the one asked, clamped
-    # to the text, ``(0, len)`` of a whole text.
-    handed: tuple[int, int, int] | None = None
+    # What the hub's surface says each value function of ``extra`` is handed, stated of every
+    # read with one: a read with a value function and no ``handed`` is a fault of the adapter.
+    handed: Handed | None = None
     # The fields of ``answer`` that are an index into the text, as the library counts it in what
     # it was given: from the start of the larger text of a range, in octets of octets. The reader
     # maps each to the case's index, in code points from the start of the case's text, as it maps
@@ -1601,8 +1664,7 @@ def pin_faults(adapter: Adapter, where: Path) -> list[str]:
         faults = []
         if head.stdout.strip() != adapter.pin:
             faults.append(f"the checkout is at {head.stdout.strip()}, not {adapter.pin}")
-        status = git("status", "--porcelain", "--untracked-files=all", "--", "conformance")
-        if status.returncode != 0 or status.stdout.strip():
+        if not _checkout_holds_its_commit(where, git):
             faults.append(
                 f"the checkout at {where} holds changes to conformance/ that its commit does not"
             )
@@ -1612,6 +1674,35 @@ def pin_faults(adapter: Adapter, where: Path) -> list[str]:
         return [f"the checkout at {where} states no commit in PIN: fetch the suite"]
     stated = pin.read_text(encoding="ascii").strip()
     return [] if stated == adapter.pin else [f"the checkout is at {stated}, not {adapter.pin}"]
+
+
+def _checkout_holds_its_commit(
+    where: Path, git: Callable[..., subprocess.CompletedProcess[str]]
+) -> bool:
+    """Whether every file under ``conformance/`` is the blob its commit holds at that path, and no
+    other is there: each file's ``git hash-object`` against ``git ls-tree -r HEAD``, so that no
+    index flag, ``--assume-unchanged`` or ``--skip-worktree``, and no ``.gitignore`` hides one. A
+    link, in the commit or in the directory, is read as changed; a tree git cannot list is read as
+    holding none."""
+    tree = git("ls-tree", "-r", "-z", "HEAD", "--", "conformance")
+    held: dict[str, str] = {}
+    for line in filter(None, tree.stdout.split("\0")):
+        meta, path = line.split("\t", 1)
+        mode, _, blob = meta.split(" ")
+        if mode not in ("100644", "100755"):
+            return False
+        held[path] = blob
+    there = sorted(
+        p.relative_to(where).as_posix()
+        for p in (where / "conformance").rglob("*")
+        if p.is_symlink() or not p.is_dir()
+    )
+    if there != sorted(held) or any(
+        (where / p).is_symlink() or not (where / p).is_file() for p in there
+    ):
+        return False
+    hashed = git("hash-object", "--", *there)
+    return hashed.returncode == 0 and hashed.stdout.split() == [held[p] for p in there]
 
 
 def open_hub(adapter: Adapter, root: Path | None = None, plant: Plant | None = None) -> Hub:
@@ -2257,6 +2348,7 @@ def suite_faults(hub: Hub) -> list[str]:
     faults += around_faults(hub)
     faults += host_refusal_faults(hub)
     faults += lacking_faults(hub)
+    faults += handed_statement_faults(hub)
     faults += figures_faults(hub)
     faults += [
         f"the adapter states {name}'s {kind} refusal of the class {cls.__name__}, which is no"
@@ -2783,9 +2875,12 @@ class Source:
     texts: tuple[tuple[str, str], ...]
     octets: tuple[bytes, ...] = ()
     objects: tuple[tuple[Any, str], ...] = ()
-    # Of a write, each string of the value the refusal's words hold that is the library's own
-    # wording: a second value with it moved is refused alike, in the same words.
+    # Each text or string of the value the refusal's words hold that is the library's own
+    # wording: the input with it moved is refused alike, in the same words, in every string the
+    # refusal holds (``wording_of``); and those strings, the only ones it is excused in beside the
+    # message and ``repr``.
     worded: frozenset[str] = frozenset()
+    wording: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -2803,7 +2898,11 @@ class Input:
     octets: frozenset[bytes] = frozenset()
     code_points: frozenset[tuple[int, ...]] = frozenset()
     objects: tuple[tuple[Any, str], ...] = ()
+    # The library's own wording, as ``Source.worded``: excused in the refusal's message and
+    # ``repr``, and in a string it holds only where that string is one of ``wording`` or the
+    # message itself.
     worded: frozenset[str] = frozenset()
+    wording: frozenset[str] = frozenset()
 
 
 def _windows(sequence: Sequence[Any], size: int = 3) -> Iterator[Any]:
@@ -2841,10 +2940,13 @@ def input_of(hub: Hub, case: Case, port: PortRefusal, source: Source) -> Input:
         frozenset(tuple(map(ord, w)) for t, _ in texts for w in _windows(t)),
         source.objects,
         source.worded,
+        source.wording,
     )
 
 
-def _words_faults(what: str, words: str, given: Input, invariant: bool) -> list[str]:
+def _words_faults(
+    what: str, words: str, given: Input, invariant: bool, proved: bool = False
+) -> list[str]:
     faults = []
     for character in sorted(given.characters):
         escape = ascii(character)[1:-1]
@@ -2855,7 +2957,7 @@ def _words_faults(what: str, words: str, given: Input, invariant: bool) -> list[
         forms = {text, ascii(text)[1:-1], repr(text)[1:-1]}
         if not any(form in words for form in forms) or text in given.figures:
             continue
-        if text in given.worded:
+        if text in given.worded and proved:
             continue
         if text in given.stated and invariant:
             continue
@@ -3041,7 +3143,7 @@ def _object_faults(what: str, held: Any, given: Input, invariant: bool) -> list[
             if held is mine:
                 faults.append(f"{what} is {as_} itself, the caller's own object")
     if isinstance(held, str):
-        faults += _words_faults(what, held, given, invariant)
+        faults += _words_faults(what, held, given, invariant, held in given.wording)
         return faults
     octets = _octets_of(held)
     if octets is not None:
@@ -3112,8 +3214,11 @@ def leak_faults(
             else:
                 invariant = True
     given = input_of(hub, case, port, source)
+    if given.worded:
+        # A string the refusal holds that is its own message, as ``args[0]`` is, is its message.
+        given = replace(given, wording=given.wording | {message})
     for what, words in (("message", message), ("repr", repr(thrown))):
-        for fault in _words_faults(what, words, given, invariant):
+        for fault in _words_faults(what, words, given, invariant, True):
             said(fault)
     for at, held in enumerate(thrown.args):
         for fault in _held_faults(f"args[{at}]", held, given, invariant):
@@ -3563,6 +3668,12 @@ AROUND_OCTETS = (
 of each row that shares no run of three with a case of the format."""
 
 
+def _characters_of(case: Case) -> str:
+    """The characters of a case's input and of its options' keys and strings, unescaped."""
+    options = case.options or {}
+    return (case.input or "") + "".join(keys_of(options) + strings_of(options))
+
+
 def with_around(hub: Hub) -> Adapter:
     """The adapter with ``around`` and ``around_octets`` chosen for each format that states none:
     of characters no case's input or options of the format holds, and of octets that share no run
@@ -3574,7 +3685,7 @@ def with_around(hub: Hub) -> Adapter:
         runs: set[bytes] = set()
         for case in hub.cases:
             if case.format == name:
-                held |= set((case.input or "") + json_text(case.options or {}, None))
+                held |= set(_characters_of(case))
                 octets = case.octets or (case.input or "").encode("utf-8", "surrogatepass")
                 runs |= {bytes(w) for w in _windows(octets)}
         around = fa.around
@@ -3686,8 +3797,7 @@ def around_faults(hub: Hub) -> list[str]:
         for case in hub.cases:
             if case.format != name:
                 continue
-            given = (case.input or "") + json_text(case.options or {}, None)
-            shared = sorted(set(given) & set(before + after))
+            shared = sorted(set(_characters_of(case)) & set(before + after))
             if shared:
                 faults.append(f"the adapter's around of {name} shares {shared[0]!a} with {case.id}")
             octets = case.octets or (case.input or "").encode("utf-8", "surrogatepass")
@@ -3757,7 +3867,8 @@ def judge_read(
     tallied = f"{entry.name}({given.kind})"
     name = f"{asked.name}.{tallied}"
     calls = Calls()
-    extra = entry.extra(calls) if entry.extra is not None else ()
+    handed: list[HandedCall] = []
+    extra = recorded_extra(entry.extra(calls), handed) if entry.extra is not None else ()
     ranged = given.pos is not None and entry.ranged
     if given.pos is not None and not entry.ranged:
         return
@@ -3785,7 +3896,7 @@ def judge_read(
             if outcome.raised is not None:
                 out.append(f"{name} {described(outcome)}, expected accepted")
             else:
-                _accepted(hub, fa, case, entry, given, name, outcome.value, calls, out)
+                _accepted(hub, fa, case, entry, given, name, outcome.value, calls, handed, out)
             return
         if outcome.raised is None:
             out.append(f"{name} accepted, expected {expected.text()}")
@@ -3801,7 +3912,7 @@ def judge_read(
         elif outcome.value is None:
             out.append(f"{name} refused, expected accepted")
         else:
-            _accepted(hub, fa, case, entry, given, name, outcome.value, calls, out)
+            _accepted(hub, fa, case, entry, given, name, outcome.value, calls, handed, out)
         return
     if entry.kind == "whether":
         want = case.accepted is True if whether else expected is None
@@ -3848,10 +3959,11 @@ def _accepted(
     name: str,
     value: Any,
     calls: Calls,
+    handed: list[HandedCall],
     out: list[str],
 ) -> None:
     if entry.handed is not None:
-        out += _handed_faults(name, entry.handed, given, calls)
+        out += handed_faults(name, entry.handed, given, handed)
     if case.accepted is ABSENT:
         return
     want = (
@@ -3888,26 +4000,73 @@ def given_range(given: Given) -> tuple[int, int]:
     return pos, length if given.endpos is None else given.endpos
 
 
-def _handed_faults(
-    name: str, places: tuple[int, int, int], given: Given, calls: Calls
+def handed_faults(
+    name: str, stated: Handed, given: Given, calls: Sequence[HandedCall]
 ) -> list[str]:
-    """What departs in what the value function was handed of the text and its range: the object
-    given, by identity, and the range asked (``Read.handed``)."""
-    at_text, at_pos, at_end = places
+    """What departs in what the value functions were handed from ``Read.handed``: the number of
+    arguments of each call, none by keyword, and where it places them, the object given, by
+    identity, and the range asked."""
     pos, end = given_range(given)
     out = []
     for call in calls:
-        if len(call) <= max(places):
-            out.append(f"{name} handed the value function {len(call)} arguments")
-        elif call[at_text] is not given.text:
+        if isinstance(stated.arity, int):
+            arity = stated.arity
+        else:
+            # A function beyond the figures stated is the statement's fault, and fails here too.
+            arity = dict(enumerate(stated.arity)).get(call.function, -1)
+        count = len(call.args) + len(call.keywords)
+        if call.keywords:
+            out.append(f"{name} handed the value function {', '.join(call.keywords)} by keyword")
+        elif count != arity:
+            out.append(f"{name} handed the value function {count} arguments, expected {arity}")
+        elif stated.text is None:
+            pass
+        elif call.args[stated.text[0]] is not given.text:
             out.append(f"{name} handed the value function another text than it was given")
-        elif (call[at_pos], call[at_end]) != (pos, end):
+        elif (call.args[stated.text[1]], call.args[stated.text[2]]) != (pos, end):
             out.append(
                 f"{name} handed the value function the range"
-                f" ({_answer_text(call[at_pos])}, {_answer_text(call[at_end])}), expected"
-                f" ({pos}, {end})"
+                f" ({_answer_text(call.args[stated.text[1]])},"
+                f" {_answer_text(call.args[stated.text[2]])}), expected ({pos}, {end})"
             )
     return out
+
+
+def handed_statement_faults(hub: Hub) -> list[str]:
+    """A read whose ``extra`` holds a callable and that states no ``Read.handed``, and a statement
+    that does not fit the callables or places a text beyond its arity."""
+    faults: list[str] = []
+    for name, fa in sorted(hub.adapter.formats.items()):
+        for entry in fa.reads:
+            if entry.extra is None:
+                continue
+            functions = sum(map(callable, entry.extra(Calls())))
+            stated = entry.handed
+            if not functions:
+                if stated is not None:
+                    faults.append(
+                        f"the read {entry.name} of {name} states what a value function is"
+                        " handed, and is given none"
+                    )
+                continue
+            if stated is None:
+                faults.append(
+                    f"the read {entry.name} of {name} is given a value function and states not"
+                    " what it is handed (Read.handed)"
+                )
+                continue
+            arities = (stated.arity,) * functions if isinstance(stated.arity, int) else stated.arity
+            if len(arities) != functions:
+                faults.append(
+                    f"the read {entry.name} of {name} states {len(arities)} arities of"
+                    f" {functions} value functions"
+                )
+            elif stated.text is not None and max(stated.text) >= min(arities):
+                faults.append(
+                    f"the read {entry.name} of {name} places the text beyond the arguments"
+                    " its value function is handed"
+                )
+    return faults
 
 
 def _indexed(value: Json, names: Sequence[str], index: Callable[[Any], int]) -> Json | str:
@@ -4015,7 +4174,8 @@ def _refused_with(
             # Of a format of octets alone, the text's UTF-8, as the case's octets are given.
             return read_of(text if fa.reads_strings else text.encode("utf-8", "surrogatepass"))
 
-        source = replace(source, worded=_read_worded(hub, fa, case.input, thrown, plain))
+        worded, wording = _read_worded(hub, fa, case.input, thrown, plain)
+        source = replace(source, worded=worded, wording=wording)
     out += leak_faults(hub, fa, case, name, thrown, port, source, again)
     if first:
         out += hidden_part_faults(hub, fa, case, name, thrown, port, read_of)
@@ -4027,21 +4187,45 @@ def _read_worded(
     text: str,
     thrown: BaseException,
     read: Callable[[str], Outcome],
-) -> frozenset[str]:
+) -> tuple[frozenset[str], frozenset[str]]:
     """The case's text, where a refusal's words hold it and they are the library's own wording, as
     a write's are (``_worded``): a read of the text as a plain ``str``, and of the text with each
-    digit and letter moved (``moved_part``), are both refused by the library in the same message
-    and ``repr``, which then cannot hold the text by the input, in any form it is given. A
-    message that follows the text changes with it, and is held."""
+    digit and letter moved (``moved_part``), are both refused by the library alike in every string
+    the refusal holds (``wording_of``), which then cannot hold the text by the input. The text is
+    excused in any form's message and ``repr``, and in a string the refusal holds that is one of
+    the reread's. A message or a member that follows the text changes with it, and is held."""
+    none: tuple[frozenset[str], frozenset[str]] = (frozenset(), frozenset())
     if moved_part(text) == text or not any(text in w for w in (str(thrown), repr(thrown))):
-        return frozenset()
+        return none
     both = [read(text), read(moved_part(text))]
     words = set()
     for each in both:
         if each.raised is None or port_refusal(hub, fa, each.raised)[0] is None:
-            return frozenset()
-        words.add((str(each.raised), repr(each.raised)))
-    return frozenset({text}) if len(words) == 1 else frozenset()
+            return none
+        words.add(wording_of(each.raised))
+    if len(words) != 1:
+        return none
+    return frozenset({text}), frozenset(held for _, held in words.pop()[2:])
+
+
+def wording_of(thrown: BaseException) -> tuple[Any, ...]:
+    """Every string a refusal holds, for a comparison of two: its message and ``repr``, then each
+    string its ``args``, ``__notes__`` and members hold, by where it is held."""
+    tops = [
+        *((f"args[{at}]", held) for at, held in enumerate(thrown.args)),
+        *(
+            (f"__notes__[{at}]", note)
+            for at, note in enumerate(getattr(thrown, "__notes__", ()) or ())
+        ),
+        *refusal_members(thrown),
+    ]
+    held = [
+        (at, part)
+        for where, top in tops
+        for at, part in held_objects(top, where)
+        if isinstance(part, str)
+    ]
+    return (str(thrown), repr(thrown), *held)
 
 
 def moved_part(part: str) -> str:
@@ -4304,7 +4488,8 @@ def _judge_write(
     objects = [(each, "a part of the value written") for each in args]
     objects += [(each, "a part of the value written") for a in args for _, each in _parts_of(a)]
     worded = _worded(hub, fa, thrown, fields, texts, rewrite)
-    source = Source(tuple(wholes), (), tuple(objects), worded)
+    wording = frozenset(held for _, held in wording_of(thrown)[2:]) if worded else frozenset()
+    source = Source(tuple(wholes), (), tuple(objects), worded, wording)
     out += leak_faults(hub, fa, case, name, thrown, port, source)
 
 
@@ -4349,11 +4534,13 @@ def _worded(
 ) -> frozenset[str]:
     """Each string of the value a write's refusal holds in its words that is the library's own
     wording, as a read's message is held where its text is altered: the value written again with
-    the string moved is refused by the library, in the same message and ``repr``, which then
-    cannot hold the string by the value. A word that follows the value, a key, which is not
-    moved, or a value that cannot be written again so, is held as the value's."""
+    the string moved is refused by the library alike in every string the refusal holds
+    (``wording_of``), which then cannot hold the string by the value. A word that follows the
+    value, a key, which is not moved, or a value that cannot be written again so, is held as the
+    value's."""
     out: set[str] = set()
     words = (str(thrown), repr(thrown))
+    every = wording_of(thrown)
     for text in dict.fromkeys(texts):
         if moved_part(text) == text or not any(text in w for w in words):
             continue
@@ -4366,7 +4553,7 @@ def _worded(
         other_port, _ = port_refusal(hub, fa, other.raised)
         if other_port is None:
             continue
-        if (str(other.raised), repr(other.raised)) == words:
+        if wording_of(other.raised) == every:
             out.add(text)
     return frozenset(out)
 
@@ -4460,17 +4647,28 @@ def _text_written(
             finally:
                 TALLY.on = was
 
-        worded = _read_worded(hub, fa, text, outcome.raised, written)
-        source = Source(tuple(texts), (), ((args[0], "the text written"),), worded)
+        worded, wording = _read_worded(hub, fa, text, outcome.raised, written)
+        source = Source(tuple(texts), (), ((args[0], "the text written"),), worded, wording)
         # The text written again with its digits and letters moved (``moved_part``), as a read's
         # text is altered: where the format's read refuses the two in the same message, and the
         # write refuses the moved text alike, of kind, name, index, count and bound, the write's
         # message must be the same too, since it may hold nothing of the text. Where the read's
         # message changes, the library's wording follows the text, and nothing is held.
+        # Where the read accepts either, or refuses either by no refusal of the library, nothing
+        # is held. A format of octets alone reads each as its UTF-8.
         moved = moved_part(text)
+
+        def plain(t: str) -> str | bytes:
+            return t if fa.reads_strings else t.encode("utf-8", "surrogatepass")
+
         read_words = {
-            str(o.raised) if o.raised is not None else None
-            for o in (value_read(hub, fa, each.fmt, text), value_read(hub, fa, each.fmt, moved))
+            str(o.raised)
+            if o.raised is not None and port_refusal(hub, fa, o.raised)[0] is not None
+            else None
+            for o in (
+                value_read(hub, fa, each.fmt, plain(text)),
+                value_read(hub, fa, each.fmt, plain(moved)),
+            )
         }
         alike = moved != text and len(read_words) == 1 and None not in read_words
         again = (lambda: written(moved)) if alike else (lambda: None)

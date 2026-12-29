@@ -696,6 +696,9 @@ class CountFormat:
         assert n is not None
         if bug("value-fn-twice"):
             value(n)
+        if bug("value-fn-more"):
+            more: Callable[..., T] = value
+            return more(n, text)
         return value(n)
 
     def read_end(self, text: Any, /, pos: int = 0, endpos: int = sys.maxsize) -> int:
@@ -997,7 +1000,10 @@ class WordFormat:
         if why is not None:
             message = f"refused for {why.reason}" + (f": {word}" if bug("leak-value") else "")
             message += " of a word" if bug("leak-key") else ""
-            _raise(WordSyntaxError(message, why.reason, why.index))
+            error = WordSyntaxError(message, why.reason, why.index)
+            if bug("leak-value-note"):
+                error.add_note(word)
+            _raise(error)
         return word
 
     def is_writable_value(self, word: str, /) -> bool:
@@ -1052,6 +1058,7 @@ from .suite import (  # noqa: E402 - the library above is no part of the reader
     Counts,
     Difference,
     FormatAdapter,
+    Handed,
     Json,
     Listing,
     Options,
@@ -1456,9 +1463,9 @@ def _int(value: Any) -> bool:
 
 
 def _answered(calls: Calls) -> tuple[Any, ...]:
-    def value(n: int) -> tuple[str, int]:
-        calls.append((n,))
-        return ("answered", n)
+    def value(*parts: Any) -> tuple[str, Any]:
+        calls.append(parts)
+        return ("answered", parts[0])
 
     return (value,)
 
@@ -1596,7 +1603,7 @@ def count_format(**changes: Any) -> FormatAdapter:
             Read("read", "raising", answer=lambda v, c: _count_of(v)),
             Read("try_read", "quiet", answer=lambda v, c: _count_of(v)),
             Read("is_valid", "whether"),
-            Read("read_value", "raising", _answered, answer=_through),
+            Read("read_value", "raising", _answered, answer=_through, handed=Handed(1)),
             Read(
                 "read_int",
                 "raising",

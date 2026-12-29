@@ -100,7 +100,8 @@ before a change to a pattern.
   another commit, fails the tests and is never skipped.
 - `LTR8_HUB_DATETIME` names another directory of the hub's suite to read the cases of. A git
   checkout of the hub is held by its own commit: its `HEAD` must be `SUITE_PIN`, nothing under its
-  `conformance/` may differ from that commit, and a `PIN` in it is not read. Any other directory is
+  `conformance/` may differ from that commit, each file compared with the commit's blob so that no
+  index flag or ignore hides a change, and a `PIN` in it is not read. Any other directory is
   held by its `PIN`, as `.suite/` is. To try a change to the suite before the pin moves, commit it
   in a clone of the hub, set `SUITE_PIN` to that commit in the working tree alone, uncommitted, and
   name the clone. With it, the hub's `ltr8cases.py plant` shows that the reader finds a fault: give

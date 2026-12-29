@@ -56,6 +56,9 @@ from .suite import (
     Counts,
     Difference,
     Expected,
+    Given,
+    Handed,
+    HandedCall,
     Hub,
     IndexFault,
     Input,
@@ -75,6 +78,7 @@ from .suite import (
     _words_of,
     _writer_limits_faults,
     altered_text,
+    around_faults,
     around_of,
     bound_of,
     caller_refusal,
@@ -84,11 +88,14 @@ from .suite import (
     form_fault,
     given_range,
     givens,
+    handed_faults,
     held_objects,
     hidden_part_faults,
+    input_of,
     judge_case,
     judged,
     lacking,
+    lacking_faults,
     leak_faults,
     lifted_options,
     marks,
@@ -104,6 +111,7 @@ from .suite import (
     read_expected,
     read_readme,
     recorded,
+    recorded_extra,
     refusal_differs,
     required_handed,
     run,
@@ -111,6 +119,7 @@ from .suite import (
     source_of,
     spelling_out_of_bounds,
     value_read,
+    with_around,
     within,
 )
 
@@ -199,6 +208,10 @@ PLANTS: dict[str, tuple[str, str]] = {
     "bool-for-zero": ("count-reads.a.2", "CountFormat.read(str) read {'n': False}, expected"),
     "value-fn-refused": ("count-reads.r.1", "read_value(str) called the value function of a text"),
     "value-fn-twice": ("count-reads.a.1", "read_value(str) answered what is no answer of the case"),
+    "value-fn-more": (
+        "count-reads.a.1",
+        "read_value(str) handed the value function 2 arguments, expected 1",
+    ),
     "write-wrong": ("count-writes.w.1", "CountFormat.write_value wrote '50', expected '5'"),
     "str-subclass": ("count-writes.w.1", "CountFormat.write_value answered a _Str, and not a str"),
     "write-no-length": ("count-writes.w.3", "write_value wrote '123456789', expected constraint"),
@@ -410,6 +423,7 @@ ELSEWHERE = {
         "test_a_statement_of_figures_takes_no_place_of_the_readme_s_or_the_case_s"
     ),
     "leak-key": "test_a_write_s_refusal_holds_nothing_of_the_value",
+    "leak-value-note": "test_a_write_s_own_wording_is_no_string_of_the_value",
     "place-item": "test_an_index_of_each_place_of_a_list_is_mapped_from_the_range",
     "str-methods": "test_a_str_whose_methods_lie_is_read_as_the_str_it_is",
     "check-range-ignored": "test_a_check_of_a_write_may_take_a_range_the_write_does_not",
@@ -1107,7 +1121,8 @@ def test_a_git_checkout_is_held_by_its_own_commit(tmp_path: Path) -> None:
     """A git checkout of the hub, as the environment may name, is held by its ``HEAD`` and holds
     no ``PIN``: a ``PIN`` beside it is not read, a ``HEAD`` other than the pin is a fault though
     a ``PIN`` states the pin, and so is a change under ``conformance/`` that the commit does not
-    hold, tracked or not; a checkout whose commit git cannot read is a fault."""
+    hold, tracked or not, ignored, or hidden from ``git status`` by an index flag; a checkout whose
+    commit git cannot read is a fault."""
     root = write_hub(tmp_path / "hub")
     (root / "PIN").unlink()
 
@@ -1141,6 +1156,52 @@ def test_a_git_checkout_is_held_by_its_own_commit(tmp_path: Path) -> None:
     assert pin_faults(made, root) == [changed]
     (root / "conformance" / "cases" / "more.json").unlink()
     assert pin_faults(made, root) == []
+    # A change that an index flag or an ignore hides from ``git status`` is a change still.
+    for flag in ("--assume-unchanged", "--skip-worktree"):
+        git("update-index", flag, "conformance/cases/README.md")
+        readme.write_text(readme.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+        assert git("status", "--porcelain", "--", "conformance") == ""
+        assert pin_faults(made, root) == [changed]
+        git("update-index", flag.replace("--", "--no-", 1), "conformance/cases/README.md")
+        git("checkout", "-q", "--", ".")
+    assert pin_faults(made, root) == []
+    (root / ".gitignore").write_text("*.extra\n", encoding="ascii")
+    (root / "conformance" / "cases" / "more.extra").write_text("{}", encoding="ascii")
+    assert pin_faults(made, root) == [changed]
+    (root / "conformance" / "cases" / "more.extra").unlink()
+    assert pin_faults(made, root) == []
+    # A link committed, with a file of its target's text in its place, is a change still.
+    link = root / "conformance" / "cases" / "link"
+    link.symlink_to("README.md")
+    git("add", "-A")
+    git("commit", "-q", "--no-gpg-sign", "-m", "a link")
+    linked = adapter(tmp_path, pin=git("rev-parse", "HEAD"))
+    assert pin_faults(linked, root) == [changed]
+    link.unlink()
+    link.write_text("README.md", encoding="ascii")
+    git("update-index", "--assume-unchanged", "conformance/cases/link")
+    assert pin_faults(linked, root) == [changed]
+    git("update-index", "--no-assume-unchanged", "conformance/cases/link")
+    git("rm", "-q", "-f", "conformance/cases/link")
+    git("commit", "-q", "--no-gpg-sign", "-m", "no link")
+    unlinked = adapter(tmp_path, pin=git("rev-parse", "HEAD"))
+    assert pin_faults(unlinked, root) == []
+    # A file made a link to a copy of itself outside conformance/ is a change too.
+    (root / "README.copy").write_bytes(readme.read_bytes())
+    git("update-index", "--assume-unchanged", "conformance/cases/README.md")
+    readme.unlink()
+    readme.symlink_to(root / "README.copy")
+    assert pin_faults(unlinked, root) == [changed]
+    readme.unlink()
+    git("update-index", "--no-assume-unchanged", "conformance/cases/README.md")
+    git("checkout", "-q", "--", ".")
+    assert pin_faults(unlinked, root) == []
+    # A file git cannot read to hash is not read as the commit's.
+    readme.chmod(0)
+    try:
+        assert pin_faults(unlinked, root) == [changed]
+    finally:
+        readme.chmod(0o644)
     bare = tmp_path / "bare"
     (bare / ".git").mkdir(parents=True)
     assert pin_faults(made, bare) == [
@@ -1398,7 +1459,9 @@ def test_what_a_value_function_is_handed_is_held(tmp_path: Path) -> None:
     to be handed the object the read was given and the range asked: a copy of the range's text
     and ``(0, end - start)`` fail each form."""
     count = adapter(tmp_path).formats["count"]
-    through = Read("read_through", "raising", _handed_four, answer=_through_four, handed=(0, 1, 2))
+    through = Read(
+        "read_through", "raising", _handed_four, answer=_through_four, handed=Handed(4, (0, 1, 2))
+    )
     unasked = {k: v for k, v in count.unasked.items() if k != "read_through"}
     formats = _formats(tmp_path, "count", reads=(*count.reads, through), unasked=unasked)
     line = _line(tmp_path, formats=formats)
@@ -1419,6 +1482,43 @@ def test_what_a_value_function_is_handed_is_held(tmp_path: Path) -> None:
         " expected (2, 4)",
     )
     assert not any("read_through(str)" in d for ds in line.failed.values() for d in ds)
+    alone = replace(through, handed=Handed(4))
+    with planted("handed-copy"):
+        alone_formats = _formats(tmp_path, "count", reads=(*count.reads, alone), unasked=unasked)
+        line = _line(tmp_path, formats=alone_formats)
+    assert not any("handed the value function" in d for ds in line.failed.values() for d in ds)
+
+
+def test_a_read_given_a_value_function_states_what_it_is_handed(tmp_path: Path) -> None:
+    """A read whose ``extra`` holds a callable states ``Read.handed``, the value alone or the text
+    and its range too; a read with neither, a statement of no value function, too few arities,
+    and a text placed beyond them are each a fault of the adapter that names the read."""
+    count = adapter(tmp_path).formats["count"]
+    value_read = next(r for r in count.reads if r.name == "read_value")
+    others = tuple(r for r in count.reads if r.name != "read_value")
+
+    def faults(entry: Read) -> list[str]:
+        formats = _formats(tmp_path, "count", reads=(*others, entry))
+        return _hub(tmp_path, formats=formats).faults
+
+    assert not [f for f in faults(value_read) if "handed" in f]
+    _faults_by(
+        faults(replace(value_read, handed=None)),
+        "the read read_value of count is given a value function and states not what it is"
+        " handed (Read.handed)",
+    )
+    _faults_by(
+        faults(replace(value_read, extra=lambda c: (0,))),
+        "the read read_value of count states what a value function is handed, and is given none",
+    )
+    _faults_by(
+        faults(replace(value_read, handed=Handed((1, 1)))),
+        "the read read_value of count states 2 arities of 1 value functions",
+    )
+    _faults_by(
+        faults(replace(value_read, handed=Handed(1, (0, 1, 2)))),
+        "the read read_value of count places the text beyond the arguments",
+    )
 
 
 def test_a_check_of_a_write_may_take_a_range_the_write_does_not(tmp_path: Path) -> None:
@@ -2022,12 +2122,29 @@ def _wording_cases(cases: Cases) -> None:
 def test_a_read_s_own_wording_is_no_string_of_the_input(tmp_path: Path) -> None:
     """A text whose words the library's refusal holds as its own wording, the same for the text
     with each letter moved, is no leak: "refused for CHARACTER" of the text ``for``; a message
-    that follows the text still fails."""
+    that follows the text still fails. The rereads are held alike in every string the refusal
+    holds, so a note or an argument that keeps a copy of the text beside the wording follows the
+    text, and fails."""
     line = _line(tmp_path, _cases(_wording_cases))
     assert not line.failed, line.failed
     with planted("leak-message"):
         line = _line(tmp_path, _cases(_wording_cases))
     assert any("message holds" in d for d in line.failed["count-reads.r.9"])
+    for plant, where in (("leak-note", "__notes__[0]"), ("leak-args", "args[3]")):
+        with planted(plant):
+            line = _line(tmp_path, _cases(_wording_cases))
+        failed = line.failed.get("count-reads.r.9", [])
+        assert any(f"refusal {where} holds the whole text" in d for d in failed), failed
+    # A member that follows the text proves the wording none, and the message is held too.
+    with planted("leak-name"):
+        line = _line(tmp_path, _cases(_wording_cases))
+    failed = line.failed.get("count-reads.r.9", [])
+    assert any("read(str)'s refusal message holds the whole text" in d for d in failed), failed
+    # A note of one form alone, which the rereads of a str do not hold, is excused by none.
+    with planted("leak-octets"):
+        line = _line(tmp_path, _cases(_wording_cases))
+    failed = line.failed.get("count-reads.r.9", [])
+    assert any("read(bytes)'s refusal __notes__[0] holds the whole text" in d for d in failed)
 
 
 def test_an_index_the_answer_lacks_stays_absent() -> None:
@@ -2046,6 +2163,10 @@ def test_a_read_of_no_range_is_noted_as_not_held(tmp_path: Path) -> None:
     note = "NOT HELD: word: the read why is stated ranged=False, so no range of a text is asked"
     assert any(note in n for n in line.notes), line.notes
     assert not any("ranged=False" in n for n in _line(tmp_path).notes)
+    # A format that reads no text is asked no range in any case, and is not noted.
+    unranged = (Read("read", "raising", ranged=False),)
+    line = _line(tmp_path, formats=_formats(tmp_path, "digit-name", reads=unranged))
+    assert not any("ranged=False" in n for n in line.notes), line.notes
 
 
 def test_a_format_asked_nothing_is_declared_away(tmp_path: Path) -> None:
@@ -3172,7 +3293,7 @@ def test_a_write_s_own_wording_is_no_string_of_the_value(tmp_path: Path) -> None
     """A string of the value a write's refusal holds in its words is the library's own wording
     where the value written again with it moved is refused alike in the same words: a word
     ``CHARACTER`` refused for ``CHARACTER``. A word that follows the value is held as the value's
-    still."""
+    still, and so is a note that keeps the value beside the wording."""
     worded = {
         "id": "words.v.3",
         "format": "word",
@@ -3188,6 +3309,11 @@ def test_a_write_s_own_wording_is_no_string_of_the_value(tmp_path: Path) -> None
     assert "WordFormat.write_value's refusal message holds a string of the value" in failed.get(
         "words.v.3", []
     )
+    # A note that keeps the value beside the wording follows the value, and proves none.
+    with planted("leak-value-note"):
+        failed = _line(tmp_path, cases).failed
+    words = "WordFormat.write_value's refusal __notes__[0] holds a string of the value"
+    assert words in failed.get("words.v.3", []), failed
 
 
 def test_a_range_is_also_read_among_characters_that_continue_its_text(tmp_path: Path) -> None:
@@ -3395,3 +3521,165 @@ def test_a_statement_of_figures_takes_no_place_of_the_readme_s_or_the_case_s(
         " integer or a switch" in _line(tmp_path, formats=digits).faults
     )
     assert not _line(tmp_path).faults
+
+
+def test_a_write_s_message_that_follows_the_text_as_the_read_s_does_is_not_held(
+    tmp_path: Path,
+) -> None:
+    """A write of a text is held to refuse the moved text in the same message only where the
+    format's read does: a library whose read and write messages both follow the text fails on its
+    read, and not on its write."""
+    with planted("message-varies"):
+        line = _line(tmp_path)
+    failed = [d for ds in line.failed.values() for d in ds]
+    assert any("read(str)'s refusal message changes with the text" in d for d in failed), failed
+    assert not any("write_str" in d and "message changes" in d for d in failed), failed
+
+
+class _OctetsAlone(made_up.CountFormat):
+    """The made-up count, as a format of octets alone: a ``str`` is refused by the host."""
+
+    def _read(self, text: Any, pos: int, endpos: int, quiet: bool = False) -> int | None:
+        if isinstance(text, str):
+            raise TypeError("a format of octets alone")
+        return super()._read(text, pos, endpos, quiet)
+
+
+def _make_octets_alone(options: Any, callers: Any) -> made_up.CountFormat:
+    given = dict(options or {})
+    if callers is not None:
+        given |= {"read_refusal": callers.read, "write_refusal": callers.write}
+    return _OctetsAlone(**given)
+
+
+def test_a_format_of_octets_alone_is_read_again_in_octets(tmp_path: Path) -> None:
+    """The library's own wording in a refusal of a format of octets alone is proved by reading
+    the text again as its UTF-8, since the format refuses a ``str``: "refused for CHARACTER" of
+    the octets of ``for`` is no leak. The read that holds a write of a text reads its UTF-8 too,
+    so a write whose message follows the text fails."""
+
+    formats = _formats(
+        tmp_path, "count", make=_make_octets_alone, reads_strings=False, standard=None
+    )
+    line = _line(tmp_path, _cases(_wording_cases), formats=formats)
+    assert "count-reads.r.9" not in line.failed, line.failed["count-reads.r.9"][:4]
+    with planted("leak-message"):
+        line = _line(tmp_path, _cases(_wording_cases), formats=formats)
+    assert any("message holds" in d for d in line.failed["count-reads.r.9"])
+    with planted("write-str-first"):
+        line = _line(tmp_path, formats=formats)
+    words = "write_str's refusal message changes with the text where the refusal does not"
+    assert any(words in d for d in line.failed["count-reads.r.1"]), line.failed
+
+
+def _unmoved_cases(cases: Cases) -> None:
+    cases["count-reads"].append(
+        {
+            "id": "count-reads.r.10",
+            "format": "count",
+            "input": "---",
+            "refused": {"reason": "CHARACTER", "index": 0},
+        }
+    )
+
+
+def test_a_text_no_move_changes_is_not_excused_as_wording(tmp_path: Path) -> None:
+    """A text with no ASCII digit or letter is the same moved, so a reread proves nothing of it:
+    a message that holds ``---`` holds the input."""
+    with planted("leak-message"):
+        line = _line(tmp_path, _cases(_unmoved_cases))
+    failed = line.failed["count-reads.r.10"]
+    assert any("CountFormat.read(str)'s refusal message holds the whole text" in d for d in failed)
+
+
+def test_a_reread_refused_by_the_host_proves_no_wording(tmp_path: Path) -> None:
+    """A reread of the text and of the moved text that the host refuses, in the same words both
+    times, proves nothing of the library's wording: a format the adapter states reads a ``str``
+    and that refuses one by the host still has its refusal of octets held."""
+
+    formats = _formats(tmp_path, "count", make=_make_octets_alone, standard=None)
+    with planted("leak-message"):
+        line = _line(tmp_path, _cases(_wording_cases), formats=formats)
+    failed = line.failed["count-reads.r.9"]
+    assert any("read(bytes)'s refusal message holds the whole text" in d for d in failed), failed
+
+
+def test_a_format_whose_cases_a_declaration_skips_may_be_asked_nothing(tmp_path: Path) -> None:
+    """A format asked nothing is no fault where a capability the adapter declares skips each case
+    of it."""
+    own = {"digit-names": lambda case: case.format == "digit-name"}
+    formats = _formats(tmp_path, "digit-name", make=lacking, more=None, more_required=None)
+    hub = _hub(tmp_path, formats=formats, own=own, declared={"digit-names": "made up"})
+    assert lacking_faults(hub) == []
+    assert lacking_faults(_hub(tmp_path, formats=formats, own=own)) != []
+
+
+def test_the_surroundings_unstated_shun_the_characters_of_a_case_s_options(
+    tmp_path: Path,
+) -> None:
+    """A character an option of a case holds, unescaped, is no character of the surroundings
+    chosen, and one the adapter states is a fault naming it."""
+    hub = _hub(tmp_path)
+    taken, keyed = AROUND_CHARACTERS[0][:2]
+    families = [
+        replace(f, cases=[replace(c, options={"name": taken, keyed: 1}) for c in f.cases])
+        for f in hub.families
+    ]
+    unset = {
+        n: replace(fa, around=None, around_octets=None) for n, fa in hub.adapter.formats.items()
+    }
+    held = replace(hub, families=families, adapter=replace(hub.adapter, formats=unset))
+    (before, after), _ = around_of(with_around(held).formats["count"])
+    assert taken not in before + after
+    assert keyed not in before + after
+    stated = replace(held, adapter=replace(held.adapter, formats=hub.adapter.formats))
+    assert any(f"shares {taken!a}" in f for f in around_faults(stated))
+
+
+def test_a_refusal_s_index_is_a_figure_it_may_write(tmp_path: Path) -> None:
+    """The index of a refusal is among the figures its words may write whole."""
+    hub = _hub(tmp_path)
+    case = next(c for c in hub.cases if c.id == "count-reads.r.1")
+    port = PortRefusal("syntax", "CHARACTER", index=123)
+    assert "123" in input_of(hub, case, port, Source((("x", "the whole text"),))).figures
+
+
+def test_a_write_is_not_held_by_a_read_the_host_refuses(tmp_path: Path) -> None:
+    """A write of a text is held to the moved text's message only where the read refuses both by
+    the library: a read the host refuses proves nothing, and a write whose message follows the
+    text is not held by it."""
+
+    formats = _formats(tmp_path, "count", make=_make_octets_alone, standard=None)
+    with planted("message-varies"):
+        line = _line(tmp_path, formats=formats)
+    failed = [d for ds in line.failed.values() for d in ds]
+    assert not any("write_str" in d and "message changes" in d for d in failed), failed
+
+
+def test_each_call_of_each_value_function_is_recorded_and_held_by_its_arity() -> None:
+    """The reader records each call of each callable of a read's arguments by its place among the
+    callables, and holds each to the arity stated for it: one figure for all, or one each; a call
+    by keyword fails, and a text placed is held by identity."""
+    log: list[HandedCall] = []
+    first, start, second = recorded_extra((lambda *a: a, (), lambda *a, **k: a), log)
+    assert start == ()
+    first(1, 2)
+    second(3)
+    second(4, at=5)
+    assert log == [
+        HandedCall(0, (1, 2), ()),
+        HandedCall(1, (3,), ()),
+        HandedCall(1, (4,), ("at",)),
+    ]
+    given = Given("str", "abc", None, None, lambda at: at, "abc", False, str)
+    assert handed_faults("r", Handed((2, 1)), given, log) == [
+        "r handed the value function at by keyword"
+    ]
+    assert handed_faults("r", Handed(2), given, log[:2]) == [
+        "r handed the value function 1 arguments, expected 2"
+    ]
+    text = given.text
+    calls = [HandedCall(0, (text, 0, 3), ()), HandedCall(0, ("".join(["ab", "c"]), 0, 3), ())]
+    assert handed_faults("r", Handed(3, (0, 1, 2)), given, calls) == [
+        "r handed the value function another text than it was given"
+    ]
