@@ -277,6 +277,12 @@ def _syntax_error(
         # A run of the text in lower case, and another index where the text has upper case.
         message += f" after {shown.lower()[2:5]}"
         index += any(c.isupper() for c in shown)
+    if bug("leak-octets-mixed") and not isinstance(text, str) and shown[2:5] == "~/%":
+        # A run of the octets read alone, in a case whose read of a str the moved text holds.
+        message += f" after {shown[:3]}"
+    if bug("leak-straddle"):
+        # The text's first three code points after a space, which runs into the copy.
+        message += f" {shown[:3]}"
     if bug("leak-mixed"):
         # The first run of three of the text that mixes its punctuation with its letters.
         message += "".join(

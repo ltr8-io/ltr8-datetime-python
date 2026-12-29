@@ -432,7 +432,14 @@ ELSEWHERE = {
     "leak-value-note": "test_a_write_s_own_wording_is_no_string_of_the_value",
     "place-item": "test_an_index_of_each_place_of_a_list_is_mapped_from_the_range",
     **dict.fromkeys(
-        ("leak-punctuation", "leak-punctuation-note", "leak-mixed", "leak-lowered"),
+        (
+            "leak-punctuation",
+            "leak-punctuation-note",
+            "leak-mixed",
+            "leak-lowered",
+            "leak-octets-mixed",
+            "leak-straddle",
+        ),
         "test_a_run_of_the_input_s_punctuation_a_refusal_holds_is_a_copy",
     ),
     "own-punctuation": "test_a_library_s_own_words_of_punctuation_are_its_own",
@@ -1405,6 +1412,22 @@ def _punctuated(cases: Cases) -> None:
             "refused": {"reason": "CHARACTER", "index": 0},
         }
     )
+    cases["words"].append(
+        {
+            "id": "words.r.7",
+            "format": "word",
+            "input": " ~/x",
+            "refused": {"reason": "CHARACTER", "index": 0},
+        }
+    )
+    cases["words"].append(
+        {
+            "id": "words.r.8",
+            "format": "word",
+            "input": "~/\u00e9",
+            "refused": {"reason": "CHARACTER", "index": 0},
+        }
+    )
 
 
 def test_a_run_of_the_input_s_punctuation_a_refusal_holds_is_a_copy(tmp_path: Path) -> None:
@@ -1430,6 +1453,12 @@ def test_a_run_of_the_input_s_punctuation_a_refusal_holds_is_a_copy(tmp_path: Pa
         lowered = _line(tmp_path, cases)
     _fails_by(lowered, "words.r.5", "refusal message holds 'ab~', a run of the input")
     _fails_by(mixed, "words.r.4", "refusal changes with a part of the input the adapter names")
+    with planted("leak-straddle"):
+        straddled = _line(tmp_path, cases)
+    _fails_by(straddled, "words.r.7", "refusal message holds ' ~/', a run of the input")
+    with planted("leak-octets-mixed"):
+        octets = _line(tmp_path, cases)
+    _fails_by(octets, "words.r.4", "(bytes)'s refusal message holds 'ab~', a run of the input")
 
 
 def test_a_library_s_own_words_of_punctuation_are_its_own(tmp_path: Path) -> None:
@@ -1444,13 +1473,16 @@ def test_a_library_s_own_words_of_punctuation_are_its_own(tmp_path: Path) -> Non
 def test_a_library_s_own_words_of_the_text_in_either_case_are_its_own(tmp_path: Path) -> None:
     """Words of the library's that mix punctuation with letters, which every refusal of the case's
     text in either case holds, are its own: the text with its letters in the other case is refused
-    alike and its words hold a window it does not; and a run past the part the adapter names, in a
-    case whose read the moved text holds, is left to that hold."""
+    alike and its words hold a window it does not; and a run past the part the adapter names is
+    left to the hold of the moved text in the read it holds, and judged in every other."""
     cases = _cases(_punctuated)
     with planted("own-mixed"):
         assert _line(tmp_path, cases).ok
     with planted("held-mixed"):
-        assert _line(tmp_path, cases).ok
+        held = _line(tmp_path, cases)
+    assert set(held.failed) == {"words.r.4"}
+    _fails_by(held, "words.r.4", "STANDARD.read(str)'s refusal message holds \"c'~\"")
+    assert not any("WordFormat.read(str)'s" in fault for fault in held.failed["words.r.4"])
 
 
 def test_a_run_of_some_cases_judges_no_window_and_says_so(tmp_path: Path) -> None:
@@ -1473,21 +1505,23 @@ def test_a_window_is_of_printable_ascii_with_punctuation_in_it() -> None:
     nor the library's own."""
     assert punctuated_windows("1, '~'") == frozenset({"1, ", ", '", " '~", "'~'"})
     assert punctuated_windows("abc 123 \u00e9") == frozenset({"bc ", "c 1", " 12", "23 "})
-    TALLY.copied, TALLY.own, TALLY.mixed, TALLY.held = set(), set(), {}, set()
-    note_windows("c", "w", "x/a%", ["q/a%r"], ["q/a%r"])
+    TALLY.copied, TALLY.own, TALLY.mixed, TALLY.held = set(), set(), {}, {}
+    note_windows("c", "r's refusal w", "x/a%", ["q/a%r"], ["q/a%r"])
     assert TALLY.copied == set()
-    assert TALLY.mixed == {"c": {("w", "/a%")}}
+    assert TALLY.mixed == {"c": {("r's refusal w", "/a%")}}
     assert TALLY.own == {"x/a"}
     assert window_faults() == {
         "c": [
-            "w holds '/a%', a run of the input with punctuation in it that no refusal of a text"
-            " without it holds"
+            "r's refusal w holds '/a%', a run of the input with punctuation in it that no refusal"
+            " of a text without it holds"
         ]
     }
-    TALLY.held = {"c"}
+    TALLY.held = {"c": {"v"}}
+    assert "c" in window_faults()
+    TALLY.held = {"c": {"r"}}
     assert window_faults() == {}
     assert swapped_case("xN--\u00e9") == "Xn--\u00e9"
-    TALLY.mixed, TALLY.held = {}, set()
+    TALLY.mixed, TALLY.held = {}, {}
     TALLY.copied, TALLY.own = set(), set()
     note_windows("c", "w", "x ~/% y", ["a~"], ["a~/%"])
     assert TALLY.copied == set()

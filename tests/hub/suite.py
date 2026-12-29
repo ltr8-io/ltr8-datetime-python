@@ -2427,9 +2427,10 @@ class _Tally:
         self.copied: set[tuple[str, str, str]] = set()
         self.own: set[str] = set()
         # Each window of the input that mixes punctuation with digits or letters, a copy unless
-        # the moved text held the case's read (``hidden_part_faults``), whose cases are ``held``.
+        # the moved text held the read it is of (``hidden_part_faults``): ``held`` gives of each
+        # case the reads it held, the read of a ``str`` alone.
         self.mixed: dict[str, set[tuple[str, str]]] = {}
-        self.held: set[str] = set()
+        self.held: dict[str, set[str]] = {}
 
     def note(self, name: str) -> None:
         if self.on:
@@ -3227,20 +3228,26 @@ def punctuated_windows(words: str) -> frozenset[str]:
 
 
 def note_windows(
-    case_id: str, what: str, words: str, texts: Sequence[str], gave: Sequence[str]
+    case_id: str,
+    what: str,
+    words: str,
+    texts: Sequence[str],
+    gave: Sequence[str],
+    learnt: set[str] | None = None,
 ) -> None:
     """Notes of a refusal's words each window ``punctuated_windows`` gives: one the input's
     ``texts`` hold is noted as a copy, and one that nothing the caller ``gave`` holds is the
-    library's own wording. The run judges the copies when every case is read
-    (``window_faults``): a window is the library's own where a refusal of a text without it holds
-    it, and the input's otherwise."""
+    library's own wording, or is added to ``learnt`` where that is given. The run judges the
+    copies when every case is read (``window_faults``): a window is the library's own where a
+    refusal of a text without it holds it, and the input's otherwise."""
     for window in punctuated_windows(words):
         if window in TALLY.own:
             continue
         if not any(window in text for text in texts):
             if not any(window in text for text in gave):
-                TALLY.own.add(window)
-        elif any(c.isalnum() for c in window):
+                (TALLY.own if learnt is None else learnt).add(window)
+            continue
+        if any(c.isalnum() for c in window):
             TALLY.mixed.setdefault(case_id, set()).add((what, window))
         else:
             TALLY.copied.add((case_id, what, window))
@@ -3260,14 +3267,14 @@ def gave_texts(source: Source) -> list[str]:
 
 def window_faults() -> dict[str, list[str]]:
     """Of each case, the windows of its input its refusals' strings hold that no refusal of a text
-    without them holds: of punctuation alone in every case, and mixed with digits or letters in a
-    case whose read the moved text did not hold (``TALLY.held``)."""
+    without them holds: of punctuation alone in every read, and mixed with digits or letters in
+    every read the moved text did not hold (``TALLY.held``)."""
     out: dict[str, list[str]] = {}
     mixed = {
         (case_id, what, window)
-        for case_id, held in TALLY.mixed.items()
-        if case_id not in TALLY.held
-        for what, window in held
+        for case_id, noted in TALLY.mixed.items()
+        for what, window in noted
+        if not any(what.startswith(f"{read}'s refusal ") for read in TALLY.held.get(case_id, ()))
     }
     for case_id, what, window in sorted(TALLY.copied | mixed):
         if window not in TALLY.own:
@@ -3359,8 +3366,15 @@ def leak_faults(
             said(f"holds {member}, a bound that holds a string")
         for fault in _held_faults(member, held, given, invariant, strings):
             said(fault)
+    # The library's own words are learnt only of a refusal that holds no three code points of the
+    # input, so that a window a copy runs into is not learnt as its own.
+    learnt: set[str] = set()
     for what, words in strings:
-        note_windows(case.id, f"{name}'s refusal {what}", words, texts, gave)
+        note_windows(case.id, f"{name}'s refusal {what}", words, texts, gave, learnt)
+    if learnt:
+        runs = {text[at : at + 3] for text in texts for at in range(len(text) - 2)}
+        if not any(w[at : at + 3] in runs for _, w in strings for at in range(len(w) - 2)):
+            TALLY.own |= learnt
     if thrown.__context__ is not None:
         said("has a __context__: it was raised inside an except block")
     cause = thrown.__cause__
@@ -4307,7 +4321,7 @@ def _refused_with(
     out += leak_faults(hub, fa, case, name, thrown, port, source, again)
     if first:
         out += hidden_part_faults(hub, fa, case, name, thrown, port, read_of)
-        if fa.reads_strings and case.id not in TALLY.held:
+        if fa.reads_strings:
             learn_swapped(hub, fa, case, port, read_of)
 
 
@@ -4404,7 +4418,7 @@ def hidden_part_faults(
         TALLY.hidden[case.format] += 1
         return []
     assert other.raised is not None
-    TALLY.held.add(case.id)
+    TALLY.held.setdefault(case.id, set()).add(name)
     if _words_of(other.raised) != _words_of(thrown):
         return [f"{name}'s refusal changes with a part of the input the adapter names"]
     return []
@@ -4418,8 +4432,8 @@ def swapped_case(text: str) -> str:
 def learn_swapped(
     hub: Hub, fa: FormatAdapter, case: Case, port: PortRefusal, read: Callable[[str], Outcome]
 ) -> None:
-    """Of a case whose read the moved text did not hold, the windows that mix punctuation with
-    digits or letters that its refusal holds of the input (``TALLY.mixed``), learnt as the
+    """Of a case, the windows that mix punctuation with digits or letters that its refusals hold
+    of the input (``TALLY.mixed``), learnt as the
     library's own where the text with its letters in the other case (``swapped_case``) is refused
     alike, of kind, name, index, count, bound and figures, and that refusal's strings hold a window
     the swapped text does not: a refusal of a text without the window, as ``note_windows`` learns
@@ -5468,7 +5482,7 @@ def run(hub: Hub, figures: bool = True, whole: bool = True) -> Line:
     TALLY.copied = set()
     TALLY.own = set()
     TALLY.mixed = {}
-    TALLY.held = set()
+    TALLY.held = {}
     line.whole = whole
     for family in hub.families:
         line.faults += [f"{family.name}: {fault}" for fault in family.faults]
