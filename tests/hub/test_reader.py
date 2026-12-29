@@ -111,6 +111,7 @@ from .suite import (
     past_ceiling,
     pin_faults,
     port_refusal,
+    punctuated_windows,
     read_expected,
     read_readme,
     recorded,
@@ -121,7 +122,6 @@ from .suite import (
     same_json,
     source_of,
     spelling_out_of_bounds,
-    unmoved_windows,
     value_read,
     window_faults,
     with_around,
@@ -430,7 +430,10 @@ ELSEWHERE = {
     "leak-key": "test_a_write_s_refusal_holds_nothing_of_the_value",
     "leak-value-note": "test_a_write_s_own_wording_is_no_string_of_the_value",
     "place-item": "test_an_index_of_each_place_of_a_list_is_mapped_from_the_range",
-    "leak-punctuation": "test_a_run_of_the_input_s_punctuation_a_refusal_holds_is_a_copy",
+    **dict.fromkeys(
+        ("leak-punctuation", "leak-punctuation-note", "leak-mixed"),
+        "test_a_run_of_the_input_s_punctuation_a_refusal_holds_is_a_copy",
+    ),
     "own-punctuation": "test_a_library_s_own_words_of_punctuation_are_its_own",
     "str-methods": "test_a_str_whose_methods_lie_is_read_as_the_str_it_is",
     "check-range-ignored": "test_a_check_of_a_write_may_take_a_range_the_write_does_not",
@@ -1389,10 +1392,16 @@ def test_a_run_of_the_input_s_punctuation_a_refusal_holds_is_a_copy(tmp_path: Pa
     assert _line(tmp_path, cases).ok
     with planted("leak-punctuation"):
         line = _line(tmp_path, cases)
-    _fails_by(line, "words.r.4", "holds '~/%', a run of the input of no digit or letter")
+    _fails_by(line, "words.r.4", "holds '~/%', a run of the input with punctuation in it")
     assert line.passed == line.run - len(line.failed)
     assert set(line.failed) == {"words.r.4"}
     assert _line(tmp_path, cases).ok
+    with planted("leak-punctuation-note"):
+        noted = _line(tmp_path, cases)
+    _fails_by(noted, "words.r.4", "refusal __notes__[0] holds '~/%', a run of the input")
+    with planted("leak-mixed"):
+        mixed = _line(tmp_path, cases)
+    _fails_by(mixed, "words.r.4", "refusal message holds 'ab~', a run of the input")
 
 
 def test_a_library_s_own_words_of_punctuation_are_its_own(tmp_path: Path) -> None:
@@ -1412,15 +1421,22 @@ def test_a_run_of_some_cases_judges_no_window_and_says_so(tmp_path: Path) -> Non
         line = run(hub, figures=False, whole=False)
     assert "words.r.4" not in line.failed
     assert any("NOT HELD: the windows of three code points" in n for n in line.notes)
-    assert not any("NOT HELD: the windows" in n for n in _line(tmp_path).notes)
+    whole = _line(tmp_path).notes
+    assert not any("NOT HELD: the windows" in n for n in whole)
+    assert any("NOT HELD: a part of the input of one or two code points" in n for n in whole)
 
 
-def test_a_window_is_of_printable_ascii_that_no_letter_or_digit_is_in() -> None:
-    """The windows of words judged: three code points each of printable ASCII and none a letter
-    or a digit; a window of what the caller gave beside the input is neither a copy nor the
-    library's own."""
-    assert unmoved_windows("at 1, '~' ok") == frozenset({", '", " '~", "'~'", "~' "})
-    assert unmoved_windows("abc 123 \u00e9") == frozenset()
+def test_a_window_is_of_printable_ascii_with_punctuation_in_it() -> None:
+    """The windows of words judged: three code points each of printable ASCII, of which one at
+    least is no letter or digit, so that a window of punctuation and letters is held where the
+    moved text cannot hold it; a window of what the caller gave beside the input is neither a copy
+    nor the library's own."""
+    assert punctuated_windows("1, '~'") == frozenset({"1, ", ", '", " '~", "'~'"})
+    assert punctuated_windows("abc 123 \u00e9") == frozenset({"bc ", "c 1", " 12", "23 "})
+    TALLY.copied, TALLY.own = set(), set()
+    note_windows("c", "w", "x/a%", ["q/a%r"], ["q/a%r"])
+    assert TALLY.copied == {("c", "w", w) for w in ("/a%",)}
+    assert TALLY.own == {"x/a"}
     TALLY.copied, TALLY.own = set(), set()
     note_windows("c", "w", "x ~/% y", ["a~"], ["a~/%"])
     assert TALLY.copied == set()
@@ -1433,7 +1449,7 @@ def test_a_window_is_of_printable_ascii_that_no_letter_or_digit_is_in() -> None:
     note_windows("c", "w", "x '~/' y", ["a'~/'b"], ["a'~/'b"])
     assert window_faults() == {
         "c": [
-            f"w holds {w!a}, a run of the input of no digit or letter that no refusal of a text"
+            f"w holds {w!a}, a run of the input with punctuation in it that no refusal of a text"
             " without it holds"
             for w in ("'~/", "~/'")
         ]

@@ -266,6 +266,14 @@ def _syntax_error(
         )[:10]
     if bug("own-punctuation"):
         message += " ('~/')"
+    if bug("leak-mixed"):
+        # The first run of three of the text that mixes its punctuation with its letters.
+        message += "".join(
+            f" after {shown[at : at + 3]}"
+            for at in range(len(shown) - 2)
+            if any(c in "~/%" for c in shown[at : at + 3])
+            and any(c.isalnum() for c in shown[at : at + 3])
+        )[:10]
     octets = None if isinstance(text, str) else bytes(memoryview(text))
     if octets is not None and bug("leak-hex"):
         message += f" ({octets.hex()})"
@@ -290,6 +298,11 @@ def _syntax_error(
     if held is not None:
         error = MadeSyntaxError(message, reason, index)
         error.args = (*error.args, held)
+        return error
+    runs = [shown[at : at + 3] for at in range(len(shown) - 2)]
+    if bug("leak-punctuation-note") and any(all(c in "~/%" for c in r) for r in runs):
+        error = MadeSyntaxError(message, reason, index)
+        error.add_note(next(r for r in runs if all(c in "~/%" for c in r)))
         return error
     if bug("subclass"):
         return OtherSyntaxError(message, reason, index)
