@@ -4418,6 +4418,13 @@ def _version(text: str) -> tuple[int, ...]:
     return tuple(int(part) for part in text.split("."))
 
 
+def past_ceiling(host: str, ceiling: str) -> bool:
+    """Whether a host's version of Unicode is past a ceiling, by the ceiling's own parts: a host
+    of 15.1.0 or 15.1.1 is within 15.1, and one of 16.0.0 past it."""
+    parts = _version(ceiling)
+    return _version(host)[: len(parts)] > parts
+
+
 def notes(hub: Hub, line: Line) -> list[str]:
     """What the adapter leaves unset or unasked, each a line a reader of the run can check. First,
     under a heading of their own, what no reader can hold, for the port's assessor to read against
@@ -4445,7 +4452,7 @@ def notes(hub: Hub, line: Line) -> list[str]:
             f"NOT HELD: the adapter states {ceiling} as the newest version of Unicode the hub"
             " states its answers for, which the reader does not read from the README"
         )
-    if ceiling is not None and _version(adapter.unicode_host) > _version(ceiling):
+    if ceiling is not None and past_ceiling(adapter.unicode_host, ceiling):
         claimed.append(
             f"NOT HELD: the host's Unicode {adapter.unicode_host} is past {ceiling}, the newest"
             " version the hub states its answers for: no case states an answer that turns on a"

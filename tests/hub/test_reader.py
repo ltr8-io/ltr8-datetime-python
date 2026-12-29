@@ -78,6 +78,7 @@ from .suite import (
     open_hub,
     partner_of,
     partners_of,
+    past_ceiling,
     read_readme,
     refusal_differs,
     required_handed,
@@ -2308,3 +2309,24 @@ def test_the_shared_files_name_no_library() -> None:
     assert found == {name: [] for name in found}
     sample = "ltr8-" + "internet"
     assert named.findall(f"as {sample}'s length of a text") == [sample]
+
+
+def test_a_host_is_past_the_ceiling_by_the_ceiling_s_own_parts() -> None:
+    """A host's version of Unicode is compared to the ceiling by as many parts as the ceiling
+    states: 15.1.0 and 15.1.1 are within 15.1, 16.0.0 and 15.2 are past it. The run notes a host
+    of 15.1.0 under a ceiling of 15.1 as within it."""
+    assert not past_ceiling("15.1.0", "15.1")
+    assert not past_ceiling("15.1.1", "15.1")
+    assert not past_ceiling("15.0.0", "15.1")
+    assert past_ceiling("16.0.0", "15.1")
+    assert past_ceiling("15.2.0", "15.1")
+    assert not past_ceiling("15.1", "15.1.0")
+    assert past_ceiling("15.1.1", "15.1.0")
+
+
+def test_a_host_of_the_ceiling_s_version_is_noted_within_it(tmp_path: Path) -> None:
+    """A host of 15.1.0 under a ceiling of 15.1 is within it, and the run notes no host past it."""
+    notes = _line(tmp_path, unicode_ceiling="15.1", unicode_host="15.1.0").notes
+    assert not [n for n in notes if "the host's Unicode" in n]
+    past = _line(tmp_path, unicode_ceiling="15.1", unicode_host="16.0.0").notes
+    assert [n for n in past if "the host's Unicode 16.0.0 is past 15.1" in n]
