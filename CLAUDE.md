@@ -261,6 +261,12 @@ broken.
   (`::test_a_refusal_leaves_no_cycle_for_the_collector`), says the same where
   `sys.set_int_max_str_digits` is low, and the error types are those the surface names
   (`::test_the_error_types`).
+- **A constraint error's `bound` is the figure of the option broken, wherever it is a whole
+  number**, the one the caller's refusal is handed: a length's, `fraction_digits`, and a count of
+  seconds' bound, the exclusive one itself, or the default's where none of that side is set. It is
+  `None` where the bound is a date, a time, a date-time, a duration or a period, and never a figure
+  read from the text, and the count is a length's alone (`test_refusals.py::
+  test_a_constraint_s_bound_is_the_option_s_figure_or_none_where_it_is_a_value`).
 - **A value is immutable, hashable, made of ints alone, and its class cannot be subclassed**
   (`test_values.py::test_a_value_is_immutable_and_has_no_dict`,
   `::test_a_value_class_cannot_be_subclassed`, `::test_a_value_is_made_of_ints_alone`). A value out

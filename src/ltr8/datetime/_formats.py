@@ -3000,11 +3000,11 @@ def _span_length(self: _Library, *handed: Any) -> Exception:
 
 
 def _date_time_fraction(self: _Library, *handed: Any) -> Exception:
-    return date_time_constraint("FRACTION_DIGITS")
+    return date_time_constraint("FRACTION_DIGITS", handed[-1])
 
 
 def _span_fraction(self: _Library, *handed: Any) -> Exception:
-    return span_constraint("FRACTION_DIGITS")
+    return span_constraint("FRACTION_DIGITS", handed[-1])
 
 
 def _date_time_limit(self: _Library, *handed: Any) -> Exception:
@@ -3036,7 +3036,7 @@ def _epoch_length(self: _Library, *handed: Any) -> Exception:
 
 
 def _epoch_bound_refusal(self: _Library, *handed: Any) -> Exception:
-    return date_time_constraint(handed[-2])
+    return date_time_constraint(handed[-2], handed[-1])
 
 
 _FORMATS: dict[str, type] = {
