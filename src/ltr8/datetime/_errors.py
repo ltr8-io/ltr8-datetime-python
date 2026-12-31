@@ -155,12 +155,13 @@ class DateTimeConstraintError(DateTimeParserError):
         constraint: The option broken, one of ``'FRACTION_DIGITS'``, ``'MIN'``,
             ``'EXCLUSIVE_MIN'``, ``'MAX'`` and ``'EXCLUSIVE_MAX'``, and of a count of seconds
             ``'MIN_LENGTH'`` and ``'MAX_LENGTH'``.
-        bound: The figure of the option broken, an ``int``: for ``'MIN_LENGTH'`` and
-            ``'MAX_LENGTH'`` the length a count's text was held to, in code points, and for
-            ``'FRACTION_DIGITS'`` the format's ``fraction_digits``. ``None`` for a bound held as
-            a date, a time or a date-time, and for a count of seconds' ``'MIN'``,
-            ``'EXCLUSIVE_MIN'``, ``'MAX'`` and ``'EXCLUSIVE_MAX'``, whose figure the caller's
-            ``bound`` refusal is handed. It is a figure of the format and nothing of the text.
+        bound: The figure of the option broken, an ``int``, where it is a whole number: for
+            ``'MIN_LENGTH'`` and ``'MAX_LENGTH'`` the length a count's text was held to, in code
+            points; for ``'FRACTION_DIGITS'`` the format's ``fraction_digits``; for a count of
+            seconds' ``'MIN'``, ``'EXCLUSIVE_MIN'``, ``'MAX'`` and ``'EXCLUSIVE_MAX'`` the count
+            of seconds the option names, the exclusive one itself, and -62167219200 or
+            253402300799 where no bound of that side is set. ``None`` for a bound held as a date,
+            a time or a date-time. It is a figure of the format and nothing of the text.
         count: The code points of the count's text refused, for ``'MIN_LENGTH'`` and
             ``'MAX_LENGTH'``: of the range read, or of the text a write would have written.
             ``None`` for every other constraint. It is a count and nothing of the text.
@@ -425,7 +426,8 @@ def date_time_constraint(
     """
     The refusal of a date, a time, a date-time or a count of seconds by an option, raised where it
     is made: of a count's lengths, with the figure and the count of the text; of
-    ``fraction_digits``, with its figure; of a bound, with None.
+    ``fraction_digits`` and of a count of seconds' bound, with the option's figure; of a bound
+    that is a value, with None.
     """
     if limit is not None and name in ("MIN_LENGTH", "MAX_LENGTH"):
         return DateTimeConstraintError(_length_message(name, limit), name, limit, count)

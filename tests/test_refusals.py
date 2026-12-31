@@ -655,14 +655,13 @@ def test_a_constraint_s_bound_is_the_option_s_figure_or_none_where_it_is_a_value
             3,
         ),
         (DurationFormat(fraction_digits=0), lambda f: f.write_int(1), "w", "FRACTION_DIGITS", 0, 0),
-        # A count of seconds: None from the library; the caller's refusal is handed the option's
-        # figure, the exclusive one itself, or the default's.
-        (epoch(min=50), lambda f: f.read("7"), "r", "MIN", None, 50),
-        (epoch(exclusive_min=50), lambda f: f.read("50"), "r", "EXCLUSIVE_MIN", None, 50),
-        (epoch(max=50), lambda f: f.write(51), "w", "MAX", None, 50),
-        (epoch(exclusive_max=50), lambda f: f.write_str("99"), "w", "EXCLUSIVE_MAX", None, 50),
-        (epoch.STANDARD, lambda f: f.read("-62167219201"), "r", "MIN", None, -62167219200),
-        (epoch.STANDARD, lambda f: f.write(253402300800), "w", "MAX", None, 253402300799),
+        # A count of seconds: the option's figure, the exclusive one itself, or the default's.
+        (epoch(min=50), lambda f: f.read("7"), "r", "MIN", 50, 50),
+        (epoch(exclusive_min=50), lambda f: f.read("50"), "r", "EXCLUSIVE_MIN", 50, 50),
+        (epoch(max=50), lambda f: f.write(51), "w", "MAX", 50, 50),
+        (epoch(exclusive_max=50), lambda f: f.write_str("99"), "w", "EXCLUSIVE_MAX", 50, 50),
+        (epoch.STANDARD, lambda f: f.read("-62167219201"), "r", "MIN", -62167219200, -62167219200),
+        (epoch.STANDARD, lambda f: f.write(253402300800), "w", "MAX", 253402300799, 253402300799),
         # A bound held in the value's own type: None from the library, the value to the caller's.
         (
             DateFormat(min=Date(2026, 1, 1)),

@@ -85,8 +85,10 @@ from .suite import (
     caller_refusal,
     code_point_of_octet,
     export_faults,
+    figure_spans,
     file_text,
     form_fault,
+    found_outside,
     gave_texts,
     given_range,
     givens,
@@ -125,6 +127,7 @@ from .suite import (
     swapped_case,
     value_read,
     window_faults,
+    windows_outside,
     with_around,
     within,
 )
@@ -1566,6 +1569,80 @@ def test_a_message_the_same_is_held_only_of_the_same_refusal(tmp_path: Path) -> 
     assert leak_faults(hub, fa, case, "r", thrown, port, source, varies) == [
         "r's refusal message changes with the text where the refusal does not"
     ]
+
+
+class _Bounded(ValueError):
+    """A refusal made by hand: its message, its name, its bound and its count, in ``args``."""
+
+    def __str__(self) -> str:
+        return str(self.args[0])
+
+
+def test_a_figure_the_reader_expects_is_the_library_s_own_where_it_is_carried(
+    tmp_path: Path,
+) -> None:
+    """The bound and the count the reader holds a refusal to, where its ``repr`` spells them as
+    the integers of ``args`` they are, hold nothing of the input, though their digits are the
+    input's; the input anywhere else in the refusal, or in a figure the reader does not expect,
+    is held."""
+    hub = _hub(tmp_path)
+    fa = hub.adapter.formats["count"]
+    case = next(c for c in hub.cases if c.id == "count-reads.r.1")
+    text = "-1659578234"
+    source = Source(((text, "the whole text"),))
+    bound = -1659578233
+    port = PortRefusal("constraint", "min", bound=bound)
+    expected = Expected("constraint", "min", None, ("absent",), (bound,))
+
+    def faults(thrown: BaseException, held: PortRefusal, want: Any) -> list[str]:
+        TALLY.copied, TALLY.own, TALLY.mixed, TALLY.held = set(), set(), {}, {}
+        out = leak_faults(hub, fa, case, "r", thrown, held, source, expected=want)
+        return out + [w for found in window_faults().values() for w in found]
+
+    window = (
+        "r's refusal repr holds '-16', a run of the input with punctuation in it that no refusal"
+        " of a text without it holds"
+    )
+    # (a) The bound shares the input's first characters, and the refusal carries it alone.
+    carried = _Bounded("below min", "min", bound, None)
+    assert faults(carried, port, expected) == []
+    assert faults(carried, port, None) == [window]
+    # (b) The same, and the refusal holds the input, or a window of it, elsewhere.
+    assert window in faults(_Bounded("below min, read -165", "min", bound, None), port, expected)
+    assert "r's refusal repr holds the whole text" in faults(
+        _Bounded("below min", "min", bound, None, text), port, expected
+    )
+    # (c) A figure equal to the input, where the reader expects none, or another.
+    equal = _Bounded("below min", "min", -1659578234, None)
+    held = replace(port, bound=-1659578234)
+    nothing = replace(expected, bounds=None)
+    assert "r's refusal repr holds the whole text" in faults(equal, held, nothing)
+    assert "r's refusal repr holds the whole text" in faults(
+        equal, held, replace(expected, bounds=(5,))
+    )
+    # (d) The input is the bound, an exclusive bound met: the figure is the library's own once.
+    met = -1659578234
+    at = PortRefusal("constraint", "exclusive_min", bound=met)
+    exclusive = Expected("constraint", "exclusive_min", None, ("absent",), (met,))
+    assert faults(_Bounded("not after", "exclusive_min", met, None), at, exclusive) == []
+    twice = faults(_Bounded("not after", "exclusive_min", met, met), at, exclusive)
+    assert "r's refusal repr holds the whole text" in twice
+    assert (
+        faults(
+            _Bounded("not after", "exclusive_min", met, 11),
+            replace(at, count=11),
+            replace(exclusive, count=("is", 11)),
+        )
+        == []
+    )
+    assert figure_spans(_Bounded("m", met), at, exclusive) == ((14, 25),)
+    assert repr(_Bounded("m", met))[14:25] == str(met)
+    assert figure_spans(_Bounded("m", met), at, None) is None
+    assert found_outside("a-12b-12", "-12", ((1, 4),))
+    assert not found_outside("a-12b", "-12", ((1, 4),))
+    assert windows_outside("(-12, -12)", ((1, 4),)) == frozenset(
+        {"(-1", "-12", "12,", "2, ", ", -", " -1", "12)"}
+    )
 
 
 def test_altered_text_moves_the_last_letter_past_the_index() -> None:

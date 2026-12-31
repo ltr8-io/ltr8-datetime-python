@@ -68,7 +68,8 @@ What it gains:
 - `count` of `DateTimeConstraintError` and `SpanConstraintError`, the code points of the text
   refused for its length, of the range read or of the text a write would have written, beside the
   `bound`; `None` on a constraint that is no length. It is the fourth of `args`, the break above.
-  The count is a length's alone; the bound is also `fraction_digits` (What it must change).
+  The count is a length's alone; the bound is the figure of any option broken that is a whole
+  number (What it must change).
 
 What it must change:
 
@@ -84,10 +85,12 @@ What it must change:
   `None`: the figure the caller's `fraction_digits` refusal is handed, never the digits of the
   text (Refs ltr8-io/ltr8-io-standards#118). A caller that told a length from another constraint by
   `bound is None` tells it by `constraint`.
-- A constraint's bound held as a date, a time, a date-time, a duration or a period,
-  `'MULTIPLE_OF'` among them, stays `None`, and so does a count of seconds' `'MIN'`,
-  `'EXCLUSIVE_MIN'`, `'MAX'` and `'EXCLUSIVE_MAX'`, whose figure the caller's `bound` refusal is
-  handed.
+- The `bound` of a `DateTimeConstraintError` of a count of seconds' `'MIN'`, `'EXCLUSIVE_MIN'`,
+  `'MAX'` and `'EXCLUSIVE_MAX'` is the count of seconds of the option broken, an `int`, where it was
+  `None`: the exclusive one itself, and -62167219200 or 253402300799, the default, where no bound
+  of that side is set. It is the figure the caller's `bound` refusal is handed. A constraint's
+  bound held as a date, a time, a date-time, a duration or a period, `'MULTIPLE_OF'` among them,
+  stays `None`.
 
 What it fixes of 1.0.0's answers:
 

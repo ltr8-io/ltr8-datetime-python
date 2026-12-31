@@ -315,7 +315,7 @@ digit past the microsecond.
 | `ZReading`, `ZeroOffset` | The types of the strings that name a reading of `Z` (`"rfc9557"` or `"rfc3339"`) and what a host's zero offset is (`"known"` or `"unknown"`), for a caller to annotate |
 | `DateTimeParserError`, `SpanParserError` | A `ValueError`, and the base of every refusal of a date, a time, a date-time or a count of seconds, and of a duration or a period: a syntax, a constraint or a limit error, and no other. A later version may add a kind, so a caller keeps a default arm |
 | `DateTimeSyntaxError`, `SpanSyntaxError` | The text is none of them: `reason`, a `DateTimeReason` or a `SpanReason`, and `index`, an `int` |
-| `DateTimeConstraintError`, `SpanConstraintError` | The length of the text or the value read breaks an option: `constraint`, a `Constraint`; `bound`, the figure a length was held to or the format's `fraction_digits`, and `None` for a bound (below); and `count`, the text's code points, of a length alone and `None` for every other constraint |
+| `DateTimeConstraintError`, `SpanConstraintError` | The length of the text or the value read breaks an option: `constraint`, a `Constraint`; `bound`, the figure of the option broken where it is a whole number, and `None` where the bound is a date, a time, a date-time, a duration or a period (below); and `count`, the text's code points, of a length alone and `None` for every other constraint |
 | `DateTimeLimitError`, `SpanLimitError` | The text passes a limit that no option moves: `limit`, a `Limit`; `bound`, the figure, an `int`; and `index`, an `int` |
 | `DateTimeTextError`, `SpanTextError` | A `ValueError` and no refusal of a text: a write's fields that the form has no text for, or an instant with a fraction of a second that no count spells. `reason`, a `DateTimeTextReason` or a `SpanTextReason` |
 | `DateTimeReason`, `SpanReason`, `Constraint`, `Limit`, `DateTimeTextReason`, `SpanTextReason` | The types of the strings they carry, for a caller to annotate. A minor version may add a reason, a constraint or a limit; a caller that matches every one keeps a default arm |
@@ -329,12 +329,13 @@ functions, since the order of two of them is a choice that the type should not m
 value is made by a read, and also by its constructor, which raises a `ValueError` where a field is
 out of its range and a `TypeError` where it is no `int`. A `bool` is no number.
 
-A constraint error's `bound` is the figure of the option that was broken, and the same figure the
-caller's refusal is handed: a length's, beside the count, and `fraction_digits` of a time, a
-date-time or a duration, never the count of digits the text has. It is `None` where the bound is
-a value of the library's own type, a date, a time, a date-time, a duration or a period, and for
-`multiple_of`. It is `None` also for a count of seconds' `min`, `exclusive_min`, `max` and
-`exclusive_max`, whose figure the caller's `bound` refusal is handed and the format answers.
+A constraint error's `bound` is the figure of the option that was broken, wherever that figure is
+a whole number, and the same figure the caller's refusal is handed: a length's, beside the count;
+`fraction_digits` of a time, a date-time or a duration, never the count of digits the text has;
+and of a count of seconds `min`, `exclusive_min`, `max` or `exclusive_max`, the exclusive one
+itself, and -62167219200 or 253402300799, the default, where no bound of that side is set. It is
+`None` where the bound is a value of the library's own type, a date, a time, a date-time, a
+duration or a period, and for `multiple_of`. It is never a figure read from the text.
 
 ```python
 from ltr8.datetime import DateTimeConstraintError

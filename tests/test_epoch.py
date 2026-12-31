@@ -28,12 +28,14 @@ WIDE = EpochSecondsFormat(min=-WIDEST, max=WIDEST, max_length=512)
 
 def _refused(call: Any) -> tuple[object, ...]:
     """What a refusal holds past its message: of a length, the constraint, the bound and the
-    count; of another constraint, the constraint and None."""
+    count; of another constraint, the constraint and the bound, the count of seconds of the
+    option broken or of the default."""
     with pytest.raises((DateTimeSyntaxError, DateTimeConstraintError, DateTimeTextError)) as caught:
         call()
     error = caught.value
     if isinstance(error, DateTimeConstraintError) and error.count is None:
-        assert error.args[1:] == (error.constraint, None, None)
+        assert error.args[1:] == (error.constraint, error.bound, None)
+        assert type(error.bound) is int
         return error.args[1:3]
     return error.args[1:]
 
@@ -143,7 +145,7 @@ def test_judges_the_length_then_the_form_then_the_bounds() -> None:
     fmt = EpochSecondsFormat(max_length=3, min=0)
     assert _refused(lambda: fmt.read("-0x00")) == ("MAX_LENGTH", 3, 5)
     assert _refused(lambda: fmt.read("-0x")) == ("DIGIT", 2)
-    assert _refused(lambda: fmt.read("-1")) == ("MIN", None)
+    assert _refused(lambda: fmt.read("-1")) == ("MIN", 0)
     # A length is counted in code points.
     assert _refused(lambda: fmt.read("\U0001f600" * 3)) == ("DIGIT", 0)
     assert _refused(lambda: fmt.read(("\U0001f600" * 3).encode())) == ("DIGIT", 0)
@@ -152,23 +154,23 @@ def test_judges_the_length_then_the_form_then_the_bounds() -> None:
     assert _refused(lambda: fmt.read("x" + "\U0001f600" * 5, 1, 5)) == ("MAX_LENGTH", 3, 4)
     assert _refused(lambda: EpochSecondsFormat(min_length=2).read("x")) == ("MIN_LENGTH", 2, 1)
     # The default range is the years 0000 to 9999 on a side where no bound is set.
-    assert _refused(lambda: EpochSecondsFormat.STANDARD.read(str(LEAST - 1))) == ("MIN", None)
+    assert _refused(lambda: EpochSecondsFormat.STANDARD.read(str(LEAST - 1))) == ("MIN", LEAST)
     assert _refused(lambda: EpochSecondsFormat.STANDARD.read(str(GREATEST + 1))) == (
         "MAX",
-        None,
+        GREATEST,
     )
     upper = EpochSecondsFormat(exclusive_max=10)
     assert upper.read(str(LEAST)) == LEAST
-    assert _refused(lambda: upper.read(str(LEAST - 1))) == ("MIN", None)
-    assert _refused(lambda: upper.read("10")) == ("EXCLUSIVE_MAX", None)
+    assert _refused(lambda: upper.read(str(LEAST - 1))) == ("MIN", LEAST)
+    assert _refused(lambda: upper.read("10")) == ("EXCLUSIVE_MAX", 10)
     lower = EpochSecondsFormat(exclusive_min=-WIDEST)
     assert lower.read(str(GREATEST)) == GREATEST
-    assert _refused(lambda: lower.read(str(-WIDEST))) == ("EXCLUSIVE_MIN", None)
+    assert _refused(lambda: lower.read(str(-WIDEST))) == ("EXCLUSIVE_MIN", -WIDEST)
     # A write is held to the length, then to max_digits, then to the bounds.
     both = EpochSecondsFormat(max_length=3, max_digits=2, max=5)
     assert _refused(lambda: both.write(-1000)) == ("MAX_LENGTH", 3, 5)
     assert _refused(lambda: both.write(100)) == ("DIGIT", 2)
-    assert _refused(lambda: both.write(10)) == ("MAX", None)
+    assert _refused(lambda: both.write(10)) == ("MAX", 5)
     assert both.write(-99) == "-99"
     # An instant with a fraction of a second is refused before the rest.
     assert _refused(lambda: both.write_epoch_instant(EpochInstant(10**30 + 1))) == ("FRACTION",)
@@ -177,8 +179,8 @@ def test_judges_the_length_then_the_form_then_the_bounds() -> None:
     assert _refused(lambda: WIDE.write(10**100_000)) == ("MAX_LENGTH", 512, 100_001)
     assert _refused(lambda: WIDE.write(-(10**511))) == ("MAX_LENGTH", 512, 513)
     assert not WIDE.is_writable(10**100_000)
-    assert _refused(lambda: WIDE.write(10**511 - 1)) == ("MAX", None)
-    assert _refused(lambda: WIDE.read("9" * 512)) == ("MAX", None)
+    assert _refused(lambda: WIDE.write(10**511 - 1)) == ("MAX", WIDEST)
+    assert _refused(lambda: WIDE.read("9" * 512)) == ("MAX", WIDEST)
 
 
 def test_a_write_holds_a_count_to_the_range_its_read_holds() -> None:
@@ -194,10 +196,11 @@ def test_a_write_holds_a_count_to_the_range_its_read_holds() -> None:
         (2**53 - 1, "MAX"),
         (-(2**53 - 1), "MIN"),
     ):
+        figure = LEAST if broken == "MIN" else GREATEST
         for write in (fmt.write, fmt.write_value):
-            assert _refused(lambda w=write, n=count: w(n)) == (broken, None), count
+            assert _refused(lambda w=write, n=count: w(n)) == (broken, figure), count
         instant = EpochInstant(count * 10**9)
-        assert _refused(lambda i=instant: fmt.write_epoch_instant(i)) == (broken, None)
+        assert _refused(lambda i=instant: fmt.write_epoch_instant(i)) == (broken, figure)
         assert not fmt.is_writable(count)
         assert not fmt.is_writable_value(count)
         assert not fmt.is_writable_epoch_instant(instant)
@@ -208,8 +211,8 @@ def test_a_write_holds_a_count_to_the_range_its_read_holds() -> None:
     assert EpochSecondsFormat(min=-WIDEST).write(LEAST - 1) == "-62167219201"
     upper = EpochSecondsFormat(exclusive_max=300_000_000_000)
     assert upper.write(GREATEST + 1) == "253402300800"
-    assert _refused(lambda: upper.write(300_000_000_000)) == ("EXCLUSIVE_MAX", None)
-    assert _refused(lambda: upper.write(LEAST - 1)) == ("MIN", None)
+    assert _refused(lambda: upper.write(300_000_000_000)) == ("EXCLUSIVE_MAX", 300_000_000_000)
+    assert _refused(lambda: upper.write(LEAST - 1)) == ("MIN", LEAST)
     # A write makes no leading zero, so a least length that a text reaches by its zeros alone
     # refuses the write of the count it reads.
     zeros = EpochSecondsFormat(allow_leading_zeros=True, min_length=3)
