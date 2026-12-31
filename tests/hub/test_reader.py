@@ -1578,6 +1578,22 @@ class _Bounded(ValueError):
         return str(self.args[0])
 
 
+class _Shown(_Bounded):
+    """A refusal whose ``repr`` is its own: the host's spelling, with the input in the place of
+    its bound."""
+
+    def __repr__(self) -> str:
+        return f"{type(self).__name__}('below min', 'min', -1659578234, None)"
+
+
+class _Worded(_Bounded):
+    """A refusal whose message is spelled apart from ``args[0]``: the input where the ``repr``
+    of a refusal of the same figures spells its bound."""
+
+    def __str__(self) -> str:
+        return " " * repr(self).index(str(self.args[2])) + "-1659578234"
+
+
 def test_a_figure_the_reader_expects_is_the_library_s_own_where_it_is_carried(
     tmp_path: Path,
 ) -> None:
@@ -1594,9 +1610,11 @@ def test_a_figure_the_reader_expects_is_the_library_s_own_where_it_is_carried(
     port = PortRefusal("constraint", "min", bound=bound)
     expected = Expected("constraint", "min", None, ("absent",), (bound,))
 
-    def faults(thrown: BaseException, held: PortRefusal, want: Any) -> list[str]:
+    def faults(
+        thrown: BaseException, held: PortRefusal, want: Any, given: Source = source
+    ) -> list[str]:
         TALLY.copied, TALLY.own, TALLY.mixed, TALLY.held = set(), set(), {}, {}
-        out = leak_faults(hub, fa, case, "r", thrown, held, source, expected=want)
+        out = leak_faults(hub, fa, case, "r", thrown, held, given, expected=want)
         return out + [w for found in window_faults().values() for w in found]
 
     window = (
@@ -1643,6 +1661,34 @@ def test_a_figure_the_reader_expects_is_the_library_s_own_where_it_is_carried(
     assert windows_outside("(-12, -12)", ((1, 4),)) == frozenset(
         {"(-1", "-12", "12,", "2, ", ", -", " -1", "12)"}
     )
+    whole = "r's refusal repr holds the whole text"
+    # A whole text that runs past the edge of a figure's spelling is held whole: only an
+    # occurrence wholly within the spelling is the library's own.
+    edge = Source((("-1659578233)", "the whole text"),))
+    assert whole in faults(_Bounded("below min", "min", bound), port, expected, edge)
+    # A refusal whose repr is its own, and not the host's of its args, has no span, and is held
+    # as it is held with nothing expected, though the input stands where the bound would.
+    shown = _Shown("below min", "min", bound, None)
+    host = f"{type(shown).__name__}({', '.join(map(repr, shown.args))})"
+    assert repr(shown).index(text) == host.index(str(bound))
+    assert whole in faults(shown, port, expected)
+    assert faults(shown, port, expected) == faults(shown, port, None)
+    assert figure_spans(shown, port, expected) is None
+    # The spans are of the repr alone: a message spelled apart from args[0], which holds the input
+    # where the repr spells the bound, is held whole.
+    worded = _Worded("below min", "min", bound, None)
+    spans = figure_spans(worded, port, expected)
+    assert spans is not None
+    assert len(spans) == 1
+    assert str(worded).index(text) == spans[0][0]
+    assert "r's refusal message holds the whole text" in faults(worded, port, expected)
+    # An integer equal to the port's count is the library's own only where the case states that
+    # count: where it states none, or another, the input it spells is held.
+    counted = _Bounded("below min", "min", bound, met)
+    of_count = replace(port, count=met)
+    assert whole in faults(counted, of_count, expected)
+    assert whole in faults(counted, of_count, replace(expected, count=("is", 7)))
+    assert faults(counted, of_count, replace(expected, count=("is", met))) == []
 
 
 def test_altered_text_moves_the_last_letter_past_the_index() -> None:
