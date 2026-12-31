@@ -3,11 +3,11 @@
 What each version of `ltr8-datetime` changed. Its `MAJOR.MINOR` is the project's, the same in every
 port; its patch is this port's own.
 
-## Unreleased
+## 1.1.0 - YYYY-MM-DD
 
-The parsers become five formats, each of which reads its type and writes it, as the Java port's
-`main` has it for ltr8-io/ltr8-io-standards#99, and a sixth reads and writes a count of seconds
-from the epoch (ltr8-io/ltr8-datetime#58). Against 1.0.0 it removes released names.
+The parsers become five formats, each of which reads its type and writes it
+(ltr8-io/ltr8-io-standards#99), and a sixth reads and writes a count of seconds from the epoch
+(ltr8-io/ltr8-datetime#58). Against 1.0.0 it removes released names.
 
 What a caller of 1.0.0 loses:
 
@@ -20,6 +20,22 @@ What a caller of 1.0.0 loses:
   A caller that unpacked them, as `message, constraint, bound = error.args`, now raises
   `ValueError`; it unpacks four, or reads `error.constraint`, `error.bound` and `error.count`. Each
   is still made with three arguments, its `count` then `None`.
+
+What it must change:
+
+- Each removed call becomes a call on a format, and the README's table gives the one for each.
+- `violation(value)` becomes `is_writable` of the value, or the `constraint` of the error that its
+  write raises. A span's write is held to the format's `max_length` and `min_length`, as a read is,
+  so `DurationFormat(max_length=3)` refuses to write the value it reads of `P1D`, whose one text is
+  `PT24H`, and `DurationFormat(min_length=4)` that of `PT1H`.
+  `str(value)` and `text(z_reading)` are not held, and write what they wrote.
+- A read of octets, a `TypeError` in 1.0.0, is read.
+- The `bound` of a `DateTimeConstraintError` or a `SpanConstraintError` of `'FRACTION_DIGITS'`, of a
+  time, a date-time or a duration, is the format's `fraction_digits`, an `int`, where 1.0.0's was
+  `None`: the figure the caller's `fraction_digits` refusal is handed, never the digits of the text
+  (Refs ltr8-io/ltr8-io-standards#118). A caller that told a length from another constraint by
+  `bound is None` tells it by `constraint`. A constraint's bound held as a date, a time, a
+  date-time, a duration or a period, `'MULTIPLE_OF'` among them, is `None`, as in 1.0.0.
 
 What it gains:
 
@@ -35,7 +51,7 @@ What it gains:
   `write_int`, of a span's count, `write_value`, of the same fields, and `write_str`, each
   answering a `str`, with an `is_writable` of each, true exactly where the write would write.
 - A read takes octets as well as a `str`: `bytes`, a `bytearray` or a `memoryview` of bytes, read
-  in place, its index counting octets. The suite's cases of `octets` are now run.
+  in place, its index counting octets.
 - `ReadRefusal` and `WriteRefusal` of each format, the methods a refusal of the caller's has, which
   answer the exception a refused read or write raises. A read refusal is handed the very object the
   read was given, its range, the format and why. A write refusal is handed the text the write would
@@ -48,17 +64,19 @@ What it gains:
   `'MONTHS_RANGE'`): what `write_value` and a span's `write_int` raise by default for fields that
   no text holds, a year outside 0000 to 9999, a duration past 2^63 - 1 nanoseconds either way, or a
   period past 32 bits of months, and what a write of an `EpochInstant` raises for a fraction of a
-  second. The suite's cases of `YEAR`, `MAGNITUDE`, `MONTHS_RANGE` and `FRACTION` are now run, and
-  the port lacks no capability.
+  second.
 - `EpochSecondsFormat`, which reads a count of seconds from 1970-01-01T00:00:00Z of the form
   `["-"] 1*DIGIT` and writes it, refusing a text for one reason, `'DIGIT'`. Its options are
   `allow_leading_zeros`, `max_length` and `min_length` (64 and 0 by default, 512 at most),
-  `max_digits`, 1 to 512, and the four bounds, integers, which hold the years 0000 to 9999 on a
-  side where none is set and may reach 999999999999999 either side. Its reads are `read`, the
-  count, `read_epoch_instant`, `read_str` and `read_value`, which hands the count; its writes
-  `write`, `write_epoch_instant`, `write_value` and `write_str`. Its `ReadRefusal` and
-  `WriteRefusal` have a method of their own, `max_digits`, handed the bound and the index of the
-  first digit past it.
+  `max_digits`, 1 to 512, and the four bounds, integers, which hold the years 0000 to 9999 on a side
+  where none is set and may reach 999999999999999 either side. Its reads are `read`, the count,
+  `read_epoch_instant`, `read_str` and `read_value`, which hands the count; its writes `write`,
+  `write_epoch_instant`, `write_value` and `write_str`. Its `ReadRefusal` and `WriteRefusal` have a
+  method of their own, `max_digits`, handed the bound and the index of the first digit past it. The
+  `bound` of a `DateTimeConstraintError` of its `'MIN'`, `'EXCLUSIVE_MIN'`, `'MAX'` and
+  `'EXCLUSIVE_MAX'` is the count of seconds of the option broken, an `int`: the exclusive one
+  itself, and -62167219200 or 253402300799, the default, where no bound of that side is set. It is
+  the figure the caller's `bound` refusal is handed.
 - `EpochInstant`, an instant of a count of nanoseconds from the epoch of any size, with
   `epoch_seconds`, `nanosecond`, `to_datetime` and `from_datetime`, and a `repr` that shows the
   count to 2048 bits and past them its size alone, so that it never meets the host's limit on the
@@ -70,27 +88,6 @@ What it gains:
   `bound`; `None` on a constraint that is no length. It is the fourth of `args`, the break above.
   The count is a length's alone; the bound is the figure of any option broken that is a whole
   number (What it must change).
-
-What it must change:
-
-- Each removed call becomes a call on a format, and the README's table gives the one for each.
-- `violation(value)` becomes `is_writable` of the value, or the `constraint` of the error that its
-  write raises. A span's write is held to the format's `max_length` and `min_length`, as a read is,
-  so `DurationFormat(max_length=3)` refuses to write the value it reads of `P1D`, whose one text is
-  `PT24H`, and `DurationFormat(min_length=4)` that of `PT1H`.
-  `str(value)` and `text(z_reading)` are not held, and write what they wrote.
-- A read of octets, a `TypeError` in 1.0.0, is read.
-- The `bound` of a `DateTimeConstraintError` or a `SpanConstraintError` of `'FRACTION_DIGITS'`, of
-  a time, a date-time or a duration, is the format's `fraction_digits`, an `int`, where 1.0.0's was
-  `None`: the figure the caller's `fraction_digits` refusal is handed, never the digits of the
-  text (Refs ltr8-io/ltr8-io-standards#118). A caller that told a length from another constraint by
-  `bound is None` tells it by `constraint`.
-- The `bound` of a `DateTimeConstraintError` of a count of seconds' `'MIN'`, `'EXCLUSIVE_MIN'`,
-  `'MAX'` and `'EXCLUSIVE_MAX'` is the count of seconds of the option broken, an `int`, where it was
-  `None`: the exclusive one itself, and -62167219200 or 253402300799, the default, where no bound
-  of that side is set. It is the figure the caller's `bound` refusal is handed. A constraint's
-  bound held as a date, a time, a date-time, a duration or a period, `'MULTIPLE_OF'` among them,
-  stays `None`.
 
 What it fixes of 1.0.0's answers:
 
