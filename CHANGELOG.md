@@ -5,9 +5,9 @@ port; its patch is this port's own.
 
 ## 1.1.0 - YYYY-MM-DD
 
-The parsers become five formats, each of which reads its type and writes it, as the Java port's
-`main` has it for ltr8-io/ltr8-io-standards#99, and a sixth reads and writes a count of seconds
-from the epoch (ltr8-io/ltr8-datetime#58). Against 1.0.0 it removes released names.
+The parsers become five formats, each of which reads its type and writes it
+(ltr8-io/ltr8-io-standards#99), and a sixth reads and writes a count of seconds from the epoch
+(ltr8-io/ltr8-datetime#58). Against 1.0.0 it removes released names.
 
 What a caller of 1.0.0 loses:
 
@@ -20,6 +20,27 @@ What a caller of 1.0.0 loses:
   A caller that unpacked them, as `message, constraint, bound = error.args`, now raises
   `ValueError`; it unpacks four, or reads `error.constraint`, `error.bound` and `error.count`. Each
   is still made with three arguments, its `count` then `None`.
+
+What it must change:
+
+- Each removed call becomes a call on a format, and the README's table gives the one for each.
+- `violation(value)` becomes `is_writable` of the value, or the `constraint` of the error that its
+  write raises. A span's write is held to the format's `max_length` and `min_length`, as a read is,
+  so `DurationFormat(max_length=3)` refuses to write the value it reads of `P1D`, whose one text is
+  `PT24H`, and `DurationFormat(min_length=4)` that of `PT1H`.
+  `str(value)` and `text(z_reading)` are not held, and write what they wrote.
+- A read of octets, a `TypeError` in 1.0.0, is read.
+- The `bound` of a `DateTimeConstraintError` or a `SpanConstraintError` of `'FRACTION_DIGITS'`, of
+  a time, a date-time or a duration, is the format's `fraction_digits`, an `int`, where 1.0.0's was
+  `None`: the figure the caller's `fraction_digits` refusal is handed, never the digits of the
+  text (Refs ltr8-io/ltr8-io-standards#118). A caller that told a length from another constraint by
+  `bound is None` tells it by `constraint`.
+- The `bound` of a `DateTimeConstraintError` of a count of seconds' `'MIN'`, `'EXCLUSIVE_MIN'`,
+  `'MAX'` and `'EXCLUSIVE_MAX'` is the count of seconds of the option broken, an `int`, where it was
+  `None`: the exclusive one itself, and -62167219200 or 253402300799, the default, where no bound
+  of that side is set. It is the figure the caller's `bound` refusal is handed. A constraint's
+  bound held as a date, a time, a date-time, a duration or a period, `'MULTIPLE_OF'` among them,
+  stays `None`.
 
 What it gains:
 
@@ -70,27 +91,6 @@ What it gains:
   `bound`; `None` on a constraint that is no length. It is the fourth of `args`, the break above.
   The count is a length's alone; the bound is the figure of any option broken that is a whole
   number (What it must change).
-
-What it must change:
-
-- Each removed call becomes a call on a format, and the README's table gives the one for each.
-- `violation(value)` becomes `is_writable` of the value, or the `constraint` of the error that its
-  write raises. A span's write is held to the format's `max_length` and `min_length`, as a read is,
-  so `DurationFormat(max_length=3)` refuses to write the value it reads of `P1D`, whose one text is
-  `PT24H`, and `DurationFormat(min_length=4)` that of `PT1H`.
-  `str(value)` and `text(z_reading)` are not held, and write what they wrote.
-- A read of octets, a `TypeError` in 1.0.0, is read.
-- The `bound` of a `DateTimeConstraintError` or a `SpanConstraintError` of `'FRACTION_DIGITS'`, of
-  a time, a date-time or a duration, is the format's `fraction_digits`, an `int`, where 1.0.0's was
-  `None`: the figure the caller's `fraction_digits` refusal is handed, never the digits of the
-  text (Refs ltr8-io/ltr8-io-standards#118). A caller that told a length from another constraint by
-  `bound is None` tells it by `constraint`.
-- The `bound` of a `DateTimeConstraintError` of a count of seconds' `'MIN'`, `'EXCLUSIVE_MIN'`,
-  `'MAX'` and `'EXCLUSIVE_MAX'` is the count of seconds of the option broken, an `int`, where it was
-  `None`: the exclusive one itself, and -62167219200 or 253402300799, the default, where no bound
-  of that side is set. It is the figure the caller's `bound` refusal is handed. A constraint's
-  bound held as a date, a time, a date-time, a duration or a period, `'MULTIPLE_OF'` among them,
-  stays `None`.
 
 What it fixes of 1.0.0's answers:
 
