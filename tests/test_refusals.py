@@ -441,9 +441,10 @@ def test_a_constraint_is_named_and_the_message_is_as_stated(constraint: str) -> 
     assert type(error) is kind
     assert error.constraint == constraint
     assert str(error) == message
-    bound = {"MIN_LENGTH": 20, "MAX_LENGTH": 2}.get(constraint)
+    # The bound is the option's figure where it is a whole number, and None where it is a value.
+    bound = {"MIN_LENGTH": 20, "MAX_LENGTH": 2, "FRACTION_DIGITS": 1}.get(constraint)
     # The count is of the text's code points, beside the bound, and of a length alone.
-    count = 4 if bound is not None else None
+    count = 4 if constraint in ("MIN_LENGTH", "MAX_LENGTH") else None
     assert (error.bound, error.count) == (bound, count)
     assert error.args == (message, constraint, bound, count)
     assert vars(error) == {"constraint": constraint, "bound": bound, "count": count}
@@ -579,6 +580,133 @@ def test_a_length_refusal_counts_code_points_of_a_read_and_of_a_write() -> None:
         error = caught.value
         assert (error.constraint, error.bound, error.count) == (constraint, bound, count)
         assert error.args[1:] == (constraint, bound, count)
+
+
+class _Handed(Exception):
+    """A caller's refusal's exception, which holds what its method was handed."""
+
+    def __init__(self, *handed: object) -> None:
+        super().__init__(*handed)
+        self.handed = handed
+
+
+class _Handing:
+    """A refusal of the caller's, read or write, that answers all it is handed."""
+
+    def syntax(self, *handed: object) -> Exception:
+        return _Handed(*handed)
+
+    length = bound = fraction_digits = limit = unwritable = max_digits = syntax
+
+
+def _bounds_of(call: Callable[[Any], object], fmt: Any, refusal: str) -> tuple[Any, ...]:
+    """The constraint and the bound of the library's error, then the last that the caller's
+    refusal of the same format is handed: the bound."""
+    with pytest.raises((DateTimeConstraintError, SpanConstraintError)) as raised:
+        call(fmt)
+    error: Any = raised.value
+    assert error.count is None
+    assert error.args[1:] == (error.constraint, error.bound, None)
+    caller = type(fmt)(**({**fmt._given(), refusal: _Handing()}))
+    with pytest.raises(_Handed) as handed:
+        call(caller)
+    return error.constraint, error.bound, handed.value.handed[-1]
+
+
+def test_a_constraint_s_bound_is_the_option_s_figure_or_none_where_it_is_a_value() -> None:
+    epoch = library.EpochSecondsFormat
+    noon = OffsetTime(12, 0, 0, offset_minutes=0)
+    new_year = OffsetDateTime(2026, 1, 1, 0, 0, 0, offset_minutes=0)
+    a_value = object()
+    # Each: the format, the call, its side, the constraint, the library's bound, and what the
+    # caller's refusal is handed as its last, ``a_value`` where that is a value of the library's.
+    cases: list[tuple[Any, Callable[[Any], object], str, str, Any, Any]] = [
+        # fraction_digits: the option's count, never the digits the text has.
+        (
+            TimeFormat(fraction_digits=1),
+            lambda f: f.read("00:00:00.123Z"),
+            "r",
+            "FRACTION_DIGITS",
+            1,
+            1,
+        ),
+        (
+            TimeFormat(fraction_digits=0),
+            lambda f: f.write_str("00:00:00.5Z"),
+            "w",
+            "FRACTION_DIGITS",
+            0,
+            0,
+        ),
+        (
+            DateTimeFormat(fraction_digits=2),
+            lambda f: f.write(OffsetDateTime(2026, 1, 1, 0, 0, 0, 1, offset_minutes=0)),
+            "w",
+            "FRACTION_DIGITS",
+            2,
+            2,
+        ),
+        (
+            DurationFormat(fraction_digits=3),
+            lambda f: f.read("PT0.0001S"),
+            "r",
+            "FRACTION_DIGITS",
+            3,
+            3,
+        ),
+        (DurationFormat(fraction_digits=0), lambda f: f.write_int(1), "w", "FRACTION_DIGITS", 0, 0),
+        # A count of seconds: None from the library; the caller's refusal is handed the option's
+        # figure, the exclusive one itself, or the default's.
+        (epoch(min=50), lambda f: f.read("7"), "r", "MIN", None, 50),
+        (epoch(exclusive_min=50), lambda f: f.read("50"), "r", "EXCLUSIVE_MIN", None, 50),
+        (epoch(max=50), lambda f: f.write(51), "w", "MAX", None, 50),
+        (epoch(exclusive_max=50), lambda f: f.write_str("99"), "w", "EXCLUSIVE_MAX", None, 50),
+        (epoch.STANDARD, lambda f: f.read("-62167219201"), "r", "MIN", None, -62167219200),
+        (epoch.STANDARD, lambda f: f.write(253402300800), "w", "MAX", None, 253402300799),
+        # A bound held in the value's own type: None from the library, the value to the caller's.
+        (
+            DateFormat(min=Date(2026, 1, 1)),
+            lambda f: f.read("2025-12-31"),
+            "r",
+            "MIN",
+            None,
+            a_value,
+        ),
+        (TimeFormat(max=noon), lambda f: f.write_str("13:00:00Z"), "w", "MAX", None, a_value),
+        (
+            DateTimeFormat(exclusive_max=new_year),
+            lambda f: f.write(new_year),
+            "w",
+            "EXCLUSIVE_MAX",
+            None,
+            a_value,
+        ),
+        (
+            DurationFormat(multiple_of=Duration(2)),
+            lambda f: f.read_int("PT0.000000001S"),
+            "r",
+            "MULTIPLE_OF",
+            None,
+            a_value,
+        ),
+        (
+            PeriodFormat(exclusive_min=Period(0)),
+            lambda f: f.write(Period(0)),
+            "w",
+            "EXCLUSIVE_MIN",
+            None,
+            a_value,
+        ),
+    ]
+    for fmt, call, side, constraint, figure, given in cases:
+        refusal = "read_refusal" if side == "r" else "write_refusal"
+        name, bound, handed = _bounds_of(call, fmt, refusal)
+        assert (name, bound) == (constraint, figure)
+        assert type(bound) is (type(None) if figure is None else int)
+        if given is a_value:
+            assert isinstance(handed, (Date, OffsetTime, OffsetDateTime, Duration, Period))
+        else:
+            assert (type(handed), handed) == (int, given)
 
 
 def _leaks(error: BaseException, secret: str) -> list[str]:

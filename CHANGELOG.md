@@ -68,6 +68,7 @@ What it gains:
 - `count` of `DateTimeConstraintError` and `SpanConstraintError`, the code points of the text
   refused for its length, of the range read or of the text a write would have written, beside the
   `bound`; `None` on a constraint that is no length. It is the fourth of `args`, the break above.
+  The count is a length's alone; the bound is also `fraction_digits` (What it must change).
 
 What it must change:
 
@@ -78,6 +79,15 @@ What it must change:
   `PT24H`, and `DurationFormat(min_length=4)` that of `PT1H`.
   `str(value)` and `text(z_reading)` are not held, and write what they wrote.
 - A read of octets, a `TypeError` in 1.0.0, is read.
+- The `bound` of a `DateTimeConstraintError` or a `SpanConstraintError` of `'FRACTION_DIGITS'`, of
+  a time, a date-time or a duration, is the format's `fraction_digits`, an `int`, where 1.0.0's was
+  `None`: the figure the caller's `fraction_digits` refusal is handed, never the digits of the
+  text (Refs ltr8-io/ltr8-io-standards#118). A caller that told a length from another constraint by
+  `bound is None` tells it by `constraint`.
+- A constraint's bound held as a date, a time, a date-time, a duration or a period,
+  `'MULTIPLE_OF'` among them, stays `None`, and so does a count of seconds' `'MIN'`,
+  `'EXCLUSIVE_MIN'`, `'MAX'` and `'EXCLUSIVE_MAX'`, whose figure the caller's `bound` refusal is
+  handed.
 
 What it fixes of 1.0.0's answers:
 
